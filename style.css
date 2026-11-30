@@ -330,3 +330,16 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
 .card.act .list { gap: 8px; }
 .card.act .item.compact { width: 100%; }
 .card.act .item.remind { border: 1px solid var(--orange); background: rgba(255,179,92,.08); }
+
+/* Planning des repas */
+.timeline { display: flex; flex-direction: column; }
+.tl { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.tl:first-child { border-top: 0; }
+.tl-t { font-family: Sora, Inter, sans-serif; font-weight: 800; font-size: 17px; color: var(--soft); font-variant-numeric: tabular-nums; }
+.tl-b { display: flex; flex-direction: column; gap: 3px; }
+.tl-b b { font-size: 15px; }
+.tl-k { font-size: 13px; color: var(--green); font-weight: 600; }
+.tl-b p { font-size: 13.5px; color: var(--soft); line-height: 1.5; }
+.tl.next .tl-t, .tl.next b { color: var(--accent); }
+.tl.train { order: 0; }
+.tl.train .tl-t { color: var(--orange); }

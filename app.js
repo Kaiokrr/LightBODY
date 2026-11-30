@@ -18,6 +18,7 @@
     measures: [], foods: {}, log: {},
     prices: {},              // ing -> store -> {p, d} (prix perso par paquet)
     activity: {},            // jour -> {steps, sessions: [{type, min, int}], none}
+    timing: { wake: '07:00', sleep: '23:00', train: '' }, // horaires pour le planning des repas
     coachLevel: 'rapide',
     shop: { budget: 50, days: 7, meals: 3, levels: ['rapide', 'simple'], pantry: true, seed: 1, plan: null, store: null }
   });
@@ -26,6 +27,7 @@
   S = S ? Object.assign(blank(), S) : blank();
   S.shop = Object.assign(blank().shop, S.shop || {});
   S.activity = S.activity || {};
+  S.timing = Object.assign(blank().timing, S.timing || {});
   if (S.shop.period) { S.shop.days = { jour: 1, semaine: 7, mois: 30 }[S.shop.period] || 7; delete S.shop.period; }
   let OP = load(OPKEY, { cats: {}, products: {} });
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast('⚠️ Sauvegarde impossible'); } };
@@ -700,6 +702,70 @@
         </div>`).join('') || '<div class="empty">Pas encore de semaine à résumer.</div>'}`;
   }
 
+  // ---------- Meilleures heures pour manger ----------
+  const toMin = hm => { const [h, m] = hm.split(':').map(Number); return h * 60 + m; };
+  const toHM = m => { m = ((Math.round(m / 15) * 15) % 1440 + 1440) % 1440; return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`; };
+  const hmLabel = hm => hm.replace(':', 'h');
+  function mealPlan(C) {
+    const tm = S.timing;
+    let wake = toMin(tm.wake || '07:00'), sleep = toMin(tm.sleep || '23:00');
+    if (sleep <= wake) sleep += 1440;
+    const sess = (S.activity[todayKey()]?.sessions || []);
+    const dur = sess.reduce((a, x) => a + x.min, 0) || 60;
+    const train = tm.train ? toMin(tm.train) + (toMin(tm.train) < wake ? 1440 : 0) : null;
+    const pdj = wake + 45, din = Math.max(sleep - 180, pdj + 6 * 60);
+    const dej = Math.min(Math.max(pdj + (din - pdj) * 0.42, 11.5 * 60), 14 * 60);
+    let col = dej + (din - dej) / 2, colWhy = 'Coupe la faim de l’après-midi et ajoute des protéines : tu arrives au dîner sans fringale.', colName = 'Collation';
+    const meals = [];
+    if (train != null) {
+      const end = train + dur;
+      const before = [pdj, dej, din].filter(m => m <= train - 60).pop();
+      if (before == null || train - before > 3 * 60) { col = train - 90; colName = 'Collation pré-séance'; colWhy = '1 h 30 avant la séance : un peu de glucides (banane, avoine) et de protéines pour avoir de l’énergie sans te sentir lourd.'; }
+      else { const after = [dej, din].find(m => m >= end); if (after == null || after - end > 2 * 60) { col = end + 30; colName = 'Collation post-séance'; colWhy = 'Dans l’heure après la séance : 25–40 g de protéines (skyr, shake, œufs) pour récupérer et garder ton muscle.'; } }
+    }
+    meals.push({ t: pdj, name: 'Petit-déjeuner', share: .25, why: 'Environ 45 min après le lever. Commence la journée avec des protéines : ça cale et ça aide à garder le muscle.' });
+    meals.push({ t: dej, name: 'Déjeuner', share: .35, why: 'Ton plus gros repas : protéines, féculents et légumes. C’est là que ton corps utilise le mieux l’énergie.' });
+    meals.push({ t: col, name: colName, share: .1, why: colWhy });
+    meals.push({ t: din, name: 'Dîner', share: .3, why: '2 à 3 h avant le coucher pour bien dormir. Protéines et légumes, féculents plus légers sauf si tu t’entraînes le soir.' });
+    meals.sort((a, b) => a.t - b.t);
+    // si la séance est juste avant un repas, ce repas devient le repas post-séance
+    if (train != null) for (const m of meals) if (m.t >= train + dur && m.t - (train + dur) <= 120 && !/séance/.test(m.name)) { m.post = true; break; }
+    const now = new Date().getHours() * 60 + new Date().getMinutes() + (new Date().getHours() * 60 < wake - 120 ? 1440 : 0);
+    const out = meals.map(m => ({ ...m, hm: toHM(m.t), kcal: Math.round(C.K * m.share / 10) * 10, prot: Math.max(20, Math.round(C.P * (m.share >= .25 ? .28 : .16) / 5) * 5) }));
+    const next = out.find(m => m.t >= now - 20);
+    return { meals: out, next, now, train: train != null ? toHM(train) : null, trainT: train, end: train != null ? toHM(train + dur) : null };
+  }
+  function timingHtml(C) {
+    const tm = S.timing, plan = mealPlan(C);
+    return `
+      <div class="sec"><h2>Meilleures heures pour manger</h2></div>
+      <div class="card">
+        <div class="grid3">
+          <label class="f">Lever<input type="time" id="tWake" value="${esc(tm.wake)}"></label>
+          <label class="f">Coucher<input type="time" id="tSleep" value="${esc(tm.sleep)}"></label>
+          <label class="f">Séance<input type="time" id="tTrain" value="${esc(tm.train || '')}"></label>
+        </div>
+        <p class="hint" style="margin-top:-6px">Laisse « Séance » vide les jours sans sport.</p>
+        ${plan.next ? `<div class="daytotal"><span>Prochain repas</span><b>${esc(plan.next.name)} à ${hmLabel(plan.next.hm)}${plan.next.t > plan.now ? ` · dans ${(() => { const d = Math.max(0, Math.round(toMin(plan.next.hm) + (plan.next.t >= 1440 ? 1440 : 0) - plan.now)); return d >= 60 ? `${Math.floor(d / 60)} h${d % 60 ? ' ' + pad(d % 60) : ''}` : `${d} min`; })()}` : ' · maintenant'}</b></div>` : ''}
+        <div class="timeline">
+          ${[...plan.meals, ...(plan.train ? [{ isTrain: true, t: plan.trainT }] : [])].sort((a, b) => a.t - b.t).map(m => m.isTrain
+            ? `<div class="tl train"><span class="tl-t">${hmLabel(plan.train)}</span><div class="tl-b"><b>Séance</b><span class="tl-k">jusqu’à ${hmLabel(plan.end)}</span></div></div>`
+            : `
+            <div class="tl ${m === plan.next ? 'next' : ''}">
+              <span class="tl-t">${hmLabel(m.hm)}</span>
+              <div class="tl-b"><b>${esc(m.name)}${m.post ? ' · après la séance' : ''}</b>
+                <span class="tl-k">~${fmt(m.kcal)} kcal · ${fmt(m.prot)} g prot.</span>
+                <p>${m.post ? 'Repas de récupération : mets-y une bonne dose de protéines et des féculents. ' : ''}${m.why}</p></div>
+            </div>`).join('')}
+        </div>
+        <ul class="actions">
+          <li>L’heure compte moins que le total de la journée : si tu rates un créneau, ce n’est pas grave.</li>
+          <li>Répartis tes protéines sur 3–4 repas espacés de 3 à 5 h, environ 25–40 g à chaque fois.</li>
+          <li>Évite de manger lourd dans les 2–3 h avant de dormir, et le café après 15 h.</li>
+        </ul>
+      </div>`;
+  }
+
   function renderCoach(C) {
     const sg = suggestions(day === todayKey() ? day : todayKey(), C, S.coachLevel, 3);
     const tip = activityTip();
@@ -720,6 +786,7 @@
       </div>
       <div class="sec"><h2>Ce que je te conseille</h2></div>
       <div class="card">${ins.map(([k, t, p]) => `<div class="insight"><span class="ico ${k}">${ico(icoFor[k], 18)}</span><div><b>${t}</b><p>${p}</p></div></div>`).join('')}</div>
+      ${timingHtml(dayC(todayKey(), C))}
       <div class="sec"><h2>Bouger aujourd'hui</h2></div>
       <div class="card"><div class="insight"><span class="ico info">${ico('run', 18)}</span><div><b>${tip.t}</b><p>${tip.p}</p></div></div></div>`;
   }
@@ -968,6 +1035,10 @@
     }
   });
   document.addEventListener('change', async e => {
+    if (['tWake', 'tSleep', 'tTrain'].includes(e.target.id)) {
+      S.timing = { wake: $('#tWake').value || '07:00', sleep: $('#tSleep').value || '23:00', train: $('#tTrain').value || '' };
+      save(); const y = window.scrollY; render(); window.scrollTo(0, y); return;
+    }
     if (e.target.id !== 'importFile') return;
     const f = e.target.files[0]; if (!f) return;
     try {
