@@ -1817,10 +1817,16 @@
   function openFood(f, edit) {
     const isG = f.base === 'g';
     const ee = edit?.e;
-    const UNITS = isG ? [['g', U(f)], ...(f.serving ? [['portion', 'portion']] : []), ['tranche', 'tranche'], ['cas', 'c. à soupe']] : [['portion', 'portion']];
-    let unit = ee?.u && UNITS.some(u => u[0] === ee.u) ? ee.u : isG && f.unit && UNITS.some(u => u[0] === f.unit) ? f.unit : (isG ? (f.serving ? 'portion' : 'g') : 'portion');
+    // g et ml : même calcul (1 ml ≈ 1 g), seule l'unité affichée change
+    const MU = u => u === 'g' || u === 'ml';
+    const UNITS = isG ? [['g', 'g'], ['ml', 'ml'], ...(f.serving ? [['portion', 'portion']] : []), ['tranche', 'tranche'], ['cas', 'c. à soupe']] : [['portion', 'portion']];
+    const fixMass = u => u === 'g' && f.liquid ? 'ml' : u;
+    let unit = ee?.u && UNITS.some(u => u[0] === fixMass(ee.u)) ? fixMass(ee.u)
+      : isG && f.unit && UNITS.some(u => u[0] === fixMass(f.unit)) ? fixMass(f.unit)
+      : (isG ? (f.serving ? 'portion' : (f.liquid ? 'ml' : 'g')) : 'portion');
+    const UU = () => MU(unit) ? unit : U(f);
     const pc = () => PIECES[unit];
-    const defQty = () => unit === 'g' ? (f.serving || 100) : pc() ? (f[pc().last] || 1) : 1;
+    const defQty = () => MU(unit) ? (f.serving || 100) : pc() ? (f[pc().last] || 1) : 1;
     openSheet(`
       <div class="head">${f.img ? `<img src="${esc(f.img)}" alt="">` : ''}
         <div style="flex:1"><h3>${esc(f.name)}</h3><p class="soft">${esc(f.brand || '')}${f.brand ? ' · ' : ''}${CAT_NAME[catOf(f)]}</p></div>
@@ -1832,14 +1838,14 @@
         <div class="stat"><b>${isG && f.serving ? fmt(f.serving) + ' ' + U(f) : '–'}</b><span>1 portion</span></div>
       </div>
       ${f.servingText ? `<p class="hint" style="margin-top:-6px">Portion du fabricant : ${esc(f.servingText)}</p>` : ''}
-      <div class="seg units">${UNITS.map(([v, l]) => `<button type="button" data-u="${v}" class="${unit === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="seg units" style="grid-template-columns: repeat(${UNITS.length <= 4 ? UNITS.length : 3}, minmax(0, 1fr))">${UNITS.map(([v, l]) => `<button type="button" data-u="${v}" class="${unit === v ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div class="qty"><label class="f"><span id="qtyLbl"></span><input id="qty" type="number" inputmode="decimal" step="any" value="${ee?.q ?? defQty()}"></label>
         <label class="f" id="pieceWrap" hidden><span id="pieceLbl"></span><input id="piece" type="number" inputmode="decimal" step="0.5"></label></div>
       <p class="hint" id="pieceHint" hidden></p>
       <div class="pkg" id="pkgCalc" hidden>
         <span class="soft">Ou calcule depuis le paquet :</span>
         <div class="qty"><label class="f">Tranches dans le paquet<input id="pkgN" type="number" inputmode="numeric" value="${f.pkgSlices ?? ''}" placeholder="ex : 24"></label>
-          <label class="f">Poids du paquet (${U(f)})<input id="pkgW" type="number" inputmode="decimal" value="${f.pkg ?? ''}" placeholder="ex : 500"></label></div>
+          <label class="f">Poids du paquet (${UU()})<input id="pkgW" type="number" inputmode="decimal" value="${f.pkg ?? ''}" placeholder="ex : 500"></label></div>
       </div>
       <div class="total" id="total"></div>
       <div id="cookBox"></div>
@@ -1852,22 +1858,22 @@
     const pieceG = () => num($('#piece').value);
     const calc = () => {
       const q = num($('#qty').value) || 0;
-      const grams = unit === 'g' ? q : pc() ? q * (pieceG() || 0) : (isG ? q * f.serving : null);
+      const grams = MU(unit) ? q : pc() ? q * (pieceG() || 0) : (isG ? q * f.serving : null);
       const factor = grams != null ? grams / 100 : q;
       return { kcal: r0(f.kcal * factor), prot: r1((f.prot || 0) * factor), q, grams };
     };
     const syncUnit = () => {
       const P = pc();
-      $('#qtyLbl').textContent = unit === 'g' ? `Quantité (${U(f)})${f.liquid ? ' · 1 cl = 10 ml' : ''}` : P ? P.qty : 'Portions';
+      $('#qtyLbl').textContent = MU(unit) ? `Quantité (${unit})${unit === 'ml' ? ' · 1 cl = 10 ml' : ''}` : P ? P.qty : 'Portions';
       $('#pieceWrap').hidden = !P; $('#pieceHint').hidden = !P;
       $('#pkgCalc').hidden = unit !== 'tranche';
       if (!P) return;
-      $('#pieceLbl').textContent = `${P.w} (${U(f)})`;
+      $('#pieceLbl').textContent = `${P.w} (${UU()})`;
       $('#piece').value = f[P.key] ?? '';
       $('#piece').placeholder = unit === 'cas' && f.liquid ? '15' : P.ph;
       $('#pieceHint').textContent = f[P.key]
         ? (f[P.key + 'Src'] === 'perso' ? 'Poids que tu as indiqué pour ce produit, modifiable.'
-          : unit === 'tranche' && f.pkg && f.pkgSlices && !f.servingText?.match(/tranche|slice/i) ? `Calculé depuis le paquet : ${fmt(f.pkg)} ${U(f)} ÷ ${f.pkgSlices} tranches.`
+          : unit === 'tranche' && f.pkg && f.pkgSlices && !f.servingText?.match(/tranche|slice/i) ? `Calculé depuis le paquet : ${fmt(f.pkg)} ${UU()} ÷ ${f.pkgSlices} tranches.`
           : 'Poids trouvé sur Open Food Facts, modifiable si besoin.')
         : unit === 'tranche' ? 'Pas trouvé sur Open Food Facts : entre le poids d’une tranche, ou le nombre de tranches et le poids du paquet juste en dessous. Il sera retenu pour ce produit.' : P.none;
     };
@@ -1875,13 +1881,13 @@
     const upd = () => {
       if (pc() && !pieceG()) { $('#total').innerHTML = `<span>Indique le poids d’une ${unit === 'cas' ? 'cuillère' : 'tranche'} pour calculer</span>`; return; }
       const c = calc(), x = cookKcal(cook);
-      $('#total').innerHTML = `<b>${fmt(c.kcal + x)} kcal</b><span>${fmt(c.prot, 1)} g de protéines${pc() ? ` · ${fmt(c.grams)} ${U(f)}` : ''}${x ? ` · dont ${x} kcal de cuisson` : ''}</span>`;
+      $('#total').innerHTML = `<b>${fmt(c.kcal + x)} kcal</b><span>${fmt(c.prot, 1)} g de protéines${pc() ? ` · ${fmt(c.grams)} ${UU()}` : ''}${x ? ` · dont ${x} kcal de cuisson` : ''}</span>`;
     };
     bindCook(cook, upd);
     $('#qty').addEventListener('input', upd); $('#piece').addEventListener('input', upd);
     const fromPkg = () => {
       const n = num($('#pkgN').value), w = num($('#pkgW').value);
-      if (n > 0 && w > 0) { $('#piece').value = r1(w / n); $('#pieceHint').textContent = `${fmt(w)} ${U(f)} ÷ ${fmt(n)} tranches = ${fmt(w / n, 1)} ${U(f)} par tranche.`; upd(); }
+      if (n > 0 && w > 0) { $('#piece').value = r1(w / n); $('#pieceHint').textContent = `${fmt(w)} ${UU()} ÷ ${fmt(n)} tranches = ${fmt(w / n, 1)} ${UU()} par tranche.`; upd(); }
     };
     $('#pkgN').addEventListener('input', fromPkg); $('#pkgW').addEventListener('input', fromPkg);
     syncUnit(); if (ee?.pg && pc()) $('#piece').value = ee.pg; upd();
@@ -1900,12 +1906,13 @@
       const c = calc(), P = pc(); if (!c.q) return toast('Quantité ?');
       if (P && !pieceG()) { $('#piece').focus(); return toast(`Indique le poids d’une ${unit === 'cas' ? 'cuillère' : 'tranche'}`); }
       const extra = { last: Date.now(), unit };
+      if (unit === 'ml') extra.liquid = true; else if (unit === 'g') extra.liquid = false;
       if (P) { extra[P.last] = c.q; if (pieceG() !== f[P.key]) { extra[P.key] = pieceG(); extra[P.key + 'Src'] = 'perso'; } }
       if (unit === 'tranche') { const n = num($('#pkgN').value), w = num($('#pkgW').value); if (n) extra.pkgSlices = n; if (w) extra.pkg = w; }
       S.foods[f.key] = Object.assign(S.foods[f.key] || {}, f, extra);
       rememberCook(cook); const cl = cookLabel(cook);
-      const ql = unit === 'g' ? `${fmt(c.q)} ${U(f)}`
-        : P ? `${fmt(c.q, c.q % 1 ? 1 : 0)} ${c.q > 1 ? P.many : P.one} (${fmt(c.grams)} ${U(f)})`
+      const ql = MU(unit) ? `${fmt(c.q)} ${UU()}`
+        : P ? `${fmt(c.q, c.q % 1 ? 1 : 0)} ${c.q > 1 ? P.many : P.one} (${fmt(c.grams)} ${UU()})`
         : `${fmt(c.q, c.q % 1 ? 1 : 0)} portion${c.q > 1 ? 's' : ''}`;
       addEntry({ key: f.key, name: f.name, kcal: c.kcal + cookKcal(cook), prot: c.prot, u: unit, q: c.q, pg: P ? pieceG() : null, ck: { ...cook }, qtyLabel: ql + (cl ? ' · ' + cl : '') }, edit);
     });
