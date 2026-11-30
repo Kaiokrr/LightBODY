@@ -250,6 +250,9 @@
     const waistNow = latest(sun).waist, waistPrev = latest(addDays(mon, -1)).waist;
     const dWaist = waistNow != null && waistPrev != null && S.measures.some(m => m.d >= mon && m.d <= sun && m.waist != null) ? waistNow - waistPrev : null;
     const days = Math.max(Math.round((parseKey(to) - parseKey(mon)) / 864e5) + 1, 0);
+    let wqs = 0, wqn = 0;
+    for (let k = mon; k <= to; k = addDays(k, 1)) { const q = dayQuality(k); if (q) { wqs += QSCORE[q[0]]; wqn++; } }
+    const wq = wqn ? QLABEL[Math.round(wqs / wqn)] : null;
     let v, text; const actions = [];
     const expected = C.w ? C.w * S.profile.rate : null;
     if (days === 0) {
@@ -267,6 +270,8 @@
       else if (dW != null && dW > 0.3) v = ['orange', 'Poids en hausse'];
       else v = ['green', 'Bonne semaine'];
       text = `Moyenne ${fmt(st.avgK)} kcal (${sgn(dk)} vs cible) et ${fmt(st.avgP)} g de protéines. ${st.green} jour${st.green > 1 ? 's' : ''} dans la cible sur ${st.logged} noté${st.logged > 1 ? 's' : ''}.`;
+      if (wq) text += ` Qualité des aliments : <span class="qtxt ${wq[0]}">${wq[1]}</span>.`;
+      if (wq && QSCORE[wq[0]] <= 2) actions.push('Qualité des aliments faible : remplace les produits sucrés ou gras par des options riches en protéines (onglet Aliments, tri par qualité).');
       if (dW != null) {
         text += ` Poids moyen ${sgn(dW, 1)} kg vs la semaine d'avant`;
         text += expected ? ` (rythme visé : −${fmt(expected, 1)} kg).` : '.';
@@ -281,7 +286,7 @@
       if (!actions.length) actions.push('Continue exactement comme ça. Pense à te mesurer (poids + tour de taille) en début de semaine.');
     }
     if (days > 0 && !S.measures.some(m => m.d >= mon && m.d <= sun)) actions.push('Aucune mesure cette semaine : pèse-toi et mesure ton tour de taille un matin à jeun.');
-    return { mon, sun, st, dW, dWaist, v, text, actions: actions.slice(0, 3), done: sun < today };
+    return { mon, sun, st, dW, dWaist, v, text, actions: actions.slice(0, 3), done: sun < today, wq };
   }
 
   // ---------- Repas de la journée (heure + moment) ----------
@@ -360,6 +365,50 @@
   }
   const tagsHtml = a => a ? a.tags.map(([c, l]) => `<span class="badge ${c === 'good' ? 'green' : c === 'bad' ? 'red' : c === 'warn' ? 'orange' : ''}">${l}</span>`).join('') : '';
   const verdictBadge = v => v ? `<span class="qb ${v[0]}">${v[1]}</span>` : '';
+
+  // ---------- Catégories d'aliments ----------
+  const CATS = [['laitier', 'Produits laitiers'], ['viande', 'Viandes'], ['poisson', 'Poissons & fruits de mer'], ['oeufs', 'Œufs'],
+    ['feculents', 'Féculents & pain'], ['fruitsleg', 'Fruits & légumes'], ['boissons', 'Boissons'], ['sucre', 'Snacks & sucré'],
+    ['mg', 'Matières grasses & sauces'], ['plats', 'Plats préparés'], ['autre', 'Autres']];
+  const CAT_NAME = Object.fromEntries(CATS);
+  // depuis les catégories Open Food Facts (ordre = priorité)
+  const CAT_TAGS = [
+    ['plats', ['en:meals', 'en:pizzas', 'en:sandwiches', 'en:prepared-salads', 'en:quiches']],
+    ['sucre', ['en:sweet-snacks', 'en:biscuits', 'en:chocolates', 'en:confectioneries', 'en:sweet-spreads', 'en:salty-snacks', 'en:cocoa-and-its-products', 'en:desserts', 'en:cakes', 'en:ice-creams']],
+    ['mg', ['en:fats', 'en:sauces', 'en:condiments', 'en:vegetable-oils', 'en:butters']],
+    ['laitier', ['en:dairies', 'en:yogurts', 'en:cheeses', 'en:milks', 'en:fermented-milk-products', 'en:dairy-desserts']],
+    ['oeufs', ['en:eggs']],
+    ['poisson', ['en:fishes', 'en:seafood', 'en:canned-fishes', 'en:fish-and-meat-and-eggs']],
+    ['viande', ['en:meats', 'en:poultries', 'en:hams', 'en:sausages', 'en:prepared-meats']],
+    ['boissons', ['en:beverages', 'en:waters', 'en:sodas', 'en:juices']],
+    ['feculents', ['en:cereals-and-potatoes', 'en:breads', 'en:pastas', 'en:rices', 'en:breakfast-cereals', 'en:cereals-and-their-products', 'en:legumes']],
+    ['fruitsleg', ['en:fruits', 'en:vegetables', 'en:fruits-and-vegetables-based-foods', 'en:frozen-vegetables', 'en:fresh-vegetables']]
+  ];
+  // sinon, d'après le nom
+  const CAT_RE = [
+    ['plats', /pizza|lasagne|sandwich|burger|quiche|plat cuisin|tarte sal|nugget|cordon/],
+    ['sucre', /chocolat|nesquik|cacao|biscuit|g[âa]teau|bonbon|nutella|chips|glace|cookie|barre|confiture|\bmiel|brioche|viennois|croissant|p[âa]te à tartiner/],
+    ['mg', /huile|beurre|mayo|ketchup|sauce|vinaigrette|margarine|moutarde/],
+    ['poisson', /thon|saumon|cabillaud|sardine|crevette|maquereau|colin|poisson|surimi|merlu/],
+    ['viande', /poulet|dinde|b(oe|œ)uf|steak|jambon|saucisse|viande|hach|bacon|lardon|canard|veau|agneau|volaille|chorizo|merguez|kebab/],
+    ['oeufs', /(oe|œ)ufs?\b|omelette/],
+    ['laitier', /skyr|yaourt|yogourt|fromage|\blait\b|cr[èe]me|emmental|mozza|feta|cottage|k[ée]fir|comt[ée]|camembert|ricotta/],
+    ['boissons', /\bjus\b|soda|coca|\beau\b|boisson|caf[ée]|\bth[ée]\b|bi[èe]re|\bvin\b|limonade|ice tea|energy/],
+    ['feculents', /\bpain|\briz\b|p[âa]tes|semoule|avoine|c[ée]r[ée]ale|muesli|quinoa|pomme de terre|frite|tortilla|wrap|galette|biscotte|lentille|pois chiche|haricots? rouge|baguette/],
+    ['fruitsleg', /banane|\bpommes?\b|orange|fraise|l[ée]gume|salade|tomate|carotte|brocoli|courgette|[ée]pinard|haricots? vert|fruit|avocat|poire|kiwi|raisin|champignon|poivron|concombre/]
+  ];
+  function catFromTags(tags) {
+    if (!tags || !tags.length) return null;
+    for (const [c, list] of CAT_TAGS) if (list.some(t => tags.includes(t))) return c;
+    return null;
+  }
+  function catOf(f) {
+    if (f.cat) return f.cat;
+    const n = (f.name || '').toLowerCase();
+    for (const [c, re] of CAT_RE) if (re.test(n)) return c;
+    if (f.liquid) return 'boissons';
+    return 'autre';
+  }
 
   // ---------- Ce que tu manges souvent (pour adapter les idées de plats) ----------
   const TASTE_RE = {
@@ -768,8 +817,9 @@
       const k = addDays(start, i), d = parseKey(k);
       if (i >= 35 && d.getMonth() !== mo) break;
       const s = k <= today ? status(k, C) : null;
+      const dq = k <= today ? dayQuality(k) : null;
       const cls = [s ? 's-' + s : '', k === today ? 'today' : '', k === calSel ? 'sel' : '', d.getMonth() !== mo ? 'out' : ''].join(' ');
-      cells.push(`<button class="${cls}" data-act="calday" data-arg="${k}" ${k > today ? 'disabled' : ''} aria-label="${esc(longDay(k))}${s ? ' : ' + STATUS_LABEL[s] : ''}">${d.getDate()}<i></i></button>`);
+      cells.push(`<button class="${cls}" data-act="calday" data-arg="${k}" ${k > today ? 'disabled' : ''} aria-label="${esc(longDay(k))}${s ? ' : ' + STATUS_LABEL[s] : ''}${dq ? ', aliments ' + dq[1] : ''}">${d.getDate()}<i class="${dq ? 'vq ' + dq[0] : ''}"></i></button>`);
     }
     const t = totals(calSel), s = status(calSel, C), m = S.measures.find(x => x.d === calSel);
     const weeks = [];
@@ -781,10 +831,12 @@
           <h3>${first.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })}</h3>
           <button class="round" data-act="calmonth" data-arg="1" aria-label="Mois suivant" ${y === new Date().getFullYear() && mo >= new Date().getMonth() ? 'disabled' : ''}>›</button></div>
         <div class="cal">${['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(x => `<div class="dow">${x}</div>`).join('')}${cells.join('')}</div>
-        <div class="legend"><span><i style="background:var(--green)"></i>Dans la cible</span><span><i style="background:var(--orange)"></i>Un peu à côté</span><span><i style="background:var(--red)"></i>Loin</span></div>
+        <div class="legend"><b>Fond = calories</b><span><i style="background:var(--green)"></i>Dans la cible</span><span><i style="background:var(--orange)"></i>Un peu à côté</span><span><i style="background:var(--red)"></i>Loin</span></div>
+        <div class="legend"><b>Point = qualité des aliments</b>${[['q5', 'Excellent'], ['q4', 'Bon'], ['q3', 'Moyen'], ['q2', 'Faible'], ['q1', 'Mauvais']].map(([c, l]) => `<span><i class="vq ${c}"></i>${l}</span>`).join('')}</div>
       </div>
       <div class="card">
         <div class="row"><h3 style="text-transform:capitalize">${esc(longDay(calSel))}</h3>${s ? `<span class="badge ${s}">${STATUS_LABEL[s]}</span>` : `<span class="badge gray">${t.n ? 'En cours' : 'Rien noté'}</span>`}</div>
+        ${(() => { const q = dayQuality(calSel); return q ? `<div class="row"><span class="soft">Qualité des aliments</span><span class="qb ${q[0]}">${q[1]}</span></div>` : ''; })()}
         <div class="grid3">
           <div class="stat"><b>${fmt(t.kcal)}</b><span>/ ${fmt(dayC(calSel, C).K)} kcal</span></div>
           <div class="stat"><b class="green">${fmt(t.prot)} g</b><span>/ ${fmt(C.P)} g prot.</span></div>
@@ -805,6 +857,7 @@
             <div class="stat"><b>${fmt(w.st.avgK)}</b><span>kcal / jour</span></div>
             <div class="stat"><b class="green">${fmt(w.st.avgP)} g</b><span>prot. / jour</span></div>
             <div class="stat"><b>${w.st.green}/${w.st.logged || 0}</b><span>jours cible</span></div>
+            ${w.wq ? `<div class="stat full"><span class="qb ${w.wq[0]}">Aliments : ${w.wq[1]}</span></div>` : ''}
           </div>
           <p class="soft" style="font-size:14px;line-height:1.55">${w.text}</p>
           ${w.actions.length ? `<ul class="actions">${w.actions.map(a => `<li>${a}</li>`).join('')}</ul>` : ''}
@@ -964,10 +1017,12 @@
     if (plan) loadRealPrices(Object.keys(planNeeds(plan)));
   }
 
-  let foodQuery = '', foodSort = 'recent';
+  let foodQuery = '', foodSort = 'recent', foodCat = 'tous';
   function renderFoods() {
     const q = foodQuery.trim().toLowerCase();
-    let list = Object.values(S.foods).filter(f => !q || (f.name + ' ' + (f.brand || '')).toLowerCase().includes(q));
+    const all = Object.values(S.foods);
+    const counts = {}; for (const f of all) counts[catOf(f)] = (counts[catOf(f)] || 0) + 1;
+    let list = all.filter(f => (!q || (f.name + ' ' + (f.brand || '')).toLowerCase().includes(q)) && (foodCat === 'tous' || catOf(f) === foodCat));
     const qs = f => QSCORE[analyze(f)?.verdict[0]] || 0;
     const sorters = { recent: (a, b) => (b.last || 0) - (a.last || 0), az: (a, b) => a.name.localeCompare(b.name), prot: (a, b) => (b.prot * 4 / Math.max(b.kcal, 1)) - (a.prot * 4 / Math.max(a.kcal, 1)), qual: (a, b) => qs(b) - qs(a) };
     list.sort(sorters[foodSort]);
@@ -976,7 +1031,8 @@
       <div><div class="title">Aliments</div><div class="subtitle">${Object.keys(S.foods).length} enregistré${Object.keys(S.foods).length > 1 ? 's' : ''} · touche pour ajouter ou modifier</div></div>
       <input id="foodSearch" type="search" placeholder="Rechercher un aliment" value="${esc(foodQuery)}" autocomplete="off">
       <div class="seg">${[['recent', 'Récents'], ['az', 'A → Z'], ['prot', 'Protéines'], ['qual', 'Qualité']].map(([v, l]) => `<button class="${foodSort === v ? 'on' : ''}" data-act="foodsort" data-arg="${v}">${l}</button>`).join('')}</div>
-      <div class="list">${list.length ? list.map(f => { const a = analyze(f), u = U(f); return `
+      <div class="chips cats">${[['tous', 'Tout', all.length], ...CATS.filter(([c]) => counts[c]).map(([c, l]) => [c, l, counts[c]])].map(([c, l, n]) => `<button class="chip ${foodCat === c ? 'on' : ''}" data-act="foodcat" data-arg="${c}">${l} <span class="muted">${n}</span></button>`).join('')}</div>
+      <div class="list">${list.length ? CATS.filter(([c]) => list.some(f => catOf(f) === c)).map(([c, l]) => `<div class="rayon">${l}</div>` + list.filter(f => catOf(f) === c).map(f => { const a = analyze(f), u = U(f); return `
         <button class="fcard" data-act="food" data-arg="${esc(f.key)}">
           <div class="row"><div class="info"><div class="name">${f.fav ? '★ ' : ''}${esc(f.name)}</div>${f.brand ? `<div class="sub">${esc(f.brand)}</div>` : ''}</div>${a ? `<span class="qb ${a.verdict[0]}">${a.verdict[1]}</span>` : ''}</div>
           <div class="prices">
@@ -986,7 +1042,7 @@
             ${f.base === 'g' && f.tbsp ? line(`1 c. à soupe (${fmt(f.tbsp, 1)} ${u})`, f.tbsp, f) : ''}
           </div>
           ${a && a.tags.length ? `<div class="chips">${tagsHtml({ tags: a.tags.slice(0, 4) })}</div>` : ''}
-        </button>`; }).join('') : `<div class="empty">${q ? 'Aucun aliment ne correspond.' : 'Scanne ou ajoute un aliment : il apparaîtra ici.'}</div>`}</div>`;
+        </button>`; }).join('')).join('') : `<div class="empty">${q ? 'Aucun aliment ne correspond.' : 'Scanne ou ajoute un aliment : il apparaîtra ici.'}</div>`}</div>`;
     const inp = $('#foodSearch');
     inp.oninput = () => { foodQuery = inp.value; const pos = inp.selectionStart; renderFoods(); const n = $('#foodSearch'); n.focus(); n.setSelectionRange(pos, pos); };
   }
@@ -1116,6 +1172,7 @@
     scan: () => openScanner(), search: () => openSearch(), manual: () => manualForm({}),
     measure: k => openMeasure(k),
     foodsort: v => { foodSort = v; render(); },
+    foodcat: v => { foodCat = v; render(); },
     discard: () => { profDraft = null; render(); toast('Modifications annulées'); },
     gofoods: () => go('foods'),
     actnone: () => { const a = actDay(); a.none = true; save(); render(); toastUndo('Journée repos notée'); },
@@ -1420,7 +1477,7 @@
     return { key: 'off:' + p.code, code: p.code, name: name.trim(), brand: (p.brands || '').split(',')[0].trim(), base: 'g',
       kcal: kcal != null ? r0(kcal) : null, prot: n.proteins_100g != null ? r1(n.proteins_100g) : null, serving: num(p.serving_quantity) || null, img: p.image_front_small_url || null, liquid: isDrink(p), tbsp: pieceFromServing(p, RE_TBSP, 2, 40), slice: pieceFromServing(p, RE_SLICE, 5, 120) || sliceFromPackage(p), pkg: num(p.product_quantity) || null, pkgSlices: slicesInPackage(p), servingText: (p.serving_size || '').trim() || null,
       nut: { sugar: num(n.sugars_100g), fat: num(n.fat_100g), sat: num(n['saturated-fat_100g']), fiber: num(n.fiber_100g), salt: num(n.salt_100g) },
-      ns: /^[a-e]$/.test(p.nutriscore_grade || '') ? p.nutriscore_grade : null, nova: num(p.nova_group) };
+      ns: /^[a-e]$/.test(p.nutriscore_grade || '') ? p.nutriscore_grade : null, nova: num(p.nova_group), cat: catFromTags(p.categories_tags) };
   }
   async function lookup(code) {
     code = String(code).trim();
@@ -1674,10 +1731,12 @@
         <label class="f" id="manServWrap"><span id="manServLbl">Portion (g)</span><input id="manServ" type="number" inputmode="decimal" placeholder="optionnel"></label>
         <label class="f">Calories (kcal)<input id="manKcal" type="number" inputmode="decimal" required></label>
         <label class="f">Protéines (g)<input id="manProt" type="number" inputmode="decimal" step="0.1" required></label>
+        <label class="f full">Catégorie<select id="manCat"><option value="">Automatique</option>${CATS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
         ${edit ? '<button class="btn ghost" type="button" id="manCancel">Annuler</button><button class="btn primary" type="submit">Enregistrer</button>' : '<button class="btn primary full" type="submit">Continuer</button>'}
       </form>`);
     $('#manCancel')?.addEventListener('click', () => openFood(edit, back));
     if (edit) {
+      $('#manCat').value = edit.cat || '';
       $('#manBase').value = edit.base === 'portion' ? 'portion' : edit.liquid ? 'ml' : 'g';
       $('#manKcal').value = edit.kcal ?? ''; $('#manProt').value = edit.prot ?? ''; $('#manServ').value = edit.serving ?? '';
     }
@@ -1693,7 +1752,7 @@
       const f = { key: edit ? edit.key : withCode ? 'off:' + code : 'man:' + uid(), code: code || null, name: $('#manName').value.trim(), brand: brand || '',
         base: $('#manBase').value === 'portion' ? 'portion' : 'g', liquid: $('#manBase').value === 'ml',
         kcal: num($('#manKcal').value), prot: num($('#manProt').value) ?? 0,
-        serving: $('#manBase').value !== 'portion' ? num($('#manServ').value) : null, img: img || null };
+        serving: $('#manBase').value !== 'portion' ? num($('#manServ').value) : null, img: img || null, cat: $('#manCat').value || edit?.cat || null };
       if (!f.name || f.kcal == null) return toast('Nom et calories requis');
       S.foods[f.key] = Object.assign(S.foods[f.key] || edit || {}, f); save();
       if (edit) toastUndo('Aliment mis à jour');
@@ -1717,7 +1776,7 @@
     const defQty = () => unit === 'g' ? (f.serving || 100) : pc() ? (f[pc().last] || 1) : 1;
     openSheet(`
       <div class="head">${f.img ? `<img src="${esc(f.img)}" alt="">` : ''}
-        <div style="flex:1"><h3>${esc(f.name)}</h3><p class="soft">${esc(f.brand || '')}${f.code ? `${f.brand ? ' · ' : ''}Open Food Facts` : ''}</p></div>
+        <div style="flex:1"><h3>${esc(f.name)}</h3><p class="soft">${esc(f.brand || '')}${f.brand ? ' · ' : ''}${CAT_NAME[catOf(f)]}</p></div>
         <button class="star ${f.fav ? 'on' : ''}" id="favBtn" aria-label="Favori">${ico('star', 20, true)}</button></div>
       ${(() => { const a = analyze(f); return a ? `<div class="verdict ${a.verdict[0]}"><div class="row"><span class="soft">Qualité pour ta sèche</span><span class="qb ${a.verdict[0]}">${a.verdict[1]}</span></div><div class="qscale">${['q1', 'q2', 'q3', 'q4', 'q5'].map(q => `<i class="${q} ${q === a.verdict[0] ? 'on' : ''}"></i>`).join('')}</div><p>${a.why}</p><div class="chips">${tagsHtml(a)}</div></div>` : ''; })()}
       <div class="grid3">

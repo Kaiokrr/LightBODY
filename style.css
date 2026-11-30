@@ -376,3 +376,20 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
 /* Message avec Annuler */
 .toast.undo { display: flex; align-items: center; gap: 12px; pointer-events: auto; text-align: left; padding: 8px 8px 8px 16px; }
 .toast.undo button { border: 0; background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: 14px; border-radius: 10px; padding: 8px 12px; white-space: nowrap; }
+
+/* Calendrier : point de qualité */
+.cal button i.vq { width: 8px; height: 8px; }
+.cal button i.vq.q5, .legend i.vq.q5 { background: #5fe3b0 !important; }
+.cal button i.vq.q4, .legend i.vq.q4 { background: #b5e86b !important; }
+.cal button i.vq.q3, .legend i.vq.q3 { background: #d6cdef !important; }
+.cal button i.vq.q2, .legend i.vq.q2 { background: var(--orange) !important; }
+.cal button i.vq.q1, .legend i.vq.q1 { background: var(--red) !important; }
+.cal button:not([class*='s-']) i:not(.vq) { background: transparent; }
+.legend b { width: 100%; font-size: 11.5px; color: var(--soft); font-weight: 600; }
+.cal button.s-green i:not(.vq), .cal button.s-orange i:not(.vq), .cal button.s-red i:not(.vq) { background: transparent; }
+.chips.cats { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+.chips.cats .chip { flex: none; }
+.stat.full { grid-column: 1 / -1; background: transparent; padding: 0; text-align: left; }
+.toast.undo { width: min(92vw, 420px); }
+.toast.undo span { flex: 1; }
+.toast.undo button { flex: none; }
