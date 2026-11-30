@@ -1017,24 +1017,30 @@
     if (plan) loadRealPrices(Object.keys(planNeeds(plan)));
   }
 
-  let foodQuery = '', foodSort = 'recent', foodCat = 'tous';
+  let foodQuery = '', foodSort = 'recent', foodBy = 'cat', foodCat = 'tous', foodQual = 'tous';
+  const QLEVELS = [['q5', 'Excellent'], ['q4', 'Bon'], ['q3', 'Moyen'], ['q2', 'Faible'], ['q1', 'Mauvais']];
   function renderFoods() {
     const q = foodQuery.trim().toLowerCase();
     const all = Object.values(S.foods);
-    const counts = {}; for (const f of all) counts[catOf(f)] = (counts[catOf(f)] || 0) + 1;
-    let list = all.filter(f => (!q || (f.name + ' ' + (f.brand || '')).toLowerCase().includes(q)) && (foodCat === 'tous' || catOf(f) === foodCat));
-    const qs = f => QSCORE[analyze(f)?.verdict[0]] || 0;
-    const sorters = { recent: (a, b) => (b.last || 0) - (a.last || 0), az: (a, b) => a.name.localeCompare(b.name), prot: (a, b) => (b.prot * 4 / Math.max(b.kcal, 1)) - (a.prot * 4 / Math.max(a.kcal, 1)), qual: (a, b) => qs(b) - qs(a) };
-    list.sort(sorters[foodSort]);
+    const qOf = f => analyze(f)?.verdict[0] || 'q3';
+    const useCat = foodBy !== 'qual', useQual = foodBy !== 'cat';
+    const base = all.filter(f => !q || (f.name + ' ' + (f.brand || '')).toLowerCase().includes(q));
+    // compteurs (en tenant compte de l'autre filtre quand les deux sont actifs)
+    const cCount = {}, qCount = {};
+    for (const f of base) {
+      if (!useQual || foodQual === 'tous' || qOf(f) === foodQual) cCount[catOf(f)] = (cCount[catOf(f)] || 0) + 1;
+      if (!useCat || foodCat === 'tous' || catOf(f) === foodCat) qCount[qOf(f)] = (qCount[qOf(f)] || 0) + 1;
+    }
+    let list = base.filter(f => (!useCat || foodCat === 'tous' || catOf(f) === foodCat) && (!useQual || foodQual === 'tous' || qOf(f) === foodQual));
+    const sorters = { recent: (a, b) => (b.last || 0) - (a.last || 0), az: (a, b) => a.name.localeCompare(b.name), prot: (a, b) => (b.prot * 4 / Math.max(b.kcal, 1)) - (a.prot * 4 / Math.max(a.kcal, 1)) };
+    list.sort(sorters[foodSort] || sorters.recent);
+    const groups = foodBy === 'qual'
+      ? QLEVELS.map(([c, l]) => [l, list.filter(f => qOf(f) === c)])
+      : CATS.map(([c, l]) => [l, list.filter(f => catOf(f) === c)]);
     const line = (lbl, g, f) => `<div><span>${lbl}</span><span>${fmt(f.kcal * g / 100)} kcal · ${fmt(f.prot * g / 100, 1)} g prot.</span></div>`;
-    $('#view-foods').innerHTML = `
-      <div><div class="title">Aliments</div><div class="subtitle">${Object.keys(S.foods).length} enregistré${Object.keys(S.foods).length > 1 ? 's' : ''} · touche pour ajouter ou modifier</div></div>
-      <input id="foodSearch" type="search" placeholder="Rechercher un aliment" value="${esc(foodQuery)}" autocomplete="off">
-      <div class="seg">${[['recent', 'Récents'], ['az', 'A → Z'], ['prot', 'Protéines'], ['qual', 'Qualité']].map(([v, l]) => `<button class="${foodSort === v ? 'on' : ''}" data-act="foodsort" data-arg="${v}">${l}</button>`).join('')}</div>
-      <div class="chips cats">${[['tous', 'Tout', all.length], ...CATS.filter(([c]) => counts[c]).map(([c, l]) => [c, l, counts[c]])].map(([c, l, n]) => `<button class="chip ${foodCat === c ? 'on' : ''}" data-act="foodcat" data-arg="${c}">${l} <span class="muted">${n}</span></button>`).join('')}</div>
-      <div class="list">${list.length ? CATS.filter(([c]) => list.some(f => catOf(f) === c)).map(([c, l]) => `<div class="rayon">${l}</div>` + list.filter(f => catOf(f) === c).map(f => { const a = analyze(f), u = U(f); return `
+    const card = f => { const a = analyze(f), u = U(f); return `
         <button class="fcard" data-act="food" data-arg="${esc(f.key)}">
-          <div class="row"><div class="info"><div class="name">${f.fav ? '★ ' : ''}${esc(f.name)}</div>${f.brand ? `<div class="sub">${esc(f.brand)}</div>` : ''}</div>${a ? `<span class="qb ${a.verdict[0]}">${a.verdict[1]}</span>` : ''}</div>
+          <div class="row"><div class="info"><div class="name">${f.fav ? '★ ' : ''}${esc(f.name)}</div><div class="sub">${esc([f.brand, CAT_NAME[catOf(f)]].filter(Boolean).join(' · '))}</div></div>${a ? `<span class="qb ${a.verdict[0]}">${a.verdict[1]}</span>` : ''}</div>
           <div class="prices">
             ${f.base === 'g' ? line(`100 ${u}`, 100, f) : `<div><span>1 portion</span><span>${fmt(f.kcal)} kcal · ${fmt(f.prot, 1)} g prot.</span></div>`}
             ${f.base === 'g' && f.serving ? line(`1 portion (${fmt(f.serving)} ${u})`, f.serving, f) : ''}
@@ -1042,7 +1048,21 @@
             ${f.base === 'g' && f.tbsp ? line(`1 c. à soupe (${fmt(f.tbsp, 1)} ${u})`, f.tbsp, f) : ''}
           </div>
           ${a && a.tags.length ? `<div class="chips">${tagsHtml({ tags: a.tags.slice(0, 4) })}</div>` : ''}
-        </button>`; }).join('')).join('') : `<div class="empty">${q ? 'Aucun aliment ne correspond.' : 'Scanne ou ajoute un aliment : il apparaîtra ici.'}</div>`}</div>`;
+        </button>`; };
+    const chipRow = (act, cur, items, total) => `<div class="chips cats">${[['tous', 'Tout', total], ...items].map(([v, l, n]) => `<button class="chip ${cur === v ? 'on' : ''}" data-act="${act}" data-arg="${v}">${l} <span class="muted">${n}</span></button>`).join('')}</div>`;
+    $('#view-foods').innerHTML = `
+      <div><div class="title">Aliments</div><div class="subtitle">${all.length} enregistré${all.length > 1 ? 's' : ''} · touche pour ajouter ou modifier</div></div>
+      <input id="foodSearch" type="search" placeholder="Rechercher un aliment" value="${esc(foodQuery)}" autocomplete="off">
+      <div class="filters">
+        <div class="f"><span class="soft">Trier</span>
+          <div class="seg">${[['recent', 'Récents'], ['az', 'A → Z'], ['prot', 'Protéines']].map(([v, l]) => `<button class="${foodSort === v ? 'on' : ''}" data-act="foodsort" data-arg="${v}">${l}</button>`).join('')}</div></div>
+        <div class="f"><span class="soft">Classer par</span>
+          <div class="seg">${[['cat', 'Nature'], ['qual', 'Qualité'], ['both', 'Les deux']].map(([v, l]) => `<button class="${foodBy === v ? 'on' : ''}" data-act="foodby" data-arg="${v}">${l}</button>`).join('')}</div></div>
+        ${useCat ? `<div class="f"><span class="soft">Nature de l’aliment</span>${chipRow('foodcat', foodCat, CATS.filter(([c]) => cCount[c]).map(([c, l]) => [c, l, cCount[c]]), Object.values(cCount).reduce((a, b) => a + b, 0))}</div>` : ''}
+        ${useQual ? `<div class="f"><span class="soft">Qualité</span>${chipRow('foodqual', foodQual, QLEVELS.filter(([c]) => qCount[c]).map(([c, l]) => [c, l, qCount[c]]), Object.values(qCount).reduce((a, b) => a + b, 0))}</div>` : ''}
+      </div>
+      <div class="list">${list.length ? groups.filter(([, fs]) => fs.length).map(([l, fs]) => `<div class="rayon">${l} · ${fs.length}</div>` + fs.map(card).join('')).join('')
+        : `<div class="empty">${all.length ? 'Aucun aliment ne correspond à ces filtres.' : 'Scanne ou ajoute un aliment : il apparaîtra ici.'}</div>`}</div>`;
     const inp = $('#foodSearch');
     inp.oninput = () => { foodQuery = inp.value; const pos = inp.selectionStart; renderFoods(); const n = $('#foodSearch'); n.focus(); n.setSelectionRange(pos, pos); };
   }
@@ -1173,6 +1193,8 @@
     measure: k => openMeasure(k),
     foodsort: v => { foodSort = v; render(); },
     foodcat: v => { foodCat = v; render(); },
+    foodqual: v => { foodQual = v; render(); },
+    foodby: v => { foodBy = v; if (v === 'cat') foodQual = 'tous'; if (v === 'qual') foodCat = 'tous'; render(); },
     discard: () => { profDraft = null; render(); toast('Modifications annulées'); },
     gofoods: () => go('foods'),
     actnone: () => { const a = actDay(); a.none = true; save(); render(); toastUndo('Journée repos notée'); },

@@ -400,3 +400,5 @@ details.more[open] { padding-bottom: 14px; display: flex; flex-direction: column
 details.more summary { padding: 14px 0; font-size: 14px; font-weight: 600; color: var(--soft); cursor: pointer; }
 .seg.ns button.on.n-a { background: #038141; color: #fff; } .seg.ns button.on.n-b { background: #85bb2f; color: #12091f; }
 .seg.ns button.on.n-c { background: #fecb02; color: #12091f; } .seg.ns button.on.n-d { background: #ee8100; color: #12091f; } .seg.ns button.on.n-e { background: #e63e11; color: #fff; }
+
+.filters { display: flex; flex-direction: column; gap: 12px; }
