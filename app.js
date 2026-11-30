@@ -18,12 +18,13 @@
     measures: [], foods: {}, log: {},
     prices: {},              // ing -> store -> {p, d} (prix perso par paquet)
     coachLevel: 'rapide',
-    shop: { budget: 50, period: 'semaine', meals: 3, levels: ['rapide', 'simple'], pantry: true, seed: 1, plan: null, store: null }
+    shop: { budget: 50, days: 7, meals: 3, levels: ['rapide', 'simple'], pantry: true, seed: 1, plan: null, store: null }
   });
   const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') || d; } catch { return d; } };
   let S = load(KEY, null);
   S = S ? Object.assign(blank(), S) : blank();
   S.shop = Object.assign(blank().shop, S.shop || {});
+  if (S.shop.period) { S.shop.days = { jour: 1, semaine: 7, mois: 30 }[S.shop.period] || 7; delete S.shop.period; }
   let OP = load(OPKEY, { cats: {}, products: {} });
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast('⚠️ Sauvegarde impossible'); } };
   const saveOP = () => { try { localStorage.setItem(OPKEY, JSON.stringify(OP)); } catch {} };
@@ -382,9 +383,8 @@
     3: [['pdj', 'Petit-déj', 0.25], ['repas', 'Déjeuner', 0.375], ['repas', 'Dîner', 0.375]],
     4: [['pdj', 'Petit-déj', 0.22], ['repas', 'Déjeuner', 0.33], ['collation', 'Collation', 0.12], ['repas', 'Dîner', 0.33]]
   };
-  const PERIOD_DAYS = { jour: 1, semaine: 7, mois: 30 };
   function genPlan(lambda, C) {
-    const sh = S.shop, N = PERIOD_DAYS[sh.period], slots = SLOTS[sh.meals];
+    const sh = S.shop, N = clamp(Math.round(sh.days) || 7, 1, 60), slots = SLOTS[sh.meals];
     const rnd = seeded(sh.seed * 7919 + Math.round(lambda * 100));
     const days = [], lastUsed = {};
     for (let d = 0; d < N; d++) {
@@ -408,7 +408,7 @@
       }
       days.push(day);
     }
-    return { days, period: sh.period, meals: sh.meals, start: todayKey(), lambda };
+    return { days, ndays: N, meals: sh.meals, start: todayKey(), lambda };
   }
   function planNeeds(plan) {
     const need = {};
@@ -422,7 +422,7 @@
       for (const [id, g] of Object.entries(need)) {
         const x = ING[id], pr = priceFor(id, s.id);
         const pantry = S.shop.pantry && PANTRY.includes(id);
-        const packs = plan.period === 'jour' ? g / x.pack : Math.ceil(g / x.pack - 1e-9);
+        const packs = plan.days.length === 1 ? g / x.pack : Math.ceil(g / x.pack - 1e-9);
         const cost = packs * pr.p;
         lines.push({ id, g, packs, cost, pr, pantry });
         if (!pantry) { total += cost; src[pr.src]++; }
@@ -602,7 +602,7 @@
       const dayKeys = plan.days.map((_, i) => addDays(plan.start, i));
       res = `
       <div class="card">
-        <div class="row"><h3>Comparatif des magasins</h3><span class="muted">${plan.period === 'jour' ? 'quantités utilisées' : 'paquets entiers'}</span></div>
+        <div class="row"><h3>Comparatif des magasins</h3><span class="muted">${plan.days.length === 1 ? 'quantités utilisées' : 'paquets entiers'}</span></div>
         <div class="cmp">${ranked.map((s, i) => { const ps = costs.perStore[s.id]; return `
           <button class="${i === 0 ? 'best' : ''} ${s.id === sel ? 'sel' : ''}" data-act="store" data-arg="${s.id}">
             <span class="lbl">${s.name}</span><span class="tr"><i style="width:${Math.max(ps.total / max * 100, 4)}%"></i></span><span class="v">${eur(ps.total)}</span>
@@ -610,7 +610,7 @@
         <p class="hint">Prix chez ${STORES.find(s => s.id === sel).name} : ${cur.src.reel} réel${cur.src.reel > 1 ? 's' : ''} (Open Prices), ${cur.src.perso} perso, ${cur.src.estime} estimé${cur.src.estime > 1 ? 's' : ''}.${priceLoading ? ' Recherche de prix réels…' : ''} Touche un article pour entrer ton prix.</p>
         ${budget ? `<p style="font-size:14px">${plan.overBudget
           ? `<b class="red">Budget trop serré :</b> le minimum possible avec ces réglages est ${eur(ranked.length ? costs.perStore[ranked[0].id].total : 0)}. Essaie la difficulté « Rapide », moins de repas par jour ou un budget plus haut.`
-          : `<b class="green">Dans ton budget</b> : ${eur(costs.perStore[ranked[0].id].total)} chez ${ranked[0].name} pour ${eur(budget)}${ranked[0].id !== ranked[ranked.length - 1].id ? `, soit ${eur(max - costs.perStore[ranked[0].id].total)} de moins qu'au plus cher.` : '.'}`}</p>` : ''}
+          : `<b class="green">Dans ton budget</b> : ${eur(costs.perStore[ranked[0].id].total)} chez ${ranked[0].name} pour ${eur(budget)} sur ${plan.days.length} jour${plan.days.length > 1 ? 's' : ''} (${eur(costs.perStore[ranked[0].id].total / plan.days.length)}/jour)${ranked[0].id !== ranked[ranked.length - 1].id ? `, soit ${eur(max - costs.perStore[ranked[0].id].total)} de moins qu'au plus cher.` : '.'}`}</p>` : ''}
         <p class="hint">Moyenne du plan : ${fmt(kp.k)} kcal et ${fmt(kp.p)} g de protéines par jour (cible ${fmt(C.K)} kcal / ${fmt(C.P)} g).</p>
       </div>
       <div class="sec"><h2>Liste de courses</h2><span>${STORES.find(s => s.id === sel).name}</span></div>
@@ -619,7 +619,7 @@
         <ul class="list">${byRayon[r].sort((a, b) => ING[a.id].name.localeCompare(ING[b.id].name)).map(l => `
           <li><button class="item" data-act="price" data-arg="${l.id}|${sel}" ${l.pantry ? 'style="opacity:.55"' : ''}>
             <div class="info"><div class="name">${esc(ING[l.id].name)}</div>
-            <div class="sub">${l.pantry ? 'dans ton placard · ' : ''}${plan.period === 'jour' ? gramsLabel(l.id, l.g) : `${l.packs} × ${packLabel(l.id)} · besoin ${gramsLabel(l.id, l.g)}`}</div></div>
+            <div class="sub">${l.pantry ? 'dans ton placard · ' : ''}${plan.days.length === 1 ? gramsLabel(l.id, l.g) : `${l.packs} × ${packLabel(l.id)} · besoin ${gramsLabel(l.id, l.g)}`}</div></div>
             <div class="val">${l.pantry ? '–' : eur(l.cost)}${srcBadge(l.pr.src)}</div>
           </button></li>`).join('')}</ul>`).join('')}
       <div class="sec"><h2>Menu</h2><span>${plan.days.length} jour${plan.days.length > 1 ? 's' : ''}</span></div>
@@ -634,7 +634,7 @@
       <form class="card" id="shopForm">
         <div class="grid2">
           <label class="f">Budget (€)<input id="sBudget" type="number" inputmode="decimal" min="0" step="1" value="${esc(sh.budget ?? '')}" placeholder="ex : 50"></label>
-          <label class="f">Période<select id="sPeriod">${['jour', 'semaine', 'mois'].map(p => `<option value="${p}" ${sh.period === p ? 'selected' : ''}>${p[0].toUpperCase() + p.slice(1)}</option>`).join('')}</select></label>
+          <label class="f">Durée (jours)<input id="sDays" type="number" inputmode="numeric" min="1" max="60" step="1" value="${esc(sh.days)}" placeholder="ex : 10"></label>
         </div>
         <div class="f"><span class="soft">Repas par jour</span>
           <div class="seg">${[[2, '2', 'déj + dîner'], [3, '3', '+ petit-déj'], [4, '4', '+ collation']].map(([v, l, s]) => `<button type="button" class="${sh.meals === v ? 'on' : ''}" data-act="meals" data-arg="${v}">${l}<small>${s}</small></button>`).join('')}</div></div>
@@ -800,7 +800,7 @@
   });
   function readShopForm() {
     if (!$('#sBudget')) return;
-    S.shop.budget = num($('#sBudget').value); S.shop.period = $('#sPeriod').value; S.shop.pantry = $('#sPantry').checked;
+    S.shop.budget = num($('#sBudget').value); S.shop.days = clamp(Math.round(num($('#sDays').value) || 7), 1, 60); S.shop.pantry = $('#sPantry').checked;
   }
   function readProfileForm() {
     if (!$('#pAge')) return;

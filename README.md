@@ -25,7 +25,7 @@ Le poids sur la balance ne dit pas tout. lightBODY part de ton **% de gras** : i
 | 🗓️ **Calendrier** | Chaque jour a une couleur (dans la cible, un peu à côté, loin). En touchant un jour, tu vois ses stats et un commentaire détaillé : trop ou pas assez de calories, protéines, l'aliment qui a fait déraper la journée, l'évolution des mesures. |
 | 📊 **Récap de la semaine** | Moyennes, jours dans la cible, évolution du poids moyen et du tour de taille, un verdict, et 2 ou 3 actions pour la semaine suivante. |
 | 💡 **Conseils du jour** | Des idées de repas qui comblent ce qu'il te reste en kcal et en protéines, au choix *rapide*, *simple* ou *élaboré*. Plus des conseils tirés de tes 7 derniers jours (déficit, protéines, plateau…) et quoi faire comme activité aujourd'hui. |
-| 🛒 **Courses avec budget** | Tu donnes un budget (jour, semaine ou mois) : lightBODY crée un menu sans porc adapté à ton objectif, la liste de courses par rayon, et compare Lidl, Aldi, Leclerc, Auchan, Intermarché et Carrefour. |
+| 🛒 **Courses avec budget** | Tu donnes un budget et le nombre de jours à couvrir : lightBODY crée un menu sans porc adapté à ton objectif, la liste de courses par rayon, et compare Lidl, Aldi, Leclerc, Auchan, Intermarché et Carrefour. |
 | 🏷️ **Prix** | D'abord ton prix perso s'il existe, sinon le prix réel relevé sur [Open Prices](https://prices.openfoodfacts.org), sinon un prix estimé. Chaque prix porte un badge *perso*, *réel* ou *estimé*. |
 | 🎯 **Cibles automatiques** | Calories selon Mifflin-St Jeor × activité − déficit au rythme choisi. Protéines à 2,2 g par kg de masse maigre. |
 | 📉 **% de gras** | Estimation US Navy, poids cible pour le % visé, gras restant à perdre et durée estimée. Courbes du poids lissé sur 7 jours et du tour de taille. |
