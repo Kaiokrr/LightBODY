@@ -623,11 +623,11 @@
             <div class="val">${l.pantry ? '–' : eur(l.cost)}${srcBadge(l.pr.src)}</div>
           </button></li>`).join('')}</ul>`).join('')}
       <div class="sec"><h2>Menu</h2><span>${plan.days.length} jour${plan.days.length > 1 ? 's' : ''}</span></div>
-      ${plan.days.map((d, i) => { const tk = d.reduce((s, m) => s + scaled(RBY[m.id], m.f).kcal, 0); return `
+      <div class="list">${plan.days.map((d, i) => { const tk = d.reduce((s, m) => s + scaled(RBY[m.id], m.f).kcal, 0); return `
         <details class="day" ${i === 0 ? 'open' : ''}><summary><b style="text-transform:capitalize">${esc(shortDay(dayKeys[i]))}</b><span>${fmt(tk)} kcal</span></summary>
           <div class="meals">${d.map(m => { const r = RBY[m.id], s = scaled(r, m.f); return `
             <button data-act="recipe" data-arg="${r.id}|${m.f}"><em>${m.label}</em><span class="n">${esc(r.name)}</span><span class="k">${fmt(s.kcal)} kcal · ${fmt(s.prot)} g</span></button>`; }).join('')}</div>
-        </details>`; }).join('')}`;
+        </details>`; }).join('')}</div>`;
     }
     $('#view-shop').innerHTML = `
       <div><div class="title">Courses</div><div class="subtitle">Un menu et une liste adaptés à ton budget et ton objectif</div></div>
