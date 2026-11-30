@@ -58,7 +58,7 @@ Pour lancer en local : `python3 -m http.server` puis ouvre `http://localhost:800
 
 ## Déploiement
 
-GitHub Pages publie directement la branche `main` (**Settings → Pages → Deploy from a branch → main / root**). Chaque push met le site à jour en une minute environ.
+Le workflow `.github/workflows/pages.yml` publie le site sur GitHub Pages à chaque push sur `main` (**Settings → Pages → Source : GitHub Actions**).
 
 ## Avertissement
 
