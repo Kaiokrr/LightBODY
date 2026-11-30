@@ -512,7 +512,7 @@
       <ul class="list">${foods.length ? foods.map(f => `
         <li><button class="item" data-act="food" data-arg="${esc(f.key)}">
           ${f.img ? `<img class="thumb" src="${esc(f.img)}" alt="" loading="lazy">` : ''}
-          <div class="info"><div class="name">${f.fav ? '★ ' : ''}${esc(f.name)}</div><div class="sub">${esc(f.brand || '')}${f.brand ? ' · ' : ''}${fmt(f.kcal)} kcal / ${f.base === 'g' ? '100 g' : 'portion'}</div></div>
+          <div class="info"><div class="name">${f.fav ? '★ ' : ''}${esc(f.name)}</div><div class="sub">${esc(f.brand || '')}${f.brand ? ' · ' : ''}${fmt(f.kcal)} kcal / ${per(f)}</div></div>
           <span class="val acc">＋</span></button></li>`).join('')
         : '<li class="empty">Tes aliments scannés apparaîtront ici.</li>'}</ul>`;
   }
@@ -897,7 +897,16 @@
 
   // ---------- Open Food Facts ----------
   const OFF = 'https://world.openfoodfacts.org';
-  const FIELDS = 'code,product_name,product_name_fr,generic_name_fr,brands,nutriments,serving_quantity,image_front_small_url';
+  const U = f => f.liquid ? 'ml' : 'g'; // unité d'un aliment : ml pour les boissons
+  const per = f => f.base === 'g' ? `100 ${U(f)}` : 'portion';
+  const FIELDS = 'code,product_name,product_name_fr,generic_name_fr,brands,nutriments,serving_quantity,image_front_small_url,categories_tags,product_quantity_unit,quantity';
+  function isDrink(p) {
+    const u = (p.product_quantity_unit || '').toLowerCase();
+    if (u === 'ml') return true;
+    if (u === 'g') return false;
+    if (/\d\s*(ml|cl|l)\b/i.test(p.quantity || '')) return true;
+    return (p.categories_tags || []).includes('en:beverages');
+  }
   function fromOff(p) {
     const n = p.nutriments || {};
     let kcal = n['energy-kcal_100g'];
@@ -905,7 +914,7 @@
     const name = p.product_name_fr || p.product_name || p.generic_name_fr;
     if (!name) return null;
     return { key: 'off:' + p.code, code: p.code, name: name.trim(), brand: (p.brands || '').split(',')[0].trim(), base: 'g',
-      kcal: kcal != null ? r0(kcal) : null, prot: n.proteins_100g != null ? r1(n.proteins_100g) : null, serving: num(p.serving_quantity) || null, img: p.image_front_small_url || null };
+      kcal: kcal != null ? r0(kcal) : null, prot: n.proteins_100g != null ? r1(n.proteins_100g) : null, serving: num(p.serving_quantity) || null, img: p.image_front_small_url || null, liquid: isDrink(p) };
   }
   async function lookup(code) {
     code = String(code).trim();
@@ -916,7 +925,7 @@
       const j = await r.json();
       const f = j.status === 1 ? fromOff(j.product) : null;
       if (f && f.kcal != null) return openFood(f);
-      manualForm({ code, name: f?.name, brand: f?.brand, img: f?.img, msg: f ? 'Produit trouvé mais sans valeurs nutritionnelles. Complète avec l’étiquette :' : 'Produit inconnu. Entre les valeurs de l’étiquette, il sera mémorisé pour la prochaine fois :' });
+      manualForm({ code, name: f?.name, brand: f?.brand, img: f?.img, liquid: f?.liquid, msg: f ? 'Produit trouvé mais sans valeurs nutritionnelles. Complète avec l’étiquette :' : 'Produit inconnu. Entre les valeurs de l’étiquette, il sera mémorisé pour la prochaine fois :' });
     } catch { manualForm({ code, msg: 'Pas de connexion. Entre les valeurs de l’étiquette :' }); }
   }
 
@@ -946,7 +955,7 @@
     const show = (list, final, err) => {
       lastResults = list; const el = $('#searchRes'); if (!el) return;
       el.innerHTML = list.map((f, i) => `<li><button class="item" data-res="${i}">${f.img ? `<img class="thumb" src="${esc(f.img)}" alt="" loading="lazy">` : ''}
-        <div class="info"><div class="name">${esc(f.name)}</div><div class="sub">${esc(f.brand || '')}${f.brand ? ' · ' : ''}${fmt(f.kcal)} kcal · ${fmt(f.prot, 1)} g prot. / ${f.base === 'g' ? '100 g' : 'portion'}</div></div></button></li>`).join('')
+        <div class="info"><div class="name">${esc(f.name)}</div><div class="sub">${esc(f.brand || '')}${f.brand ? ' · ' : ''}${fmt(f.kcal)} kcal · ${fmt(f.prot, 1)} g prot. / ${per(f)}</div></div></button></li>`).join('')
         + (final && !list.length ? `<li class="empty">${err || 'Aucun résultat'}</li>` : '');
       el.onclick = e => { const i = e.target.closest('[data-res]')?.dataset.res; if (i != null) openFood(lastResults[i]); };
     };
@@ -964,24 +973,30 @@
     });
   }
 
-  function manualForm({ code, name, brand, img, msg }) {
+  function manualForm({ code, name, brand, img, msg, liquid }) {
     const withCode = !!code;
     openSheet(`<h3>${withCode ? 'Nouveau produit' : 'Ajout manuel'}</h3><p class="soft">${esc(msg || 'Pour un plat maison, un resto… ou pour créer un aliment.')}</p>
       <form id="manForm" class="grid2" style="gap:12px">
         <label class="f full">Nom<input id="manName" required value="${esc(name || '')}" placeholder="ex : Poulet riz"></label>
-        <label class="f">Valeurs pour<select id="manBase"><option value="g" ${withCode ? 'selected' : ''}>100 g</option><option value="portion" ${withCode ? '' : 'selected'}>1 portion</option></select></label>
-        <label class="f" id="manServWrap">Portion (g)<input id="manServ" type="number" inputmode="decimal" placeholder="optionnel"></label>
+        <label class="f">Valeurs pour<select id="manBase"><option value="g" ${withCode ? 'selected' : ''}>100 g</option><option value="ml">100 ml (boisson)</option><option value="portion" ${withCode ? '' : 'selected'}>1 portion</option></select></label>
+        <label class="f" id="manServWrap"><span id="manServLbl">Portion (g)</span><input id="manServ" type="number" inputmode="decimal" placeholder="optionnel"></label>
         <label class="f">Calories (kcal)<input id="manKcal" type="number" inputmode="decimal" required></label>
         <label class="f">Protéines (g)<input id="manProt" type="number" inputmode="decimal" step="0.1" required></label>
         <button class="btn primary full" type="submit">Continuer</button>
       </form>`);
-    const sync = () => { $('#manServWrap').style.visibility = $('#manBase').value === 'g' ? 'visible' : 'hidden'; };
+    const sync = () => {
+      const b = $('#manBase').value;
+      $('#manServWrap').style.visibility = b === 'portion' ? 'hidden' : 'visible';
+      $('#manServLbl').textContent = b === 'ml' ? 'Portion (ml)' : 'Portion (g)';
+    };
+    if (liquid) $('#manBase').value = 'ml';
     $('#manBase').addEventListener('change', sync); sync();
     $('#manForm').addEventListener('submit', e => {
       e.preventDefault(); e.stopPropagation();
       const f = { key: withCode ? 'off:' + code : 'man:' + uid(), code: code || null, name: $('#manName').value.trim(), brand: brand || '',
-        base: $('#manBase').value, kcal: num($('#manKcal').value), prot: num($('#manProt').value) ?? 0,
-        serving: $('#manBase').value === 'g' ? num($('#manServ').value) : null, img: img || null };
+        base: $('#manBase').value === 'portion' ? 'portion' : 'g', liquid: $('#manBase').value === 'ml',
+        kcal: num($('#manKcal').value), prot: num($('#manProt').value) ?? 0,
+        serving: $('#manBase').value !== 'portion' ? num($('#manServ').value) : null, img: img || null };
       if (!f.name || f.kcal == null) return toast('Nom et calories requis');
       S.foods[f.key] = Object.assign(S.foods[f.key] || {}, f); save(); openFood(S.foods[f.key]);
     });
@@ -996,12 +1011,12 @@
         <div style="flex:1"><h3>${esc(f.name)}</h3><p class="soft">${esc(f.brand || '')}${f.code ? `${f.brand ? ' · ' : ''}Open Food Facts` : ''}</p></div>
         <button class="star ${f.fav ? 'on' : ''}" id="favBtn" aria-label="Favori">${ico('star', 20, true)}</button></div>
       <div class="grid3">
-        <div class="stat"><b>${fmt(f.kcal)}</b><span>kcal / ${isG ? '100 g' : 'portion'}</span></div>
-        <div class="stat"><b class="green">${fmt(f.prot, 1)} g</b><span>prot. / ${isG ? '100 g' : 'portion'}</span></div>
-        <div class="stat"><b>${isG && f.serving ? fmt(f.serving) + ' g' : '–'}</b><span>1 portion</span></div>
+        <div class="stat"><b>${fmt(f.kcal)}</b><span>kcal / ${per(f)}</span></div>
+        <div class="stat"><b class="green">${fmt(f.prot, 1)} g</b><span>prot. / ${per(f)}</span></div>
+        <div class="stat"><b>${isG && f.serving ? fmt(f.serving) + ' ' + U(f) : '–'}</b><span>1 portion</span></div>
       </div>
-      <div class="qty"><label class="f">Quantité<input id="qty" type="number" inputmode="decimal" step="any" value="${defQty()}"></label>
-        <div class="seg">${isG ? `<button type="button" data-u="g" class="${unit === 'g' ? 'on' : ''}">g</button>${f.serving ? `<button type="button" data-u="portion" class="${unit === 'portion' ? 'on' : ''}">portion</button>` : ''}` : '<button class="on" type="button">portion</button>'}</div></div>
+      <div class="qty"><label class="f">Quantité${f.liquid && unit === 'g' ? ' (1 cl = 10 ml)' : ''}<input id="qty" type="number" inputmode="decimal" step="any" value="${defQty()}"></label>
+        <div class="seg">${isG ? `<button type="button" data-u="g" class="${unit === 'g' ? 'on' : ''}">${U(f)}</button>${f.serving ? `<button type="button" data-u="portion" class="${unit === 'portion' ? 'on' : ''}">portion</button>` : ''}` : '<button class="on" type="button">portion</button>'}</div></div>
       <div class="total" id="total"></div>
       ${f.code ? '<div class="card prices" id="realPrices"><b style="font-size:14px">Prix vus en magasin</b><span class="muted">Recherche…</span></div>' : ''}
       <div style="display:flex;gap:10px">
@@ -1021,7 +1036,7 @@
     $('#addBtn').addEventListener('click', () => {
       const c = calc(); if (!c.q) return toast('Quantité ?');
       S.foods[f.key] = Object.assign(S.foods[f.key] || {}, f, { last: Date.now() });
-      addEntry({ key: f.key, name: f.name, kcal: c.kcal, prot: c.prot, qtyLabel: unit === 'g' ? `${fmt(c.q)} g` : `${fmt(c.q, 1)} portion${c.q > 1 ? 's' : ''}` });
+      addEntry({ key: f.key, name: f.name, kcal: c.kcal, prot: c.prot, qtyLabel: unit === 'g' ? `${fmt(c.q)} ${U(f)}` : `${fmt(c.q, 1)} portion${c.q > 1 ? 's' : ''}` });
     });
     if (f.code) fetchProductPrices(f.code).then(res => {
       const el = $('#realPrices'); if (!el) return;
