@@ -852,22 +852,80 @@
     save(); closeSheet(); render(); toast(`+${entry.kcal} kcal · ${dayLabel(day).toLowerCase()}`);
   }
 
+  // ---------- Cuisson (mode + matière grasse) ----------
+  const COOK_MODES = [['none', 'Sans'], ['airfryer', 'Air fryer'], ['four', 'Four'], ['poele', 'Poêle / gaz']];
+  const FATS = [['aucune', 'Aucune', 0], ['olive', 'Huile d\'olive', 9], ['huile', 'Autre huile', 9], ['beurre', 'Beurre', 7.45], ['spray', 'Spray', 9]];
+  const FAT = Object.fromEntries(FATS.map(([id, n, k]) => [id, { n, k }]));
+  const FAT_QTY = [[5, '1 c. à café', '5 g'], [10, '1 c. à soupe', '10 g'], [20, '2 c. à soupe', '20 g']];
+  const COOK_DEFAULT = { none: ['aucune', 0], airfryer: ['aucune', 0], four: ['olive', 5], poele: ['olive', 10] };
+  function newCook() { return { mode: 'none', fat: 'aucune', g: 0 }; }
+  function cookKcal(c) {
+    if (c.fat === 'aucune') return 0;
+    if (c.fat === 'spray') return 9; // ~1 g pour quelques pulvérisations
+    return r0(FAT[c.fat].k * c.g);
+  }
+  function cookLabel(c) {
+    if (c.mode === 'none' && c.fat === 'aucune') return '';
+    const m = COOK_MODES.find(x => x[0] === c.mode)[1];
+    const fat = c.fat === 'aucune' ? 'sans matière grasse' : c.fat === 'spray' ? 'spray' : `${FAT[c.fat].n.toLowerCase()} ${FAT_QTY.find(q => q[0] === c.g)?.[1] || c.g + ' g'}`;
+    return `${c.mode === 'none' ? '' : m + ', '}${fat} (+${cookKcal(c)} kcal)`;
+  }
+  function cookHtml(c) {
+    const showQty = c.fat !== 'aucune' && c.fat !== 'spray';
+    return `<div class="card cook">
+      <div class="row"><h3>Cuisson</h3><span class="muted">${cookKcal(c) ? `+${cookKcal(c)} kcal` : 'rien en plus'}</span></div>
+      <div class="seg">${COOK_MODES.map(([v, l]) => `<button type="button" class="${c.mode === v ? 'on' : ''}" data-ck="mode" data-v="${v}">${l}</button>`).join('')}</div>
+      <div class="f"><span class="soft">Matière grasse</span>
+        <div class="chips">${FATS.map(([v, l]) => `<button type="button" class="chip ${c.fat === v ? 'on' : ''}" data-ck="fat" data-v="${v}">${l}</button>`).join('')}</div></div>
+      ${showQty ? `<div class="f"><span class="soft">Quantité</span><div class="seg">${FAT_QTY.map(([g, l, s]) => `<button type="button" class="${c.g === g ? 'on' : ''}" data-ck="g" data-v="${g}">${l}<small>${s}</small></button>`).join('')}</div></div>` : ''}
+      ${c.mode === 'airfryer' && c.fat === 'aucune' ? '<p class="hint">Air fryer sans matière grasse : aucune calorie en plus.</p>' : ''}
+      ${c.fat !== 'aucune' && c.fat !== 'spray' ? '<p class="hint">Compte seulement ce que tu mets dans la poêle ou sur le plat pour ta portion.</p>' : ''}
+    </div>`;
+  }
+  // Branche le bloc cuisson dans la feuille ouverte ; onChange est appelé après chaque choix
+  function bindCook(c, onChange) {
+    const box = $('#cookBox'); if (!box) return;
+    const paint = () => { box.innerHTML = cookHtml(c); };
+    box.onclick = e => {
+      const b = e.target.closest('[data-ck]'); if (!b) return;
+      const k = b.dataset.ck, v = b.dataset.v;
+      if (k === 'mode') {
+        c.mode = v;
+        const pref = (S.cookPrefs || {})[v] || COOK_DEFAULT[v];
+        c.fat = pref[0]; c.g = pref[1];
+      }
+      if (k === 'fat') { c.fat = v; if (v !== 'aucune' && v !== 'spray' && !c.g) c.g = c.mode === 'poele' ? 10 : 5; }
+      if (k === 'g') c.g = Number(v);
+      paint(); onChange();
+    };
+    paint();
+  }
+  function rememberCook(c) {
+    if (c.mode === 'none') return;
+    (S.cookPrefs = S.cookPrefs || {})[c.mode] = [c.fat, c.g];
+  }
+
   // Recette
   function openRecipe(id, f) {
     const r = RBY[id]; if (!r) return;
     let fac = f;
+    const cook = newCook();
     const draw = () => {
-      const s = scaled(r, fac);
+      const s0 = scaled(r, fac), extra = cookKcal(cook);
+      const s = { ...s0, kcal: s0.kcal + extra };
       $('#sheet').innerHTML = `
         <div><h3>${esc(r.name)}</h3><div class="chips" style="margin-top:8px"><span class="badge">${ico('clock', 14)} ${r.time} min</span><span class="badge">${LEVEL_NAME[r.level]}</span><span class="badge">~${eur(s.cost)}</span></div></div>
-        <div class="total"><b>${fmt(s.kcal)} kcal</b><span>${fmt(s.prot)} g de protéines</span></div>
+        <div class="total"><b>${fmt(s.kcal)} kcal</b><span>${fmt(s.prot)} g de protéines${extra ? ` · dont ${extra} kcal de cuisson` : ''}</span></div>
         <div class="stepper"><button class="round" id="rMinus" aria-label="Moins">−</button><strong>×${fmt(fac, 2)} portion</strong><button class="round" id="rPlus" aria-label="Plus">+</button></div>
         <div class="card" style="gap:0;padding:6px 16px">${Object.entries(r.ing).map(([k, g]) => `<div class="ing"><span>${esc(ING[k].name)}</span><span>${gramsLabel(k, g * fac)}</span></div>`).join('')}</div>
         <ol class="steps">${r.steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol>
+        <div id="cookBox"></div>
+        ${r.ing.huile ? '<p class="hint" style="margin-top:-8px">La recette compte déjà son huile : n\'ajoute ici que ce que tu mets en plus.</p>' : ''}
         <button class="btn primary" id="rAdd">Ajouter à ${esc(dayLabel(day).toLowerCase())}</button>`;
       $('#rMinus').onclick = () => { fac = Math.max(0.25, roundF(fac - 0.1)); draw(); };
       $('#rPlus').onclick = () => { fac = Math.min(3, roundF(fac + 0.1)); draw(); };
-      $('#rAdd').onclick = () => addEntry({ key: 'rec:' + r.id, name: r.name, kcal: s.kcal, prot: s.prot, qtyLabel: `Recette · ×${fmt(fac, 2)} portion` });
+      $('#rAdd').onclick = () => { rememberCook(cook); const cl = cookLabel(cook); addEntry({ key: 'rec:' + r.id, name: r.name, kcal: s.kcal, prot: s.prot, qtyLabel: `Recette · ×${fmt(fac, 2)} portion${cl ? ' · ' + cl : ''}` }); };
+      bindCook(cook, () => { const y = $('#sheet').scrollTop; draw(); $('#sheet').scrollTop = y; });
     };
     openSheet(''); draw();
   }
@@ -1018,12 +1076,15 @@
       <div class="qty"><label class="f">Quantité${f.liquid && unit === 'g' ? ' (1 cl = 10 ml)' : ''}<input id="qty" type="number" inputmode="decimal" step="any" value="${defQty()}"></label>
         <div class="seg">${isG ? `<button type="button" data-u="g" class="${unit === 'g' ? 'on' : ''}">${U(f)}</button>${f.serving ? `<button type="button" data-u="portion" class="${unit === 'portion' ? 'on' : ''}">portion</button>` : ''}` : '<button class="on" type="button">portion</button>'}</div></div>
       <div class="total" id="total"></div>
+      <div id="cookBox"></div>
       ${f.code ? '<div class="card prices" id="realPrices"><b style="font-size:14px">Prix vus en magasin</b><span class="muted">Recherche…</span></div>' : ''}
       <div style="display:flex;gap:10px">
         ${f.key in S.foods ? `<button class="btn danger" id="forget" aria-label="Oublier cet aliment">${ico('trash')}</button>` : ''}
         <button class="btn primary" id="addBtn" style="flex:1">Ajouter à ${esc(dayLabel(day).toLowerCase())}</button></div>`);
     const calc = () => { const q = num($('#qty').value) || 0; const factor = unit === 'g' ? q / 100 : (isG ? q * f.serving / 100 : q); return { kcal: r0(f.kcal * factor), prot: r1((f.prot || 0) * factor), q }; };
-    const upd = () => { const c = calc(); $('#total').innerHTML = `<b>${fmt(c.kcal)} kcal</b><span>${fmt(c.prot, 1)} g de protéines</span>`; };
+    const cook = newCook();
+    const upd = () => { const c = calc(), x = cookKcal(cook); $('#total').innerHTML = `<b>${fmt(c.kcal + x)} kcal</b><span>${fmt(c.prot, 1)} g de protéines${x ? ` · dont ${x} kcal de cuisson` : ''}</span>`; };
+    bindCook(cook, upd);
     $('#qty').addEventListener('input', upd); upd();
     document.querySelectorAll('#sheet .seg [data-u]').forEach(b => b.addEventListener('click', () => {
       unit = b.dataset.u; document.querySelectorAll('#sheet .seg [data-u]').forEach(x => x.classList.toggle('on', x === b)); $('#qty').value = defQty(); upd();
@@ -1036,7 +1097,8 @@
     $('#addBtn').addEventListener('click', () => {
       const c = calc(); if (!c.q) return toast('Quantité ?');
       S.foods[f.key] = Object.assign(S.foods[f.key] || {}, f, { last: Date.now() });
-      addEntry({ key: f.key, name: f.name, kcal: c.kcal, prot: c.prot, qtyLabel: unit === 'g' ? `${fmt(c.q)} ${U(f)}` : `${fmt(c.q, 1)} portion${c.q > 1 ? 's' : ''}` });
+      rememberCook(cook); const cl = cookLabel(cook);
+      addEntry({ key: f.key, name: f.name, kcal: c.kcal + cookKcal(cook), prot: c.prot, qtyLabel: (unit === 'g' ? `${fmt(c.q)} ${U(f)}` : `${fmt(c.q, 1)} portion${c.q > 1 ? 's' : ''}`) + (cl ? ' · ' + cl : '') });
     });
     if (f.code) fetchProductPrices(f.code).then(res => {
       const el = $('#realPrices'); if (!el) return;

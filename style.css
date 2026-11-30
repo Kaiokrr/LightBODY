@@ -117,7 +117,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .item .dot { width: 6px; align-self: stretch; border-radius: 3px; background: var(--accent); }
 .item .info { flex: 1; min-width: 0; }
 .item .name { font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.item .sub { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item .sub { font-size: 13px; color: var(--muted); line-height: 1.4; }
 .item .val { text-align: right; font-weight: 700; font-size: 15px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .item .val small { display: block; font-size: 12px; font-weight: 600; color: var(--green); }
 .item .x { border: 0; background: none; color: var(--muted); width: 36px; height: 36px; border-radius: 18px; font-size: 20px; }
@@ -298,3 +298,9 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
   .big strong { font-size: 52px; }
   .cmp button { grid-template-columns: 80px minmax(0, 1fr) 62px; }
 }
+
+/* Cuisson */
+.cook { background: var(--well); border-color: var(--line2); }
+.cook .seg { background: var(--card); }
+.cook .seg button { font-size: 13px; padding: 0 4px; }
+.cook .chip { background: var(--card); }
