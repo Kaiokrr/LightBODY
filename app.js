@@ -987,20 +987,205 @@
     } catch { manualForm({ code, msg: 'Pas de connexion. Entre les valeurs de l’étiquette :' }); }
   }
 
-  let scanner = null;
-  function stopScanner() { if (!scanner) return; const s = scanner; scanner = null; s.stop().then(() => s.clear()).catch(() => {}); }
+  // ---------- Scanner (caméra en direct + photo + lecture des chiffres) ----------
+  const FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
+  // Code EAN/UPC valide (longueur + chiffre de contrôle)
+  function validCode(c) {
+    if (!/^\d+$/.test(c) || ![8, 12, 13].includes(c.length)) return false;
+    const d = c.split('').map(Number), check = d.pop();
+    let sum = 0;
+    for (let i = d.length - 1, w = 3; i >= 0; i--, w = w === 3 ? 1 : 3) sum += d[i] * w;
+    return (10 - sum % 10) % 10 === check;
+  }
+  let detectorP = null;
+  function getDetector() {
+    if (detectorP) return detectorP;
+    detectorP = (async () => {
+      // Détecteur natif quand il gère les EAN (Android/Chrome), sinon ZXing en WebAssembly (iPhone)
+      if ('BarcodeDetector' in window) {
+        try {
+          const ok = await window.BarcodeDetector.getSupportedFormats();
+          if (FORMATS.every(f => ok.includes(f))) return new window.BarcodeDetector({ formats: FORMATS });
+        } catch {}
+      }
+      const api = window.BarcodeDetectionAPI;
+      if (!api) throw new Error('lib');
+      const wasm = new URL('vendor/zxing_reader.wasm', location.href).href;
+      api.setZXingModuleOverrides({ locateFile: (path, prefix) => path.endsWith('.wasm') ? wasm : prefix + path });
+      return new api.BarcodeDetector({ formats: FORMATS });
+    })();
+    detectorP.catch(() => { detectorP = null; });
+    return detectorP;
+  }
+  async function detectIn(src) {
+    const det = await getDetector();
+    const res = await det.detect(src);
+    for (const r of res) {
+      let v = String(r.rawValue || '').replace(/\D/g, '');
+      if (v.length === 12 && validCode('0' + v)) v = '0' + v; // UPC-A → EAN-13
+      if (validCode(v)) return v;
+    }
+    return null;
+  }
+
+  // Lecture des chiffres imprimés sous le code-barres (OCR, chargé seulement si besoin)
+  let ocrP = null;
+  function loadScript(src) {
+    return new Promise((ok, ko) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = ko; document.head.appendChild(s); });
+  }
+  function getOcr() {
+    if (ocrP) return ocrP;
+    ocrP = (async () => {
+      if (!window.Tesseract) await loadScript('vendor/tesseract/tesseract.min.js');
+      const base = new URL('vendor/tesseract/', location.href).href;
+      const w = await Tesseract.createWorker('eng', 1, { workerPath: base + 'worker.min.js', corePath: base, langPath: base, gzip: true, workerBlobURL: false });
+      await w.setParameters({ tessedit_char_whitelist: '0123456789 ', tessedit_pageseg_mode: '6' });
+      return w;
+    })();
+    ocrP.catch(() => { ocrP = null; });
+    return ocrP;
+  }
+  // Cherche un code valide dans le texte lu (les chiffres sont souvent groupés : 3 017620 422003)
+  function codeFromText(txt) {
+    const lines = txt.split(/\n/).map(l => l.replace(/[^\d]/g, ''));
+    const all = [...lines, lines.join('')];
+    for (const len of [13, 8, 12]) for (const l of all) for (let i = 0; i + len <= l.length; i++) {
+      const c = l.slice(i, i + len);
+      if (validCode(c)) return len === 12 ? '0' + c : c;
+    }
+    return null;
+  }
+  function toCanvas(src, maxW) {
+    const w = src.videoWidth || src.naturalWidth || src.width, h = src.videoHeight || src.naturalHeight || src.height;
+    const k = Math.min(1, maxW / w), c = document.createElement('canvas');
+    c.width = Math.round(w * k); c.height = Math.round(h * k);
+    c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+    return c;
+  }
+  async function ocrCode(canvas) {
+    const w = await getOcr();
+    // essai sur l'image entière, puis contraste renforcé
+    const { data } = await w.recognize(canvas);
+    let code = codeFromText(data.text || '');
+    if (code) return code;
+    const g = canvas.getContext('2d'), img = g.getImageData(0, 0, canvas.width, canvas.height), p = img.data;
+    for (let i = 0; i < p.length; i += 4) { const v = (p[i] * .3 + p[i + 1] * .59 + p[i + 2] * .11) > 128 ? 255 : 0; p[i] = p[i + 1] = p[i + 2] = v; }
+    g.putImageData(img, 0, 0);
+    const r2 = await w.recognize(canvas);
+    return codeFromText(r2.data.text || '');
+  }
+
+  let cam = null; // { stream, raf, timer, stopped }
+  function stopScanner() {
+    if (!cam) return;
+    cam.stopped = true; clearTimeout(cam.timer);
+    cam.stream?.getTracks().forEach(t => t.stop());
+    cam = null;
+  }
+  function found(code, how) {
+    stopScanner();
+    if (navigator.vibrate) navigator.vibrate(60);
+    toast(`${how} : ${code}`);
+    lookup(code);
+  }
   function openScanner() {
-    openSheet(`<h3>Scanner un code-barres</h3><div id="reader"></div><div class="scan-status" id="scanStatus">Démarrage de la caméra…</div>
+    openSheet(`<h3>Scanner un produit</h3>
+      <div class="cam"><video id="camVideo" playsinline muted autoplay></video><div class="aim"></div></div>
+      <div class="scan-status" id="scanStatus">Démarrage de la caméra…</div>
+      <div class="grid2">
+        <button class="btn" type="button" id="btnDigits">${ico('search')}Lire les chiffres</button>
+        <label class="btn">${ico('scan')}Prendre une photo<input type="file" accept="image/*" capture="environment" id="photoInput" hidden></label>
+      </div>
+      <button class="btn sm ghost" type="button" id="btnTorch" hidden>Lampe</button>
       <form id="codeForm" class="qty"><label class="f">Ou tape le code<input id="codeInput" inputmode="numeric" placeholder="3017620422003"></label><button class="btn" type="submit" style="height:52px">OK</button></form>`, stopScanner);
-    $('#codeForm').addEventListener('submit', e => { e.preventDefault(); e.stopPropagation(); const c = $('#codeInput').value.replace(/\D/g, ''); if (c.length >= 6) { stopScanner(); lookup(c); } });
-    if (typeof Html5Qrcode === 'undefined') { $('#scanStatus').textContent = 'Scanner indisponible, tape le code.'; return; }
-    const F = Html5QrcodeSupportedFormats;
-    scanner = new Html5Qrcode('reader', { formatsToSupport: [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E], experimentalFeatures: { useBarCodeDetectorIfSupported: true }, verbose: false });
-    let done = false;
-    scanner.start({ facingMode: 'environment' }, { fps: 12, qrbox: (w, h) => ({ width: Math.min(w * .85, 320), height: Math.min(h * .45, 150) }) },
-      text => { if (done) return; done = true; if (navigator.vibrate) navigator.vibrate(60); stopScanner(); lookup(text); }, () => {})
-      .then(() => { const s = $('#scanStatus'); if (s) s.textContent = 'Vise le code-barres'; })
-      .catch(err => { const s = $('#scanStatus'); if (s) s.textContent = /Permission|NotAllowed/i.test(String(err)) ? 'Accès caméra refusé : autorise-le dans les réglages du navigateur.' : 'Caméra indisponible, tape le code.'; scanner = null; });
+    const status = t => { const s = $('#scanStatus'); if (s) s.textContent = t; };
+    $('#codeForm').addEventListener('submit', e => {
+      e.preventDefault(); e.stopPropagation();
+      const c = $('#codeInput').value.replace(/\D/g, '');
+      if (c.length < 6) return toast('Code trop court');
+      stopScanner(); lookup(c);
+    });
+    getDetector().catch(() => {}); // précharge le moteur pendant que la caméra démarre
+
+    // Photo : code-barres d'abord, puis les chiffres
+    $('#photoInput').addEventListener('change', async e => {
+      const file = e.target.files[0]; if (!file) return;
+      status('Analyse de la photo…');
+      try {
+        const img = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = URL.createObjectURL(file); });
+        const canvas = toCanvas(img, 2000);
+        let code = null;
+        try { code = await detectIn(canvas); } catch {}
+        if (code) return found(code, 'Code-barres lu');
+        status('Pas de code-barres net, lecture des chiffres…');
+        code = await ocrCode(toCanvas(img, 1600));
+        if (code) return found(code, 'Chiffres lus');
+        status('Rien de lisible. Rapproche-toi du code, bien à plat et éclairé, ou tape les chiffres.');
+      } catch { status('Impossible de lire la photo. Tape les chiffres sous le code-barres.'); }
+      e.target.value = '';
+    });
+
+    // Chiffres depuis l'image de la caméra
+    $('#btnDigits').addEventListener('click', async () => {
+      const v = $('#camVideo');
+      if (!cam || !v || !v.videoWidth) return toast('Utilise « Prendre une photo »');
+      status('Lecture des chiffres… (la 1re fois peut prendre quelques secondes)');
+      try {
+        const code = await ocrCode(toCanvas(v, 1600));
+        if (code) return found(code, 'Chiffres lus');
+        status('Chiffres illisibles. Rapproche-toi des chiffres sous le code-barres et réessaie.');
+      } catch { status('Lecture des chiffres indisponible. Tape le code.'); }
+    });
+
+    // Caméra en direct
+    (async () => {
+      if (!navigator.mediaDevices?.getUserMedia) return status('Caméra non disponible ici. Utilise « Prendre une photo » ou tape le code.');
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+      } catch (err) {
+        return status(/NotAllowed|Permission/i.test(err?.name + err?.message)
+          ? 'Accès caméra refusé. Réglages iPhone → Safari → Caméra → Autoriser, ou utilise « Prendre une photo ».'
+          : 'Caméra indisponible. Utilise « Prendre une photo » ou tape le code.');
+      }
+      const v = $('#camVideo');
+      if (!v || !$('#sheet').classList.contains('open')) { stream.getTracks().forEach(t => t.stop()); return; }
+      cam = { stream, stopped: false };
+      v.srcObject = stream;
+      try { await v.play(); } catch {}
+      const track = stream.getVideoTracks()[0];
+      try {
+        if (track.getCapabilities?.().torch) {
+          const tb = $('#btnTorch'); tb.hidden = false; let on = false;
+          tb.onclick = async () => { on = !on; try { await track.applyConstraints({ advanced: [{ torch: on }] }); tb.textContent = on ? 'Éteindre la lampe' : 'Lampe'; } catch {} };
+        }
+        if (track.getCapabilities?.().focusMode?.includes('continuous')) track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+      } catch {}
+      let det;
+      try { det = await getDetector(); } catch { return status('Moteur de scan indisponible. Utilise « Lire les chiffres » ou tape le code.'); }
+      status('Vise le code-barres, à 10–15 cm');
+      const canvas = document.createElement('canvas'), g = canvas.getContext('2d', { willReadFrequently: true });
+      let n = 0, misses = 0;
+      const tick = async () => {
+        if (!cam || cam.stopped) return;
+        if (v.readyState >= 2 && v.videoWidth) {
+          const W = v.videoWidth, H = v.videoHeight;
+          // alterne : bande centrale (rapide, précise) et image entière
+          const full = n++ % 3 === 2;
+          const cw = full ? W : Math.round(W * .9), ch = full ? H : Math.round(H * .5);
+          const k = Math.min(1, 1280 / cw);
+          canvas.width = Math.round(cw * k); canvas.height = Math.round(ch * k);
+          g.drawImage(v, (W - cw) / 2, (H - ch) / 2, cw, ch, 0, 0, canvas.width, canvas.height);
+          try {
+            const code = await detectIn(canvas);
+            if (code && cam && !cam.stopped) return found(code, 'Code-barres lu');
+          } catch {}
+          if (++misses === 60) status('Toujours rien ? Essaie « Lire les chiffres » ou « Prendre une photo ».');
+        }
+        if (cam && !cam.stopped) cam.timer = setTimeout(tick, 120);
+      };
+      tick();
+    })();
   }
 
   let lastResults = [];

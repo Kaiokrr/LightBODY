@@ -21,7 +21,7 @@ Le poids sur la balance ne dit pas tout. lightBODY part de ton **% de gras** : i
 
 | | |
 |---|---|
-| 📷 **Scan de codes-barres** | Avec la caméra, en direct. Les valeurs viennent d'[Open Food Facts](https://world.openfoodfacts.org), avec les prix vus en magasin quand ils existent. Un produit inconnu est saisi une seule fois, puis mémorisé. |
+| 📷 **Scan de codes-barres** | Avec la caméra en direct, depuis une photo, ou en lisant les chiffres sous le code. Les valeurs viennent d'[Open Food Facts](https://world.openfoodfacts.org), avec les prix vus en magasin quand ils existent. Un produit inconnu est saisi une seule fois, puis mémorisé. |
 | 🗓️ **Calendrier** | Chaque jour a une couleur (dans la cible, un peu à côté, loin). En touchant un jour, tu vois ses stats et un commentaire détaillé : trop ou pas assez de calories, protéines, l'aliment qui a fait déraper la journée, l'évolution des mesures. |
 | 📊 **Récap de la semaine** | Moyennes, jours dans la cible, évolution du poids moyen et du tour de taille, un verdict, et 2 ou 3 actions pour la semaine suivante. |
 | 💡 **Conseils du jour** | Des idées de repas qui comblent ce qu'il te reste en kcal et en protéines, au choix *rapide*, *simple* ou *élaboré*. Plus des conseils tirés de tes 7 derniers jours (déficit, protéines, plateau…) et quoi faire comme activité aujourd'hui. |
@@ -42,7 +42,7 @@ Le poids sur la balance ne dit pas tout. lightBODY part de ton **% de gras** : i
 
 ## Stack
 
-HTML, CSS et JavaScript vanilla, sans build. Les données sont dans `localStorage`, et un service worker permet l'usage hors ligne. Le scan utilise [html5-qrcode](https://github.com/mebjas/html5-qrcode), et les produits viennent de l'API d'Open Food Facts.
+HTML, CSS et JavaScript vanilla, sans build. Les données sont dans `localStorage`, et un service worker permet l'usage hors ligne. Le scan utilise le détecteur natif du navigateur quand il existe, sinon [ZXing](https://github.com/Sec-ant/zxing-wasm) en WebAssembly (iPhone). Les chiffres imprimés sous le code-barres peuvent aussi être lus par OCR avec [Tesseract.js](https://github.com/naptha/tesseract.js). Ces librairies sont incluses dans `vendor/` pour marcher hors ligne. Les produits viennent de l'API d'Open Food Facts.
 
 ```
 index.html             structure de l'app
@@ -66,6 +66,7 @@ Les estimations (% de gras ±3 à 4 points, dépense énergétique, prix estimé
 
 ## Crédits
 
-- [html5-qrcode](https://github.com/mebjas/html5-qrcode) (Apache-2.0)
+- [barcode-detector](https://github.com/Sec-ant/barcode-detector) et [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) (MIT)
+- [Tesseract.js](https://github.com/naptha/tesseract.js) (Apache-2.0)
 - Données produits : [Open Food Facts](https://world.openfoodfacts.org) (ODbL)
 - Prix : [Open Prices](https://prices.openfoodfacts.org) (ODbL)
