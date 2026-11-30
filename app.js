@@ -560,7 +560,8 @@
           ${a.none && !sessions.length ? '<div class="item compact"><div class="info"><div class="name">Repos</div><div class="sub">Pas de séance aujourd’hui</div></div></div>' : ''}
           ${sessions.map((x, i) => `<div class="item compact"><div class="info"><div class="name">${SPORTS[x.type][1]}</div><div class="sub">${x.min} min · ${INTENS[x.int][1].toLowerCase()}</div></div>
             <div class="val">~${fmt(sessionKcal(x, w))} kcal</div><button class="x" data-act="actdel" data-arg="${i}" aria-label="Retirer">×</button></div>`).join('')}
-          <button class="item compact" data-act="actsteps"><div class="info"><div class="name">${a.steps != null ? `${fmt(a.steps)} pas` : 'Ajouter mes pas'}</div><div class="sub">${a.steps != null ? 'touche pour corriger (app Santé le soir)' : 'estimation le matin, vrai chiffre le soir'}</div></div>
+          <button class="item compact ${a.steps != null && !a.stepsReal && isToday && new Date().getHours() >= 18 ? 'remind' : ''}" data-act="actsteps"><div class="info"><div class="name">${a.steps != null ? `${fmt(a.steps)} pas ${a.stepsReal ? '<span class="src reel">réel</span>' : '<span class="src estime">prévu</span>'}` : 'Ajouter mes pas'}</div>
+            <div class="sub">${a.steps == null ? 'estimation le matin, vrai chiffre le soir' : a.stepsReal ? 'vrai chiffre de la journée' : isToday && new Date().getHours() >= 18 ? 'Fin de journée : mets le vrai chiffre (app Santé)' : 'estimation, touche pour corriger le soir'}</div></div>
             ${a.steps != null ? `<div class="val">~${fmt(Math.max(0, a.steps - BASE_STEPS) * 0.00057 * w)} kcal</div>` : ''}</button>
         </div>
         <button class="btn sm" data-act="actsession">${ico('plus', 16)}Ajouter une séance</button>
@@ -598,12 +599,15 @@
     openSheet(`
       <div><h3>Pas ${day === todayKey() ? 'du jour' : 'de ce jour'}</h3><p class="soft">Le matin : ton estimation. Le soir : le vrai chiffre de l’app Santé (Résumé → Pas).</p></div>
       <div class="chips">${[4000, 6000, 8000, 10000, 12000, 15000].map(n => `<button type="button" class="chip" data-sp="${n}">${fmt(n)}</button>`).join('')}</div>
-      <form id="stepsForm" class="qty"><label class="f">Nombre de pas<input id="stepsIn" type="number" inputmode="numeric" value="${a.steps ?? ''}" placeholder="ex : 8000"></label><button class="btn primary" type="submit" style="height:52px">OK</button></form>`);
+      <form id="stepsForm" class="grid2" style="gap:12px"><label class="f full">Nombre de pas<input id="stepsIn" type="number" inputmode="numeric" value="${a.steps ?? ''}" placeholder="ex : 8000"></label>
+        <button class="btn" type="submit" data-real="0">C’est une estimation</button><button class="btn primary" type="submit" data-real="1">C’est le vrai chiffre</button></form>`);
     $('#sheet').querySelectorAll('[data-sp]').forEach(b => b.onclick = () => { $('#stepsIn').value = b.dataset.sp; });
     $('#stepsForm').addEventListener('submit', e => {
       e.preventDefault(); e.stopPropagation();
+      const real = e.submitter?.dataset.real === '1';
       const v = num($('#stepsIn').value); if (v == null || v < 0 || v > 100000) return toast('Nombre de pas invalide');
-      const d = actDay(); d.steps = Math.round(v); save(); closeSheet(); render(); toast('Pas enregistrés · cible ajustée');
+      const d = actDay(); d.steps = Math.round(v); d.stepsReal = real;
+      save(); closeSheet(); render(); toast(real ? 'Vrai nombre de pas enregistré · cible mise à jour' : 'Estimation enregistrée · corrige-la ce soir');
     });
   }
 

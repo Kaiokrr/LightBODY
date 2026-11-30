@@ -329,3 +329,4 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
 .card.act.ask { border-color: var(--accent); background: linear-gradient(160deg, #22183a 0%, #150f22 100%); }
 .card.act .list { gap: 8px; }
 .card.act .item.compact { width: 100%; }
+.card.act .item.remind { border: 1px solid var(--orange); background: rgba(255,179,92,.08); }
