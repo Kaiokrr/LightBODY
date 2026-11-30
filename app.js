@@ -572,7 +572,11 @@
           <div class="stat"><b>${m && m.w != null ? fmt(m.w, 1) : '–'}</b><span>${m && m.waist != null ? `kg · ${fmt(m.waist, 1)} cm` : 'kg'}</span></div>
         </div>
         <div class="comment">${dayComment(calSel, C).map(p => `<p>${p}</p>`).join('')}</div>
-        ${t.n ? `<div class="journal">${journalHtml(calSel, true)}</div><button class="btn sm" data-act="openday" data-arg="${calSel}">Modifier le journal de ce jour</button>` : ''}
+        ${t.n ? `<div class="journal">${journalHtml(calSel, true)}</div>` : ''}
+        <div class="grid2">
+          <button class="btn sm" data-act="openday" data-arg="${calSel}">${t.n ? 'Journal de ce jour' : 'Ajouter des repas'}</button>
+          <button class="btn sm" data-act="measure" data-arg="${calSel}">${m ? 'Modifier la mesure' : 'Ajouter une mesure'}</button>
+        </div>
       </div>
       <div class="sec"><h2>Récaps de la semaine</h2></div>
       ${weeks.map(w => `
@@ -711,7 +715,12 @@
         <p class="hint">Tour de taille au niveau du nombril, ventre relâché. Cou juste sous la pomme d'Adam.</p>
       </form>
       <div class="card"><div class="row"><h3>Tour de taille</h3><span class="muted">l'indicateur clé</span></div><div class="chart" id="waistChart"></div></div>
-      <div class="card"><div class="row"><h3>Poids</h3><span class="muted">moyenne 7 jours</span></div><div class="chart" id="weightChart"></div></div>`;
+      <div class="card"><div class="row"><h3>Poids</h3><span class="muted">moyenne 7 jours</span></div><div class="chart" id="weightChart"></div></div>
+      <div class="sec"><h2>Mes mesures</h2><span>touche pour modifier</span></div>
+      <ul class="list">${[...S.measures].sort((a, b) => b.d.localeCompare(a.d)).slice(0, 20).map(x => `
+        <li><button class="item" data-act="measure" data-arg="${x.d}"><div class="info"><div class="name" style="text-transform:capitalize">${esc(shortDay(x.d))}</div>
+          <div class="sub">${[x.waist != null ? `taille ${fmt(x.waist, 1)} cm` : '', x.neck != null ? `cou ${fmt(x.neck, 1)} cm` : '', x.hip != null ? `hanches ${fmt(x.hip, 1)} cm` : ''].filter(Boolean).join(' · ') || '—'}</div></div>
+          <span class="val">${x.w != null ? fmt(x.w, 1) + ' kg' : ''}</span></button></li>`).join('') || '<li class="empty">Aucune mesure pour l’instant.</li>'}</ul>`;
     drawChart($('#waistChart'), S.measures.filter(x => x.waist != null).map(x => ({ d: x.d, v: x.waist })), 'cm', false);
     drawChart($('#weightChart'), S.measures.filter(x => x.w != null).map(x => ({ d: x.d, v: x.w })), 'kg', true);
   }
@@ -793,6 +802,7 @@
   // ---------- Actions (délégation) ----------
   const ACT = {
     scan: () => openScanner(), search: () => openSearch(), manual: () => manualForm({}),
+    measure: k => openMeasure(k),
     entry: a => { const [k, id] = a.split('|'); openEntry(k, id); },
     del: id => { S.log[day] = entries(day).filter(x => x.id !== id); if (!S.log[day].length) delete S.log[day]; save(); render(); toast('Supprimé'); },
     food: k => S.foods[k] && openFood(S.foods[k]),
@@ -872,30 +882,73 @@
   $('#sheetBg').addEventListener('click', closeSheet);
   $('#sheet').addEventListener('click', e => { if (e.target.closest('[data-close]')) closeSheet(); });
 
-  function addEntry(entry) {
+  function addEntry(entry, edit) {
+    if (edit) { // modification d'une entrée existante : on garde son heure et son id
+      const list = entries(edit.k), i = list.findIndex(x => x.id === edit.e.id);
+      if (i >= 0) list[i] = Object.assign({}, list[i], entry);
+      save(); closeSheet(); render(); toast(`${entry.name} modifié · ${fmt(entry.kcal)} kcal · ${fmt(entry.prot, 1)} g prot.`);
+      return;
+    }
     const time = nowHM();
     (S.log[day] = S.log[day] || []).push(Object.assign({ id: uid(), time, at: Date.now() }, entry));
     save(); closeSheet(); render();
     toast(`${entry.name} à ${time.replace(':', 'h')} · ${fmt(entry.kcal)} kcal · ${fmt(entry.prot, 1)} g prot.`);
   }
+  function openMeasure(k) {
+    const m = S.measures.find(x => x.d === k) || {}, f = S.profile.sex === 'f';
+    openSheet(`
+      <div><h3>Mesure du ${esc(longDay(k))}</h3><p class="soft">Laisse vide ce que tu n’as pas mesuré.</p></div>
+      <form id="mEdit" class="grid2" style="gap:12px">
+        <label class="f">Poids (kg)<input id="xW" type="number" step="0.1" inputmode="decimal" value="${m.w ?? ''}"></label>
+        <label class="f">Tour de taille (cm)<input id="xWaist" type="number" step="0.5" inputmode="decimal" value="${m.waist ?? ''}"></label>
+        <label class="f">Cou (cm)<input id="xNeck" type="number" step="0.5" inputmode="decimal" value="${m.neck ?? ''}"></label>
+        ${f ? `<label class="f">Hanches (cm)<input id="xHip" type="number" step="0.5" inputmode="decimal" value="${m.hip ?? ''}"></label>` : '<span></span>'}
+        <button class="btn primary full" type="submit">Enregistrer</button>
+      </form>
+      ${m.d ? `<button class="btn danger" id="xDel">${ico('trash')}Supprimer cette mesure</button>` : ''}`);
+    $('#mEdit').addEventListener('submit', ev => {
+      ev.preventDefault(); ev.stopPropagation();
+      const vals = { w: num($('#xW').value), waist: num($('#xWaist').value), neck: num($('#xNeck').value), hip: $('#xHip') ? num($('#xHip').value) : (m.hip ?? null) };
+      S.measures = S.measures.filter(x => x.d !== k);
+      if (Object.values(vals).some(v => v != null)) S.measures.push({ d: k, ...vals });
+      save(); closeSheet(); render(); toast('Mesure enregistrée');
+    });
+    $('#xDel')?.addEventListener('click', () => { S.measures = S.measures.filter(x => x.d !== k); save(); closeSheet(); render(); toast('Mesure supprimée'); });
+  }
   function openEntry(k, id) {
     const e = entries(k).find(x => x.id === id); if (!e) return;
+    const food = e.key && S.foods[e.key], rec = e.key && e.key.startsWith('rec:') && RBY[e.key.slice(4)];
     openSheet(`
-      <div><h3>${esc(e.name)}</h3><p class="soft">${esc(e.qtyLabel || '')}</p></div>
-      <div class="grid2"><div class="stat"><b>${fmt(e.kcal)}</b><span>kcal</span></div><div class="stat"><b class="green">${fmt(e.prot, 1)} g</b><span>protéines</span></div></div>
-      <p class="soft">Mangé ${esc(longDay(k))}${e.time ? ` à <b>${esc(e.time.replace(':', 'h'))}</b> (${esc(momentOf(e.time)[1].toLowerCase())})` : ''}.</p>
-      <form id="entryForm" class="qty"><label class="f">Heure<input id="eTime" type="time" value="${esc(e.time || nowHM())}"></label><button class="btn primary" type="submit" style="height:52px">Enregistrer</button></form>
+      <div><h3>Modifier</h3><p class="soft">${esc(longDay(k))}${e.time ? ` à ${esc(e.time.replace(':', 'h'))} (${esc(momentOf(e.time)[1].toLowerCase())})` : ''} · ${esc(e.qtyLabel || '')}</p></div>
+      ${food || rec ? `<button class="btn" id="eQty">${ico('scan')}Changer la quantité ou l’unité</button>` : ''}
+      <form id="entryForm" class="grid2" style="gap:12px">
+        <label class="f full">Nom<input id="eName" value="${esc(e.name)}"></label>
+        <label class="f">Calories (kcal)<input id="eKcal" type="number" inputmode="decimal" value="${e.kcal}"></label>
+        <label class="f">Protéines (g)<input id="eProt" type="number" inputmode="decimal" step="0.1" value="${e.prot}"></label>
+        <label class="f">Heure<input id="eTime" type="time" value="${esc(e.time || nowHM())}"></label>
+        <label class="f">Jour<input id="eDay" type="date" value="${k}" max="${todayKey()}"></label>
+        <button class="btn primary full" type="submit">Enregistrer</button>
+      </form>
       <button class="btn danger" id="eDel">${ico('trash')}Supprimer</button>`);
+    $('#eQty')?.addEventListener('click', () => food ? openFood(food, { k, e }) : openRecipe(rec.id, e.f || 1, { k, e }));
     $('#entryForm').addEventListener('submit', ev => {
       ev.preventDefault(); ev.stopPropagation();
-      const v = $('#eTime').value; if (!/^\d{2}:\d{2}$/.test(v)) return toast('Heure invalide');
-      e.time = v; save(); closeSheet(); render(); toast('Heure modifiée');
+      const name = $('#eName').value.trim(), kcal = num($('#eKcal').value), prot = num($('#eProt').value), t = $('#eTime').value, nk = $('#eDay').value;
+      if (!name || kcal == null) return toast('Nom et calories requis');
+      if (!/^\d{2}:\d{2}$/.test(t)) return toast('Heure invalide');
+      Object.assign(e, { name, kcal: r0(kcal), prot: r1(prot ?? 0), time: t });
+      if (/^\d{4}-\d{2}-\d{2}$/.test(nk) && nk !== k && nk <= todayKey()) { // déplacer vers un autre jour
+        S.log[k] = entries(k).filter(x => x.id !== id); if (!S.log[k].length) delete S.log[k];
+        (S.log[nk] = S.log[nk] || []).push(e);
+      }
+      save(); closeSheet(); render(); toast('Modifié');
     });
     $('#eDel').addEventListener('click', () => {
       S.log[k] = entries(k).filter(x => x.id !== id); if (!S.log[k].length) delete S.log[k];
       save(); closeSheet(); render(); toast('Supprimé');
     });
   }
+
 
   // ---------- Cuisson (mode + matière grasse) ----------
   const COOK_MODES = [['none', 'Sans'], ['airfryer', 'Air fryer'], ['four', 'Four'], ['poele', 'Poêle / gaz']];
@@ -951,10 +1004,10 @@
   }
 
   // Recette
-  function openRecipe(id, f) {
+  function openRecipe(id, f, edit) {
     const r = RBY[id]; if (!r) return;
     let fac = f;
-    const cook = newCook();
+    const cook = edit?.e.ck ? { ...edit.e.ck } : newCook();
     const draw = () => {
       const s0 = scaled(r, fac), extra = cookKcal(cook);
       const s = { ...s0, kcal: s0.kcal + extra };
@@ -966,10 +1019,10 @@
         <ol class="steps">${r.steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol>
         <div id="cookBox"></div>
         ${r.ing.huile ? '<p class="hint" style="margin-top:-8px">La recette compte déjà son huile : n\'ajoute ici que ce que tu mets en plus.</p>' : ''}
-        <button class="btn primary" id="rAdd">Ajouter à ${esc(dayLabel(day).toLowerCase())}</button>`;
+        <button class="btn primary" id="rAdd">${edit ? 'Enregistrer la modification' : `Ajouter à ${esc(dayLabel(day).toLowerCase())}`}</button>`;
       $('#rMinus').onclick = () => { fac = Math.max(0.25, roundF(fac - 0.1)); draw(); };
       $('#rPlus').onclick = () => { fac = Math.min(3, roundF(fac + 0.1)); draw(); };
-      $('#rAdd').onclick = () => { rememberCook(cook); const cl = cookLabel(cook); addEntry({ key: 'rec:' + r.id, name: r.name, kcal: s.kcal, prot: s.prot, qtyLabel: `Recette · ×${fmt(fac, 2)} portion${cl ? ' · ' + cl : ''}` }); };
+      $('#rAdd').onclick = () => { rememberCook(cook); const cl = cookLabel(cook); addEntry({ key: 'rec:' + r.id, name: r.name, kcal: s.kcal, prot: s.prot, f: fac, ck: { ...cook }, qtyLabel: `Recette · ×${fmt(fac, 2)} portion${cl ? ' · ' + cl : ''}` }, edit); };
       bindCook(cook, () => { const y = $('#sheet').scrollTop; draw(); $('#sheet').scrollTop = y; });
     };
     openSheet(''); draw();
@@ -1271,17 +1324,22 @@
     });
   }
 
-  function manualForm({ code, name, brand, img, msg, liquid }) {
+  function manualForm({ code, name, brand, img, msg, liquid, edit, back }) {
+    if (edit) { code = edit.code; name = edit.name; brand = edit.brand; img = edit.img; liquid = edit.liquid; msg = 'Corrige les valeurs de l’étiquette. Les prochains ajouts utiliseront ces valeurs.'; }
     const withCode = !!code;
-    openSheet(`<h3>${withCode ? 'Nouveau produit' : 'Ajout manuel'}</h3><p class="soft">${esc(msg || 'Pour un plat maison, un resto… ou pour créer un aliment.')}</p>
+    openSheet(`<h3>${edit ? 'Modifier l’aliment' : withCode ? 'Nouveau produit' : 'Ajout manuel'}</h3><p class="soft">${esc(msg || 'Pour un plat maison, un resto… ou pour créer un aliment.')}</p>
       <form id="manForm" class="grid2" style="gap:12px">
         <label class="f full">Nom<input id="manName" required value="${esc(name || '')}" placeholder="ex : Poulet riz"></label>
         <label class="f">Valeurs pour<select id="manBase"><option value="g" ${withCode ? 'selected' : ''}>100 g</option><option value="ml">100 ml (boisson)</option><option value="portion" ${withCode ? '' : 'selected'}>1 portion</option></select></label>
         <label class="f" id="manServWrap"><span id="manServLbl">Portion (g)</span><input id="manServ" type="number" inputmode="decimal" placeholder="optionnel"></label>
         <label class="f">Calories (kcal)<input id="manKcal" type="number" inputmode="decimal" required></label>
         <label class="f">Protéines (g)<input id="manProt" type="number" inputmode="decimal" step="0.1" required></label>
-        <button class="btn primary full" type="submit">Continuer</button>
+        <button class="btn primary full" type="submit">${edit ? 'Enregistrer' : 'Continuer'}</button>
       </form>`);
+    if (edit) {
+      $('#manBase').value = edit.base === 'portion' ? 'portion' : edit.liquid ? 'ml' : 'g';
+      $('#manKcal').value = edit.kcal ?? ''; $('#manProt').value = edit.prot ?? ''; $('#manServ').value = edit.serving ?? '';
+    }
     const sync = () => {
       const b = $('#manBase').value;
       $('#manServWrap').style.visibility = b === 'portion' ? 'hidden' : 'visible';
@@ -1291,12 +1349,14 @@
     $('#manBase').addEventListener('change', sync); sync();
     $('#manForm').addEventListener('submit', e => {
       e.preventDefault(); e.stopPropagation();
-      const f = { key: withCode ? 'off:' + code : 'man:' + uid(), code: code || null, name: $('#manName').value.trim(), brand: brand || '',
+      const f = { key: edit ? edit.key : withCode ? 'off:' + code : 'man:' + uid(), code: code || null, name: $('#manName').value.trim(), brand: brand || '',
         base: $('#manBase').value === 'portion' ? 'portion' : 'g', liquid: $('#manBase').value === 'ml',
         kcal: num($('#manKcal').value), prot: num($('#manProt').value) ?? 0,
         serving: $('#manBase').value !== 'portion' ? num($('#manServ').value) : null, img: img || null };
       if (!f.name || f.kcal == null) return toast('Nom et calories requis');
-      S.foods[f.key] = Object.assign(S.foods[f.key] || {}, f); save(); openFood(S.foods[f.key]);
+      S.foods[f.key] = Object.assign(S.foods[f.key] || edit || {}, f); save();
+      if (edit) toast('Aliment mis à jour');
+      openFood(S.foods[f.key], back);
     });
   }
 
@@ -1307,10 +1367,11 @@
     cas: { label: 'c. à soupe', key: 'tbsp', last: 'lastSpoons', qty: 'Cuillères à soupe', w: 'Poids d’1 c. à soupe', ph: 'ex : 7', one: 'c. à soupe', many: 'c. à soupe',
       none: 'Pas trouvé sur Open Food Facts : indique le poids d’une cuillère à soupe (souvent écrit sur l’étiquette, sinon pèse-en une fois). Il sera retenu pour ce produit.' }
   };
-  function openFood(f) {
+  function openFood(f, edit) {
     const isG = f.base === 'g';
+    const ee = edit?.e;
     const UNITS = isG ? [['g', U(f)], ...(f.serving ? [['portion', 'portion']] : []), ['tranche', 'tranche'], ['cas', 'c. à soupe']] : [['portion', 'portion']];
-    let unit = isG && f.unit && UNITS.some(u => u[0] === f.unit) ? f.unit : (isG ? (f.serving ? 'portion' : 'g') : 'portion');
+    let unit = ee?.u && UNITS.some(u => u[0] === ee.u) ? ee.u : isG && f.unit && UNITS.some(u => u[0] === f.unit) ? f.unit : (isG ? (f.serving ? 'portion' : 'g') : 'portion');
     const pc = () => PIECES[unit];
     const defQty = () => unit === 'g' ? (f.serving || 100) : pc() ? (f[pc().last] || 1) : 1;
     openSheet(`
@@ -1324,7 +1385,8 @@
       </div>
       ${f.servingText ? `<p class="hint" style="margin-top:-6px">Portion du fabricant : ${esc(f.servingText)}</p>` : ''}
       <div class="seg units">${UNITS.map(([v, l]) => `<button type="button" data-u="${v}" class="${unit === v ? 'on' : ''}">${l}</button>`).join('')}</div>
-      <div class="qty"><label class="f"><span id="qtyLbl"></span><input id="qty" type="number" inputmode="decimal" step="any" value="${defQty()}"></label>
+      <button class="btn sm ghost" type="button" id="editFood">Modifier les valeurs de l’aliment</button>
+      <div class="qty"><label class="f"><span id="qtyLbl"></span><input id="qty" type="number" inputmode="decimal" step="any" value="${ee?.q ?? defQty()}"></label>
         <label class="f" id="pieceWrap" hidden><span id="pieceLbl"></span><input id="piece" type="number" inputmode="decimal" step="0.5"></label></div>
       <p class="hint" id="pieceHint" hidden></p>
       <div class="total" id="total"></div>
@@ -1332,7 +1394,7 @@
       ${f.code ? '<div class="card prices" id="realPrices"><b style="font-size:14px">Prix vus en magasin</b><span class="muted">Recherche…</span></div>' : ''}
       <div style="display:flex;gap:10px">
         ${f.key in S.foods ? `<button class="btn danger" id="forget" aria-label="Oublier cet aliment">${ico('trash')}</button>` : ''}
-        <button class="btn primary" id="addBtn" style="flex:1">Ajouter à ${esc(dayLabel(day).toLowerCase())}</button></div>`);
+        <button class="btn primary" id="addBtn" style="flex:1">${edit ? 'Enregistrer la modification' : `Ajouter à ${esc(dayLabel(day).toLowerCase())}`}</button></div>`);
     const pieceG = () => num($('#piece').value);
     const calc = () => {
       const q = num($('#qty').value) || 0;
@@ -1352,7 +1414,7 @@
         ? (f[P.key + 'Src'] === 'perso' ? 'Poids que tu as indiqué pour ce produit, modifiable.' : 'Poids trouvé sur Open Food Facts, modifiable si besoin.')
         : P.none;
     };
-    const cook = newCook();
+    const cook = ee?.ck ? { ...ee.ck } : newCook();
     const upd = () => {
       if (pc() && !pieceG()) { $('#total').innerHTML = `<span>Indique le poids d’une ${unit === 'cas' ? 'cuillère' : 'tranche'} pour calculer</span>`; return; }
       const c = calc(), x = cookKcal(cook);
@@ -1360,7 +1422,8 @@
     };
     bindCook(cook, upd);
     $('#qty').addEventListener('input', upd); $('#piece').addEventListener('input', upd);
-    syncUnit(); upd();
+    syncUnit(); if (ee?.pg && pc()) $('#piece').value = ee.pg; upd();
+    $('#editFood').addEventListener('click', () => manualForm({ edit: f, back: edit }));
     document.querySelectorAll('#sheet .seg [data-u]').forEach(b => b.addEventListener('click', () => {
       unit = b.dataset.u; document.querySelectorAll('#sheet .seg [data-u]').forEach(x => x.classList.toggle('on', x === b));
       $('#qty').value = defQty(); syncUnit(); upd();
@@ -1381,7 +1444,7 @@
       const ql = unit === 'g' ? `${fmt(c.q)} ${U(f)}`
         : P ? `${fmt(c.q, c.q % 1 ? 1 : 0)} ${c.q > 1 ? P.many : P.one} (${fmt(c.grams)} ${U(f)})`
         : `${fmt(c.q, c.q % 1 ? 1 : 0)} portion${c.q > 1 ? 's' : ''}`;
-      addEntry({ key: f.key, name: f.name, kcal: c.kcal + cookKcal(cook), prot: c.prot, qtyLabel: ql + (cl ? ' · ' + cl : '') });
+      addEntry({ key: f.key, name: f.name, kcal: c.kcal + cookKcal(cook), prot: c.prot, u: unit, q: c.q, pg: P ? pieceG() : null, ck: { ...cook }, qtyLabel: ql + (cl ? ' · ' + cl : '') }, edit);
     });
     if (f.code) fetchProductPrices(f.code).then(res => {
       const el = $('#realPrices'); if (!el) return;
