@@ -402,3 +402,26 @@ details.more summary { padding: 14px 0; font-size: 14px; font-weight: 600; color
 .seg.ns button.on.n-c { background: #fecb02; color: #12091f; } .seg.ns button.on.n-d { background: #ee8100; color: #12091f; } .seg.ns button.on.n-e { background: #e63e11; color: #fff; }
 
 .filters { display: flex; flex-direction: column; gap: 12px; }
+
+/* Champs d'heure et de date : taille maîtrisée (iPhone) */
+input[type="time"], input[type="date"] {
+  -webkit-appearance: none; appearance: none; display: block;
+  min-width: 0; max-width: 100%; width: 100%;
+  min-height: 44px; height: 44px; padding: 8px 10px;
+  font-size: 16px; font-weight: 600; line-height: 1.2; text-align: left;
+}
+input[type="time"]::-webkit-date-and-time-value, input[type="date"]::-webkit-date-and-time-value { text-align: left; margin: 0; }
+input[type="time"]::-webkit-calendar-picker-indicator, input[type="date"]::-webkit-calendar-picker-indicator { margin: 0; padding: 0; opacity: .6; }
+.grid3 > label, .grid2 > label { min-width: 0; overflow: hidden; }
+.grid3 label.f { font-size: 12px; }
+
+/* Planning des repas : colonne des heures plus compacte */
+.tl { grid-template-columns: 52px minmax(0, 1fr); gap: 10px; padding: 10px 0; }
+.tl-t { font-size: 14px; font-weight: 700; white-space: nowrap; line-height: 1.4; }
+.tl-b b { font-size: 14px; }
+.tl-b p { font-size: 13px; }
+.daytotal { flex-wrap: wrap; row-gap: 4px; }
+.daytotal b { white-space: normal; text-align: right; }
+
+/* Journal : heure */
+.item .time { font-size: 12px; width: 40px; }

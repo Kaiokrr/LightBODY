@@ -902,10 +902,10 @@
     return `
       <div class="sec"><h2>Meilleures heures pour manger</h2></div>
       <div class="card">
-        <div class="grid3">
+        <div class="grid2">
           <label class="f">Lever<input type="time" id="tWake" value="${esc(tm.wake)}"></label>
           <label class="f">Coucher<input type="time" id="tSleep" value="${esc(tm.sleep)}"></label>
-          <label class="f">Séance<input type="time" id="tTrain" value="${esc(tm.train || '')}"></label>
+          <label class="f full">Heure de la séance<input type="time" id="tTrain" value="${esc(tm.train || '')}"></label>
         </div>
         <p class="hint" style="margin-top:-6px">Laisse « Séance » vide les jours sans sport.</p>
         ${plan.next ? `<div class="daytotal"><span>Prochain repas</span><b>${esc(plan.next.name)} à ${hmLabel(plan.next.hm)}${plan.next.t > plan.now ? ` · dans ${(() => { const d = Math.max(0, Math.round(toMin(plan.next.hm) + (plan.next.t >= 1440 ? 1440 : 0) - plan.now)); return d >= 60 ? `${Math.floor(d / 60)} h${d % 60 ? ' ' + pad(d % 60) : ''}` : `${d} min`; })()}` : ' · maintenant'}</b></div>` : ''}
