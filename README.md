@@ -51,14 +51,14 @@ app.js                 logique (calculs, journal, calendrier, conseils, courses,
 data.js                ingrédients, recettes sans porc, magasins
 sw.js                  cache hors ligne
 manifest.webmanifest   installation PWA
-.github/workflows/     déploiement GitHub Pages (génère aussi les icônes PNG)
+icon-*.png             icônes de l'app (générées depuis icon.svg)
 ```
 
 Pour lancer en local : `python3 -m http.server` puis ouvre `http://localhost:8000`. La caméra demande `localhost` ou du HTTPS.
 
 ## Déploiement
 
-Chaque push sur `main` déclenche le workflow, qui publie sur GitHub Pages. Pour configurer : **Settings → Pages → Source : GitHub Actions**, une seule fois.
+GitHub Pages publie directement la branche `main` (**Settings → Pages → Deploy from a branch → main / root**). Chaque push met le site à jour en une minute environ.
 
 ## Avertissement
 
