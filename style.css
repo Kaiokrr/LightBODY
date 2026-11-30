@@ -372,3 +372,7 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
 .fcard .chips .badge { font-size: 11px; padding: 3px 8px; }
 .sec .btn.ghost { border-color: var(--line2); }
 .tabs button { font-size: 10.5px; }
+
+/* Message avec Annuler */
+.toast.undo { display: flex; align-items: center; gap: 12px; pointer-events: auto; text-align: left; padding: 8px 8px 8px 16px; }
+.toast.undo button { border: 0; background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: 14px; border-radius: 10px; padding: 8px 12px; white-space: nowrap; }

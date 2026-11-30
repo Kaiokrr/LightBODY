@@ -30,7 +30,12 @@
   S.timing = Object.assign(blank().timing, S.timing || {});
   if (S.shop.period) { S.shop.days = { jour: 1, semaine: 7, mois: 30 }[S.shop.period] || 7; delete S.shop.period; }
   let OP = load(OPKEY, { cats: {}, products: {} });
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast('⚠️ Sauvegarde impossible'); } };
+  let lastSaved = JSON.stringify(S), undoState = null;
+  const save = () => {
+    const now = JSON.stringify(S);
+    if (now !== lastSaved) { undoState = lastSaved; lastSaved = now; }
+    try { localStorage.setItem(KEY, now); } catch { toast('⚠️ Sauvegarde impossible'); }
+  };
   const saveOP = () => { try { localStorage.setItem(OPKEY, JSON.stringify(OP)); } catch {} };
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
@@ -57,8 +62,21 @@
 
   let toastT;
   function toast(msg) {
-    const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+    const t = $('#toast'); t.classList.remove('undo'); t.textContent = msg; t.classList.add('show');
     clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2400);
+  }
+  // Message avec bouton « Annuler » : remet l'état d'avant la dernière sauvegarde
+  function toastUndo(msg) {
+    const t = $('#toast'), snap = undoState;
+    t.innerHTML = `<span>${esc(msg)}</span>${snap ? '<button type="button" id="undoBtn">Annuler</button>' : ''}`;
+    t.classList.add('show', 'undo');
+    clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show', 'undo'), 6000);
+    const b = $('#undoBtn');
+    if (b) b.onclick = () => {
+      S = JSON.parse(snap); lastSaved = JSON.stringify(S); undoState = null;
+      try { localStorage.setItem(KEY, lastSaved); } catch {}
+      closeSheet(); render(); toast('Modification annulée');
+    };
   }
   const ICON = {
     check: '<path d="M5 12l5 5L20 7"/>', warn: '<path d="M12 4l9 16H3zM12 10v4M12 17v.5"/>',
@@ -605,7 +623,7 @@
   let calMonth = (() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); })();
   let calSel = todayKey();
   function go(v) {
-    view = v;
+    view = v; profDraft = null;
     document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('active', x.dataset.view === v));
     document.querySelectorAll('.view').forEach(x => x.classList.toggle('active', x.id === 'view-' + v));
     render(); window.scrollTo(0, 0);
@@ -673,7 +691,7 @@
         <div class="f"><span class="soft">Intensité</span><div class="seg">${Object.entries(INTENS).map(([k, v]) => `<button type="button" class="${x.int === k ? 'on' : ''}" data-si="${k}">${v[1]}</button>`).join('')}</div></div>
         <div class="total"><b>~${fmt(sessionKcal(x, w))} kcal</b><span>dépensées · ${fmt(sessionKcal(x, w) * SPORT_SHARE)} ajoutées à ta cible</span></div>
         ${x.type === 'marche' ? '<p class="hint">Si tu comptes déjà ta marche dans tes pas, ne l’ajoute pas ici (sinon elle compte deux fois).</p>' : ''}
-        <button class="btn primary" id="sAdd">Ajouter la séance</button>`;
+        <div class="grid2"><button class="btn ghost" type="button" data-close>Annuler</button><button class="btn primary" id="sAdd">Ajouter</button></div>`;
       $('#sheet').querySelectorAll('[data-st]').forEach(b => b.onclick = () => { x.type = b.dataset.st; draw(); });
       $('#sheet').querySelectorAll('[data-sm]').forEach(b => b.onclick = () => { x.min = Number(b.dataset.sm); draw(); });
       $('#sheet').querySelectorAll('[data-si]').forEach(b => b.onclick = () => { x.int = b.dataset.si; draw(); });
@@ -681,7 +699,7 @@
       $('#sAdd').onclick = () => {
         const v = num($('#sMin').value); if (v > 0 && v <= 600) x.min = Math.round(v);
         const a = actDay(); a.sessions = a.sessions || []; a.sessions.push({ ...x }); a.none = false;
-        save(); closeSheet(); render(); toast(`${SPORTS[x.type][1]} ajoutée · cible ajustée`);
+        save(); closeSheet(); render(); toastUndo(`${SPORTS[x.type][1]} ajoutée · cible ajustée`);
       };
     };
     openSheet(''); draw();
@@ -692,14 +710,15 @@
       <div><h3>Pas ${day === todayKey() ? 'du jour' : 'de ce jour'}</h3><p class="soft">Le matin : ton estimation. Le soir : le vrai chiffre de l’app Santé (Résumé → Pas).</p></div>
       <div class="chips">${[4000, 6000, 8000, 10000, 12000, 15000].map(n => `<button type="button" class="chip" data-sp="${n}">${fmt(n)}</button>`).join('')}</div>
       <form id="stepsForm" class="grid2" style="gap:12px"><label class="f full">Nombre de pas<input id="stepsIn" type="number" inputmode="numeric" value="${a.steps ?? ''}" placeholder="ex : 8000"></label>
-        <button class="btn" type="submit" data-real="0">C’est une estimation</button><button class="btn primary" type="submit" data-real="1">C’est le vrai chiffre</button></form>`);
+        <button class="btn" type="submit" data-real="0">C’est une estimation</button><button class="btn primary" type="submit" data-real="1">C’est le vrai chiffre</button>
+        <button class="btn ghost full" type="button" data-close>Annuler</button></form>`);
     $('#sheet').querySelectorAll('[data-sp]').forEach(b => b.onclick = () => { $('#stepsIn').value = b.dataset.sp; });
     $('#stepsForm').addEventListener('submit', e => {
       e.preventDefault(); e.stopPropagation();
       const real = e.submitter?.dataset.real === '1';
       const v = num($('#stepsIn').value); if (v == null || v < 0 || v > 100000) return toast('Nombre de pas invalide');
       const d = actDay(); d.steps = Math.round(v); d.stepsReal = real;
-      save(); closeSheet(); render(); toast(real ? 'Vrai nombre de pas enregistré · cible mise à jour' : 'Estimation enregistrée · corrige-la ce soir');
+      save(); closeSheet(); render(); toastUndo(real ? 'Vrai nombre de pas enregistré' : 'Estimation enregistrée · corrige-la ce soir');
     });
   }
 
@@ -1004,7 +1023,7 @@
           <label class="f">Cou (cm)<input id="mNeck" type="number" step="0.5" inputmode="decimal" value="${m.neck ?? ''}"></label>
           ${p.sex === 'f' ? `<label class="f">Hanches (cm)<input id="mHip" type="number" step="0.5" inputmode="decimal" value="${m.hip ?? ''}"></label>` : ''}
         </div>
-        <button class="btn primary" type="submit">Enregistrer</button>
+        <div class="grid2"><button class="btn ghost" type="button" data-act="discard">Annuler</button><button class="btn primary" type="submit">Enregistrer</button></div>
         <p class="hint">Tour de taille au niveau du nombril, ventre relâché. Cou juste sous la pomme d'Adam.</p>
       </form>
       <div class="card"><div class="row"><h3>Tour de taille</h3><span class="muted">l'indicateur clé</span></div><div class="chart" id="waistChart"></div></div>
@@ -1019,7 +1038,7 @@
   }
 
   function renderProfile(C) {
-    const p = S.profile;
+    const p = profDraft || S.profile;
     const segBtns = (act, cur, opts) => opts.map(([v, l, s]) => `<button type="button" class="${String(cur) === String(v) ? 'on' : ''}" data-act="${act}" data-arg="${v}">${l}${s ? `<small>${s}</small>` : ''}</button>`).join('');
     $('#view-profile').innerHTML = `
       <div><div class="title">Profil</div><div class="subtitle">Tes cibles se recalculent à chaque mesure</div></div>
@@ -1041,7 +1060,7 @@
         </div>
         <div class="f"><span class="soft">Activité</span><div class="seg">${segBtns('pact', p.activity, [[1.2, 'Sédent.'], [1.375, 'Léger'], [1.55, 'Modéré'], [1.725, 'Élevé']])}</div></div>
         <div class="f"><span class="soft">Rythme de perte</span><div class="seg">${segBtns('prate', p.rate, [[0.0025, 'Doux', '−0,25 %/sem'], [0.005, 'Normal', '−0,5 %/sem'], [0.0075, 'Rapide', '−0,75 %/sem']])}</div></div>
-        <button class="btn primary" type="submit">Enregistrer</button>
+        <div class="grid2"><button class="btn ghost" type="button" data-act="discard">Annuler</button><button class="btn primary" type="submit">Enregistrer</button></div>
       </form>
       <form class="card" id="overrideForm">
         <h3>Objectifs manuels</h3>
@@ -1049,7 +1068,7 @@
           <label class="f">Calories / jour<input id="oKcal" type="number" inputmode="numeric" placeholder="auto" value="${S.override.kcal ?? ''}"></label>
           <label class="f">Protéines (g)<input id="oProt" type="number" inputmode="numeric" placeholder="auto" value="${S.override.prot ?? ''}"></label>
         </div>
-        <button class="btn" type="submit">Appliquer</button>
+        <div class="grid2"><button class="btn ghost" type="button" data-act="discard">Annuler</button><button class="btn" type="submit">Appliquer</button></div>
         <p class="hint">Laisse vide pour le calcul automatique.</p>
       </form>
       <div class="card">
@@ -1097,14 +1116,15 @@
     scan: () => openScanner(), search: () => openSearch(), manual: () => manualForm({}),
     measure: k => openMeasure(k),
     foodsort: v => { foodSort = v; render(); },
+    discard: () => { profDraft = null; render(); toast('Modifications annulées'); },
     gofoods: () => go('foods'),
-    actnone: () => { const a = actDay(); a.none = true; save(); render(); toast('Journée repos notée'); },
+    actnone: () => { const a = actDay(); a.none = true; save(); render(); toastUndo('Journée repos notée'); },
     actsession: () => openSession(),
     actsteps: () => openSteps(),
-    actdel: i => { const a = actDay(); a.sessions.splice(Number(i), 1); if (!a.sessions.length && a.steps == null) a.none = true; save(); render(); },
-    actreset: () => { delete S.activity[day]; save(); render(); toast('Activité effacée'); },
+    actdel: i => { const a = actDay(); a.sessions.splice(Number(i), 1); if (!a.sessions.length && a.steps == null) a.none = true; save(); render(); toastUndo('Séance retirée'); },
+    actreset: () => { delete S.activity[day]; save(); render(); toastUndo('Activité effacée'); },
     entry: a => { const [k, id] = a.split('|'); openEntry(k, id); },
-    del: id => { S.log[day] = entries(day).filter(x => x.id !== id); if (!S.log[day].length) delete S.log[day]; save(); render(); toast('Supprimé'); },
+    del: id => { S.log[day] = entries(day).filter(x => x.id !== id); if (!S.log[day].length) delete S.log[day]; save(); render(); toastUndo('Supprimé du journal'); },
     food: k => S.foods[k] && openFood(S.foods[k]),
     recipe: a => { const [id, f] = a.split('|'); openRecipe(id, num(f) || 1); },
     gocal: k => { calSel = k; calMonth = new Date(parseKey(k).getFullYear(), parseKey(k).getMonth(), 1); go('calendar'); },
@@ -1118,9 +1138,9 @@
     reroll: () => { readShopForm(); S.shop.seed++; buildPlan(); render(); toast('Nouveau menu'); },
     store: id => { S.shop.store = id; save(); render(); },
     price: a => { const [id, st] = a.split('|'); openPrice(id, st); },
-    psex: v => { readProfileForm(); S.profile.sex = v; save(); render(); },
-    pact: v => { readProfileForm(); S.profile.activity = Number(v); save(); render(); },
-    prate: v => { readProfileForm(); S.profile.rate = Number(v); save(); render(); },
+    psex: v => { draft().sex = v; render(); },
+    pact: v => { draft().activity = Number(v); render(); },
+    prate: v => { draft().rate = Number(v); render(); },
     export: () => {
       const blob = new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' });
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `lightbody-${todayKey()}.json`;
@@ -1137,21 +1157,24 @@
     if (!$('#sBudget')) return;
     S.shop.budget = num($('#sBudget').value); S.shop.days = clamp(Math.round(num($('#sDays').value) || 7), 1, 60); S.shop.pantry = $('#sPantry').checked;
   }
-  function readProfileForm() {
+  // Brouillon du profil : rien n'est enregistré avant « Enregistrer », « Annuler » revient en arrière
+  let profDraft = null;
+  function readProfileForm(target) {
     if (!$('#pAge')) return;
-    Object.assign(S.profile, { age: num($('#pAge').value), height: num($('#pHeight').value), targetBf: num($('#pTargetBf').value) });
+    Object.assign(target, { age: num($('#pAge').value), height: num($('#pHeight').value), targetBf: num($('#pTargetBf').value) });
   }
+  function draft() { if (!profDraft) profDraft = { ...S.profile }; readProfileForm(profDraft); return profDraft; }
   document.addEventListener('submit', e => {
     const id = e.target.id; e.preventDefault();
     if (id === 'shopForm') { readShopForm(); buildPlan(); save(); render(); toast('Menu créé'); }
-    if (id === 'profileForm') { readProfileForm(); save(); render(); toast('Profil enregistré'); }
-    if (id === 'overrideForm') { S.override = { kcal: num($('#oKcal').value), prot: num($('#oProt').value) }; save(); render(); toast('Objectifs mis à jour'); }
+    if (id === 'profileForm') { S.profile = { ...draft() }; profDraft = null; save(); render(); toastUndo('Profil enregistré'); }
+    if (id === 'overrideForm') { S.override = { kcal: num($('#oKcal').value), prot: num($('#oProt').value) }; save(); render(); toastUndo('Objectifs mis à jour'); }
     if (id === 'measureForm') {
       const vals = { w: num($('#mWeight').value), waist: num($('#mWaist').value), neck: num($('#mNeck').value), hip: $('#mHip') ? num($('#mHip').value) : null };
       if (Object.values(vals).every(v => v == null)) return toast('Entre au moins une valeur');
       let m = S.measures.find(x => x.d === todayKey()); if (!m) { m = { d: todayKey() }; S.measures.push(m); }
       for (const [k, v] of Object.entries(vals)) if (v != null) m[k] = v;
-      save(); render(); toast('Mesure enregistrée');
+      save(); render(); toastUndo('Mesure enregistrée');
     }
   });
   document.addEventListener('change', async e => {
@@ -1190,13 +1213,13 @@
     if (edit) { // modification d'une entrée existante : on garde son heure et son id
       const list = entries(edit.k), i = list.findIndex(x => x.id === edit.e.id);
       if (i >= 0) list[i] = Object.assign({}, list[i], entry);
-      save(); closeSheet(); render(); toast(`${entry.name} modifié · ${fmt(entry.kcal)} kcal · ${fmt(entry.prot, 1)} g prot.`);
+      save(); closeSheet(); render(); toastUndo(`${entry.name} modifié · ${fmt(entry.kcal)} kcal`);
       return;
     }
     const time = nowHM();
     (S.log[day] = S.log[day] || []).push(Object.assign({ id: uid(), time, at: Date.now() }, entry));
     save(); closeSheet(); render();
-    toast(`${entry.name} à ${time.replace(':', 'h')} · ${fmt(entry.kcal)} kcal · ${fmt(entry.prot, 1)} g prot.`);
+    toastUndo(`${entry.name} à ${time.replace(':', 'h')} · ${fmt(entry.kcal)} kcal · ${fmt(entry.prot, 1)} g prot.`);
   }
   function openMeasure(k) {
     const m = S.measures.find(x => x.d === k) || {}, f = S.profile.sex === 'f';
@@ -1209,15 +1232,15 @@
         ${f ? `<label class="f">Hanches (cm)<input id="xHip" type="number" step="0.5" inputmode="decimal" value="${m.hip ?? ''}"></label>` : '<span></span>'}
         <button class="btn primary full" type="submit">Enregistrer</button>
       </form>
-      ${m.d ? `<button class="btn danger" id="xDel">${ico('trash')}Supprimer cette mesure</button>` : ''}`);
+      <div class="grid2"><button class="btn ghost" type="button" data-close>Annuler</button>${m.d ? `<button class="btn danger" id="xDel">${ico('trash')}Supprimer</button>` : ''}</div>`);
     $('#mEdit').addEventListener('submit', ev => {
       ev.preventDefault(); ev.stopPropagation();
       const vals = { w: num($('#xW').value), waist: num($('#xWaist').value), neck: num($('#xNeck').value), hip: $('#xHip') ? num($('#xHip').value) : (m.hip ?? null) };
       S.measures = S.measures.filter(x => x.d !== k);
       if (Object.values(vals).some(v => v != null)) S.measures.push({ d: k, ...vals });
-      save(); closeSheet(); render(); toast('Mesure enregistrée');
+      save(); closeSheet(); render(); toastUndo('Mesure enregistrée');
     });
-    $('#xDel')?.addEventListener('click', () => { S.measures = S.measures.filter(x => x.d !== k); save(); closeSheet(); render(); toast('Mesure supprimée'); });
+    $('#xDel')?.addEventListener('click', () => { S.measures = S.measures.filter(x => x.d !== k); save(); closeSheet(); render(); toastUndo('Mesure supprimée'); });
   }
   function openEntry(k, id) {
     const e = entries(k).find(x => x.id === id); if (!e) return;
@@ -1233,7 +1256,7 @@
         <label class="f">Jour<input id="eDay" type="date" value="${k}" max="${todayKey()}"></label>
         <button class="btn primary full" type="submit">Enregistrer</button>
       </form>
-      <button class="btn danger" id="eDel">${ico('trash')}Supprimer</button>`);
+      <div class="grid2"><button class="btn ghost" type="button" data-close>Annuler</button><button class="btn danger" id="eDel">${ico('trash')}Supprimer</button></div>`);
     $('#eQty')?.addEventListener('click', () => food ? openFood(food, { k, e }) : openRecipe(rec.id, e.f || 1, { k, e }));
     $('#entryForm').addEventListener('submit', ev => {
       ev.preventDefault(); ev.stopPropagation();
@@ -1245,11 +1268,11 @@
         S.log[k] = entries(k).filter(x => x.id !== id); if (!S.log[k].length) delete S.log[k];
         (S.log[nk] = S.log[nk] || []).push(e);
       }
-      save(); closeSheet(); render(); toast('Modifié');
+      save(); closeSheet(); render(); toastUndo('Modifié');
     });
     $('#eDel').addEventListener('click', () => {
       S.log[k] = entries(k).filter(x => x.id !== id); if (!S.log[k].length) delete S.log[k];
-      save(); closeSheet(); render(); toast('Supprimé');
+      save(); closeSheet(); render(); toastUndo('Supprimé du journal');
     });
   }
 
@@ -1323,7 +1346,7 @@
         <ol class="steps">${r.steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol>
         <div id="cookBox"></div>
         ${r.ing.huile ? '<p class="hint" style="margin-top:-8px">La recette compte déjà son huile : n\'ajoute ici que ce que tu mets en plus.</p>' : ''}
-        <button class="btn primary" id="rAdd">${edit ? 'Enregistrer la modification' : `Ajouter à ${esc(dayLabel(day).toLowerCase())}`}</button>`;
+        ${edit ? '<div class="grid2"><button class="btn ghost" type="button" data-close>Annuler</button><button class="btn primary" id="rAdd">Enregistrer</button></div>' : `<button class="btn primary" id="rAdd">Ajouter à ${esc(dayLabel(day).toLowerCase())}</button>`}`;
       $('#rMinus').onclick = () => { fac = Math.max(0.25, roundF(fac - 0.1)); draw(); };
       $('#rPlus').onclick = () => { fac = Math.min(3, roundF(fac + 0.1)); draw(); };
       $('#rAdd').onclick = () => { rememberCook(cook); const cl = cookLabel(cook); addEntry({ key: 'rec:' + r.id, name: r.name, kcal: s.kcal, prot: s.prot, f: fac, ck: { ...cook }, qtyLabel: `Recette · ×${fmt(fac, 2)} portion${cl ? ' · ' + cl : ''}` }, edit); };
@@ -1345,14 +1368,14 @@
       ${realList ? `<div class="card prices"><b style="font-size:14px">Prix réels trouvés</b>${realList}</div>` : ''}
       <form id="priceForm" class="qty"><label class="f">Ton prix pour ${packLabel(id)} (€)<input id="pVal" type="number" inputmode="decimal" step="0.01" value="${S.prices[id]?.[storeId]?.p ?? ''}" placeholder="${fmt(pr.p, 2)}"></label>
         <button class="btn primary" type="submit" style="height:52px">OK</button></form>
-      ${S.prices[id]?.[storeId] ? '<button class="btn danger" id="pDel">Supprimer mon prix</button>' : ''}`);
+      <div class="grid2"><button class="btn ghost" type="button" data-close>Annuler</button>${S.prices[id]?.[storeId] ? '<button class="btn danger" id="pDel">Supprimer mon prix</button>' : ''}</div>`);
     $('#priceForm').addEventListener('submit', e => {
       e.preventDefault(); e.stopPropagation();
       const v = num($('#pVal').value); if (!v || v <= 0) return toast('Prix invalide');
       (S.prices[id] = S.prices[id] || {})[storeId] = { p: v, d: todayKey() };
-      save(); closeSheet(); render(); toast('Prix enregistré');
+      save(); closeSheet(); render(); toastUndo('Prix enregistré');
     });
-    $('#pDel')?.addEventListener('click', () => { delete S.prices[id][storeId]; save(); closeSheet(); render(); toast('Prix perso supprimé'); });
+    $('#pDel')?.addEventListener('click', () => { delete S.prices[id][storeId]; save(); closeSheet(); render(); toastUndo('Prix perso supprimé'); });
   }
 
   // ---------- Open Food Facts ----------
@@ -1651,8 +1674,9 @@
         <label class="f" id="manServWrap"><span id="manServLbl">Portion (g)</span><input id="manServ" type="number" inputmode="decimal" placeholder="optionnel"></label>
         <label class="f">Calories (kcal)<input id="manKcal" type="number" inputmode="decimal" required></label>
         <label class="f">Protéines (g)<input id="manProt" type="number" inputmode="decimal" step="0.1" required></label>
-        <button class="btn primary full" type="submit">${edit ? 'Enregistrer' : 'Continuer'}</button>
+        ${edit ? '<button class="btn ghost" type="button" id="manCancel">Annuler</button><button class="btn primary" type="submit">Enregistrer</button>' : '<button class="btn primary full" type="submit">Continuer</button>'}
       </form>`);
+    $('#manCancel')?.addEventListener('click', () => openFood(edit, back));
     if (edit) {
       $('#manBase').value = edit.base === 'portion' ? 'portion' : edit.liquid ? 'ml' : 'g';
       $('#manKcal').value = edit.kcal ?? ''; $('#manProt').value = edit.prot ?? ''; $('#manServ').value = edit.serving ?? '';
@@ -1672,7 +1696,7 @@
         serving: $('#manBase').value !== 'portion' ? num($('#manServ').value) : null, img: img || null };
       if (!f.name || f.kcal == null) return toast('Nom et calories requis');
       S.foods[f.key] = Object.assign(S.foods[f.key] || edit || {}, f); save();
-      if (edit) toast('Aliment mis à jour');
+      if (edit) toastUndo('Aliment mis à jour');
       openFood(S.foods[f.key], back);
     });
   }
@@ -1717,7 +1741,8 @@
       ${f.code ? '<div class="card prices" id="realPrices"><b style="font-size:14px">Prix vus en magasin</b><span class="muted">Recherche…</span></div>' : ''}
       <div style="display:flex;gap:10px">
         ${f.key in S.foods ? `<button class="btn danger" id="forget" aria-label="Oublier cet aliment">${ico('trash')}</button>` : ''}
-        <button class="btn primary" id="addBtn" style="flex:1">${edit ? 'Enregistrer la modification' : `Ajouter à ${esc(dayLabel(day).toLowerCase())}`}</button></div>`);
+        ${edit ? '<button class="btn ghost" type="button" data-close>Annuler</button>' : ''}
+        <button class="btn primary" id="addBtn" style="flex:1">${edit ? 'Enregistrer' : `Ajouter à ${esc(dayLabel(day).toLowerCase())}`}</button></div>`);
     const pieceG = () => num($('#piece').value);
     const calc = () => {
       const q = num($('#qty').value) || 0;
@@ -1764,7 +1789,7 @@
       S.foods[f.key] = Object.assign(S.foods[f.key] || f, { fav: !f.fav }); f = S.foods[f.key]; save();
       $('#favBtn').classList.toggle('on', !!f.fav); toast(f.fav ? 'Ajouté aux favoris' : 'Retiré des favoris');
     });
-    $('#forget')?.addEventListener('click', () => { delete S.foods[f.key]; save(); closeSheet(); render(); toast('Aliment oublié'); });
+    $('#forget')?.addEventListener('click', () => { delete S.foods[f.key]; save(); closeSheet(); render(); toastUndo('Aliment supprimé'); });
     $('#addBtn').addEventListener('click', () => {
       const c = calc(), P = pc(); if (!c.q) return toast('Quantité ?');
       if (P && !pieceG()) { $('#piece').focus(); return toast(`Indique le poids d’une ${unit === 'cas' ? 'cuillère' : 'tranche'}`); }
