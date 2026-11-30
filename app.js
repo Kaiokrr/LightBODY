@@ -1079,7 +1079,7 @@
             <div><strong>${C.bf != null ? fmt(C.bf, 1) : '–'}</strong><span>% de gras</span></div></div>
           <div style="display:flex;flex-direction:column;gap:4px">
             <span class="soft">Objectif ${fmt(p.targetBf)} %</span>
-            ${C.bf == null ? `<span class="soft">${!p.height ? 'Renseigne ta taille dans le profil, puis ' : ''}ajoute poids, tour de taille et cou${p.sex === 'f' ? ' (+ hanches)' : ''}.</span>`
+            ${C.bf == null ? `<span class="soft">${!p.height ? 'Renseigne ta taille dans le profil, puis ' : ''}ajoute poids, tour de taille et tour de cou${p.sex === 'f' ? ' (+ hanches)' : ''}.</span>`
               : C.toLose > 0 ? `<b class="sora" style="font-size:22px;line-height:1.15">−${fmt(C.toLose, 1)} kg de gras</b><span class="muted">${C.weeks ? `≈ ${fmt(Math.ceil(C.weeks))} semaines au rythme choisi` : ''}</span>`
               : `<b class="sora green" style="font-size:20px">Objectif atteint 🎉</b><span class="muted">Baisse ton % visé dans le profil pour continuer.</span>`}
           </div>
@@ -1093,21 +1093,21 @@
       </div>
       <form class="card" id="measureForm">
         <div class="row"><h3>Mesure du jour</h3><span class="muted">le matin, à jeun</span></div>
-        <div class="${p.sex === 'f' ? 'grid2' : 'grid3'}">
+        <div class="grid2">
           <label class="f">Poids (kg)<input id="mWeight" type="number" step="0.1" inputmode="decimal" value="${m.w ?? ''}"></label>
-          <label class="f">Taille (cm)<input id="mWaist" type="number" step="0.5" inputmode="decimal" value="${m.waist ?? ''}"></label>
-          <label class="f">Cou (cm)<input id="mNeck" type="number" step="0.5" inputmode="decimal" value="${m.neck ?? ''}"></label>
-          ${p.sex === 'f' ? `<label class="f">Hanches (cm)<input id="mHip" type="number" step="0.5" inputmode="decimal" value="${m.hip ?? ''}"></label>` : ''}
+          <label class="f">Tour de taille (cm)<input id="mWaist" type="number" step="0.5" inputmode="decimal" value="${m.waist ?? ''}"></label>
+          <label class="f">Tour de cou (cm)<input id="mNeck" type="number" step="0.5" inputmode="decimal" value="${m.neck ?? ''}"></label>
+          ${p.sex === 'f' ? `<label class="f">Tour de hanches (cm)<input id="mHip" type="number" step="0.5" inputmode="decimal" value="${m.hip ?? ''}"></label>` : ''}
         </div>
         <div class="grid2"><button class="btn ghost" type="button" data-act="discard">Annuler</button><button class="btn primary" type="submit">Enregistrer</button></div>
-        <p class="hint">Tour de taille au niveau du nombril, ventre relâché. Cou juste sous la pomme d'Adam.</p>
+        <p class="hint">Tour de taille : au niveau du nombril, ventre relâché. Tour de cou : juste sous la pomme d'Adam.${p.sex === 'f' ? ' Tour de hanches : à l’endroit le plus large des fesses.' : ''}</p>
       </form>
       <div class="card"><div class="row"><h3>Tour de taille</h3><span class="muted">l'indicateur clé</span></div><div class="chart" id="waistChart"></div></div>
       <div class="card"><div class="row"><h3>Poids</h3><span class="muted">moyenne 7 jours</span></div><div class="chart" id="weightChart"></div></div>
       <div class="sec"><h2>Mes mesures</h2><span>touche pour modifier</span></div>
       <ul class="list">${[...S.measures].sort((a, b) => b.d.localeCompare(a.d)).slice(0, 20).map(x => `
         <li><button class="item" data-act="measure" data-arg="${x.d}"><div class="info"><div class="name" style="text-transform:capitalize">${esc(shortDay(x.d))}</div>
-          <div class="sub">${[x.waist != null ? `taille ${fmt(x.waist, 1)} cm` : '', x.neck != null ? `cou ${fmt(x.neck, 1)} cm` : '', x.hip != null ? `hanches ${fmt(x.hip, 1)} cm` : ''].filter(Boolean).join(' · ') || '—'}</div></div>
+          <div class="sub">${[x.waist != null ? `tour de taille ${fmt(x.waist, 1)} cm` : '', x.neck != null ? `tour de cou ${fmt(x.neck, 1)} cm` : '', x.hip != null ? `tour de hanches ${fmt(x.hip, 1)} cm` : ''].filter(Boolean).join(' · ') || '—'}</div></div>
           <span class="val">${x.w != null ? fmt(x.w, 1) + ' kg' : ''}</span></button></li>`).join('') || '<li class="empty">Aucune mesure pour l’instant.</li>'}</ul>`;
     drawChart($('#waistChart'), S.measures.filter(x => x.waist != null).map(x => ({ d: x.d, v: x.waist })), 'cm', false);
     drawChart($('#weightChart'), S.measures.filter(x => x.w != null).map(x => ({ d: x.d, v: x.w })), 'kg', true);
@@ -1307,8 +1307,8 @@
       <form id="mEdit" class="grid2" style="gap:12px">
         <label class="f">Poids (kg)<input id="xW" type="number" step="0.1" inputmode="decimal" value="${m.w ?? ''}"></label>
         <label class="f">Tour de taille (cm)<input id="xWaist" type="number" step="0.5" inputmode="decimal" value="${m.waist ?? ''}"></label>
-        <label class="f">Cou (cm)<input id="xNeck" type="number" step="0.5" inputmode="decimal" value="${m.neck ?? ''}"></label>
-        ${f ? `<label class="f">Hanches (cm)<input id="xHip" type="number" step="0.5" inputmode="decimal" value="${m.hip ?? ''}"></label>` : '<span></span>'}
+        <label class="f">Tour de cou (cm)<input id="xNeck" type="number" step="0.5" inputmode="decimal" value="${m.neck ?? ''}"></label>
+        ${f ? `<label class="f">Tour de hanches (cm)<input id="xHip" type="number" step="0.5" inputmode="decimal" value="${m.hip ?? ''}"></label>` : '<span></span>'}
         <button class="btn primary full" type="submit">Enregistrer</button>
       </form>
       <div class="grid2"><button class="btn ghost" type="button" data-close>Annuler</button>${m.d ? `<button class="btn danger" id="xDel">${ico('trash')}Supprimer</button>` : ''}</div>`);
