@@ -1732,9 +1732,32 @@
         <label class="f">Calories (kcal)<input id="manKcal" type="number" inputmode="decimal" required></label>
         <label class="f">Protéines (g)<input id="manProt" type="number" inputmode="decimal" step="0.1" required></label>
         <label class="f full">Catégorie<select id="manCat"><option value="">Automatique</option>${CATS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
+        <details class="more full" id="manMore">
+          <summary>Plus de détails (optionnel) : Nutri-Score, sucres, gras…</summary>
+          <p class="hint">Recopie l’étiquette si tu l’as. Ça rend la note de qualité plus juste. Valeurs pour 100 g (ou 100 ml).</p>
+          <div class="f"><span class="soft">Nutri-Score</span><div class="seg ns" id="manNs">${['', 'a', 'b', 'c', 'd', 'e'].map(v => `<button type="button" data-ns="${v}" class="${v ? 'n-' + v : ''}">${v ? v.toUpperCase() : '?'}</button>`).join('')}</div></div>
+          <div class="f"><span class="soft">Transformation (NOVA)</span><div class="seg" id="manNova">${[['', '?'], ['1', '1 brut'], ['2', '2'], ['3', '3'], ['4', '4 ultra']].map(([v, l]) => `<button type="button" data-nova="${v}">${l}</button>`).join('')}</div></div>
+          <div class="grid2" style="gap:12px">
+            <label class="f">Sucres (g)<input id="nSugar" type="number" inputmode="decimal" step="0.1"></label>
+            <label class="f">Matières grasses (g)<input id="nFat" type="number" inputmode="decimal" step="0.1"></label>
+            <label class="f">dont saturées (g)<input id="nSat" type="number" inputmode="decimal" step="0.1"></label>
+            <label class="f">Fibres (g)<input id="nFiber" type="number" inputmode="decimal" step="0.1"></label>
+            <label class="f">Sel (g)<input id="nSalt" type="number" inputmode="decimal" step="0.01"></label>
+          </div>
+        </details>
         ${edit ? '<button class="btn ghost" type="button" id="manCancel">Annuler</button><button class="btn primary" type="submit">Enregistrer</button>' : '<button class="btn primary full" type="submit">Continuer</button>'}
       </form>`);
     $('#manCancel')?.addEventListener('click', () => openFood(edit, back));
+    let ns = edit?.ns || '', nova = edit?.nova ? String(edit.nova) : '';
+    const paintNs = () => {
+      $('#manNs').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.ns === ns));
+      $('#manNova').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.nova === nova));
+    };
+    $('#manNs').onclick = e => { const b = e.target.closest('[data-ns]'); if (b) { ns = b.dataset.ns; paintNs(); } };
+    $('#manNova').onclick = e => { const b = e.target.closest('[data-nova]'); if (b) { nova = b.dataset.nova; paintNs(); } };
+    paintNs();
+    if (edit?.nut) { const n = edit.nut; $('#nSugar').value = n.sugar ?? ''; $('#nFat').value = n.fat ?? ''; $('#nSat').value = n.sat ?? ''; $('#nFiber').value = n.fiber ?? ''; $('#nSalt').value = n.salt ?? ''; }
+    if (edit && (edit.ns || edit.nova || Object.values(edit.nut || {}).some(v => v != null))) $('#manMore').open = true;
     if (edit) {
       $('#manCat').value = edit.cat || '';
       $('#manBase').value = edit.base === 'portion' ? 'portion' : edit.liquid ? 'ml' : 'g';
@@ -1752,7 +1775,9 @@
       const f = { key: edit ? edit.key : withCode ? 'off:' + code : 'man:' + uid(), code: code || null, name: $('#manName').value.trim(), brand: brand || '',
         base: $('#manBase').value === 'portion' ? 'portion' : 'g', liquid: $('#manBase').value === 'ml',
         kcal: num($('#manKcal').value), prot: num($('#manProt').value) ?? 0,
-        serving: $('#manBase').value !== 'portion' ? num($('#manServ').value) : null, img: img || null, cat: $('#manCat').value || edit?.cat || null };
+        serving: $('#manBase').value !== 'portion' ? num($('#manServ').value) : null, img: img || null, cat: $('#manCat').value || edit?.cat || null,
+        ns: ns || null, nova: nova ? Number(nova) : null,
+        nut: { sugar: num($('#nSugar').value), fat: num($('#nFat').value), sat: num($('#nSat').value), fiber: num($('#nFiber').value), salt: num($('#nSalt').value) } };
       if (!f.name || f.kcal == null) return toast('Nom et calories requis');
       S.foods[f.key] = Object.assign(S.foods[f.key] || edit || {}, f); save();
       if (edit) toastUndo('Aliment mis à jour');
