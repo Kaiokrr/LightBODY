@@ -227,6 +227,33 @@
     return { mon, sun, st, dW, dWaist, v, text, actions: actions.slice(0, 3), done: sun < today };
   }
 
+  // ---------- Repas de la journée (heure + moment) ----------
+  const nowHM = () => { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  const MOMENTS = [['pdj', 'Petit-déjeuner', '00:00'], ['dej', 'Déjeuner', '10:30'], ['col', 'Collation', '15:00'], ['din', 'Dîner', '18:00']];
+  const momentOf = hm => { let m = MOMENTS[0]; for (const x of MOMENTS) if (hm >= x[2]) m = x; return m; };
+  function mealGroups(k) {
+    const es = [...entries(k)].sort((a, b) => (a.time || '99:99').localeCompare(b.time || '99:99'));
+    const groups = [];
+    for (const e of es) {
+      const m = e.time ? momentOf(e.time) : ['nt', 'Sans heure'];
+      let g = groups.find(x => x.id === m[0]);
+      if (!g) groups.push(g = { id: m[0], label: m[1], es: [], kcal: 0, prot: 0 });
+      g.es.push(e); g.kcal += e.kcal; g.prot += e.prot;
+    }
+    return groups;
+  }
+  function journalHtml(k, compact) {
+    const groups = mealGroups(k);
+    return groups.map(g => `
+      <div class="meal-h"><b>${g.label}</b><span>${fmt(g.kcal)} kcal · ${fmt(g.prot)} g prot.</span></div>
+      <ul class="list">${g.es.map(e => `
+        <li class="item ${compact ? 'compact' : ''}">
+          <span class="time">${esc(e.time || '–')}</span>
+          <button class="info linkish" data-act="entry" data-arg="${esc(k)}|${esc(e.id)}"><div class="name">${esc(e.name)}</div><div class="sub">${esc(e.qtyLabel || '')}</div></button>
+          <div class="val">${fmt(e.kcal)} kcal<small>${fmt(e.prot, 1)} g prot.</small></div>
+          ${compact ? '' : `<button class="x" data-act="del" data-arg="${esc(e.id)}" aria-label="Supprimer">×</button>`}</li>`).join('')}</ul>`).join('');
+  }
+
   // ---------- Recettes ----------
   const scaled = (r, f) => ({ kcal: r0(r.kcal * f), prot: r0(r.prot * f), cost: r.cost * f });
   const roundF = f => Math.round(f * 20) / 20;
@@ -502,12 +529,9 @@
       ${recap ? `<button class="tip" data-act="gocal" data-arg="${lastMon}"><span class="ico">${ico('cal', 20)}</span><span><b>Récap de ta semaine : ${esc(recap.v[1])}</b><span>Touche pour voir le détail et les actions</span></span></button>` : ''}
       ${sug ? `<button class="tip" data-act="recipe" data-arg="${sug.r.id}|${sug.f}"><span class="ico">${ico('bulb', 20)}</span><span><b>Idée ${esc(nextMeal(day).label.toLowerCase())} : ${esc(sug.r.name)}</b><span>${fmt(sug.s.kcal)} kcal · ${fmt(sug.s.prot)} g prot. · ${sug.r.time} min</span></span></button>` : ''}
       <div class="sec"><h2>Journal</h2><span>${t.n} aliment${t.n > 1 ? 's' : ''}</span></div>
-      <ul class="list">${t.n ? t.es.map(e => `
-        <li class="item"><span class="dot" style="background:${e.key && e.key.startsWith('rec:') ? 'var(--green)' : 'var(--accent)'}"></span>
-          <div class="info"><div class="name">${esc(e.name)}</div><div class="sub">${esc(e.qtyLabel || '')}</div></div>
-          <div class="val">${fmt(e.kcal)} kcal<small>${fmt(e.prot, 1)} g prot.</small></div>
-          <button class="x" data-act="del" data-arg="${esc(e.id)}" aria-label="Supprimer">×</button></li>`).join('')
-        : `<li class="empty">${C.hasTargets ? 'Rien pour l’instant : scanne ton premier aliment.' : 'Commence par ton profil (icône en haut à droite) et une mesure dans Progrès.'}</li>`}</ul>
+      ${t.n ? `<div class="journal">${journalHtml(day, false)}
+        <div class="daytotal"><span>Total de la journée</span><b>${fmt(t.kcal)} kcal · ${fmt(t.prot)} g prot.</b></div></div>`
+        : `<div class="empty">${C.hasTargets ? 'Rien pour l’instant : scanne ton premier aliment.' : 'Commence par ton profil (icône en haut à droite) et une mesure dans Progrès.'}</div>`}
       <div class="sec"><h2>Favoris & récents</h2></div>
       <ul class="list">${foods.length ? foods.map(f => `
         <li><button class="item" data-act="food" data-arg="${esc(f.key)}">
@@ -548,7 +572,7 @@
           <div class="stat"><b>${m && m.w != null ? fmt(m.w, 1) : '–'}</b><span>${m && m.waist != null ? `kg · ${fmt(m.waist, 1)} cm` : 'kg'}</span></div>
         </div>
         <div class="comment">${dayComment(calSel, C).map(p => `<p>${p}</p>`).join('')}</div>
-        ${t.n ? `<button class="btn sm" data-act="openday" data-arg="${calSel}">Voir le journal de ce jour</button>` : ''}
+        ${t.n ? `<div class="journal">${journalHtml(calSel, true)}</div><button class="btn sm" data-act="openday" data-arg="${calSel}">Modifier le journal de ce jour</button>` : ''}
       </div>
       <div class="sec"><h2>Récaps de la semaine</h2></div>
       ${weeks.map(w => `
@@ -769,6 +793,7 @@
   // ---------- Actions (délégation) ----------
   const ACT = {
     scan: () => openScanner(), search: () => openSearch(), manual: () => manualForm({}),
+    entry: a => { const [k, id] = a.split('|'); openEntry(k, id); },
     del: id => { S.log[day] = entries(day).filter(x => x.id !== id); if (!S.log[day].length) delete S.log[day]; save(); render(); toast('Supprimé'); },
     food: k => S.foods[k] && openFood(S.foods[k]),
     recipe: a => { const [id, f] = a.split('|'); openRecipe(id, num(f) || 1); },
@@ -848,8 +873,28 @@
   $('#sheet').addEventListener('click', e => { if (e.target.closest('[data-close]')) closeSheet(); });
 
   function addEntry(entry) {
-    (S.log[day] = S.log[day] || []).push(Object.assign({ id: uid() }, entry));
-    save(); closeSheet(); render(); toast(`+${entry.kcal} kcal · ${dayLabel(day).toLowerCase()}`);
+    const time = nowHM();
+    (S.log[day] = S.log[day] || []).push(Object.assign({ id: uid(), time, at: Date.now() }, entry));
+    save(); closeSheet(); render();
+    toast(`${entry.name} à ${time.replace(':', 'h')} · ${fmt(entry.kcal)} kcal · ${fmt(entry.prot, 1)} g prot.`);
+  }
+  function openEntry(k, id) {
+    const e = entries(k).find(x => x.id === id); if (!e) return;
+    openSheet(`
+      <div><h3>${esc(e.name)}</h3><p class="soft">${esc(e.qtyLabel || '')}</p></div>
+      <div class="grid2"><div class="stat"><b>${fmt(e.kcal)}</b><span>kcal</span></div><div class="stat"><b class="green">${fmt(e.prot, 1)} g</b><span>protéines</span></div></div>
+      <p class="soft">Mangé ${esc(longDay(k))}${e.time ? ` à <b>${esc(e.time.replace(':', 'h'))}</b> (${esc(momentOf(e.time)[1].toLowerCase())})` : ''}.</p>
+      <form id="entryForm" class="qty"><label class="f">Heure<input id="eTime" type="time" value="${esc(e.time || nowHM())}"></label><button class="btn primary" type="submit" style="height:52px">Enregistrer</button></form>
+      <button class="btn danger" id="eDel">${ico('trash')}Supprimer</button>`);
+    $('#entryForm').addEventListener('submit', ev => {
+      ev.preventDefault(); ev.stopPropagation();
+      const v = $('#eTime').value; if (!/^\d{2}:\d{2}$/.test(v)) return toast('Heure invalide');
+      e.time = v; save(); closeSheet(); render(); toast('Heure modifiée');
+    });
+    $('#eDel').addEventListener('click', () => {
+      S.log[k] = entries(k).filter(x => x.id !== id); if (!S.log[k].length) delete S.log[k];
+      save(); closeSheet(); render(); toast('Supprimé');
+    });
   }
 
   // ---------- Cuisson (mode + matière grasse) ----------
