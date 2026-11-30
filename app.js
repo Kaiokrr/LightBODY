@@ -17,6 +17,7 @@
     override: { kcal: null, prot: null },
     measures: [], foods: {}, log: {},
     prices: {},              // ing -> store -> {p, d} (prix perso par paquet)
+    activity: {},            // jour -> {steps, sessions: [{type, min, int}], none}
     coachLevel: 'rapide',
     shop: { budget: 50, days: 7, meals: 3, levels: ['rapide', 'simple'], pantry: true, seed: 1, plan: null, store: null }
   });
@@ -24,6 +25,7 @@
   let S = load(KEY, null);
   S = S ? Object.assign(blank(), S) : blank();
   S.shop = Object.assign(blank().shop, S.shop || {});
+  S.activity = S.activity || {};
   if (S.shop.period) { S.shop.days = { jour: 1, semaine: 7, mois: 30 }[S.shop.period] || 7; delete S.shop.period; }
   let OP = load(OPKEY, { cats: {}, products: {} });
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast('⚠️ Sauvegarde impossible'); } };
@@ -111,6 +113,33 @@
     return { w, bf, lbm, bmr, tdee, deficit, targetW, toLose, weeks, kcalAuto: kcal, protAuto: prot, kcal: K, prot: P, K: K || 2000, P: P || 130, hasTargets: !!K };
   }
 
+  // ---------- Activité du jour (sport + pas) ----------
+  const SPORTS = {
+    muscu: [5, 'Musculation'], course: [9.8, 'Course à pied'], velo: [7.5, 'Vélo'], natation: [7, 'Natation'],
+    foot: [7, 'Foot / sport co'], boxe: [9, 'Boxe / combat'], hiit: [8, 'HIIT / circuit'], marche: [4.3, 'Marche rapide'],
+    yoga: [2.5, 'Yoga / mobilité'], autre: [5, 'Autre sport']
+  };
+  const INTENS = { leger: [0.75, 'Léger'], modere: [1, 'Modéré'], intense: [1.25, 'Intense'] };
+  const SPORT_SHARE = 0.75;   // on ne compte que 75 % du sport (les estimations sont souvent trop hautes)
+  const BASE_STEPS = 2500;    // pas déjà inclus dans la dépense de base (vie quotidienne)
+  const sessionKcal = (x, w) => Math.max(0, (SPORTS[x.type][0] - 1) * w * (x.min / 60) * INTENS[x.int][0]);
+  function activityKcal(k, w) {
+    const a = S.activity[k] || {};
+    const steps = a.steps > 0 ? Math.max(0, a.steps - BASE_STEPS) * 0.00057 * w : 0;
+    const sess = (a.sessions || []).reduce((s, x) => s + sessionKcal(x, w), 0);
+    return { steps, sess, counted: (steps + sess) * SPORT_SHARE };
+  }
+  const hasActivity = k => { const a = S.activity[k]; return !!a && (a.none || a.steps != null || (a.sessions || []).length > 0); };
+  // Cible du jour : si l'activité du jour est renseignée, elle remplace le niveau d'activité du profil
+  function dayC(k, C) {
+    if (C.dayK === k) return C;
+    if (!hasActivity(k) || S.override.kcal || !C.bmr || !C.w) return { ...C, dayK: k, act: null };
+    const base = C.bmr * 1.2, ak = activityKcal(k, C.w);
+    const floor = Math.max(C.bmr, S.profile.sex === 'f' ? 1200 : 1500);
+    const K = Math.round(Math.max(base + ak.counted - C.deficit, floor) / 10) * 10;
+    return { ...C, K, kcal: K, dayK: k, act: { base, ...ak, deficit: C.deficit } };
+  }
+
   // ---------- Statistiques par jour / semaine ----------
   const entries = k => S.log[k] || [];
   function totals(k) {
@@ -118,6 +147,7 @@
     return { n: es.length, kcal: es.reduce((s, e) => s + e.kcal, 0), prot: es.reduce((s, e) => s + e.prot, 0), es };
   }
   function status(k, C) {
+    C = dayC(k, C);
     const t = totals(k);
     if (!t.n) return null;
     const ratio = t.kcal / C.K, pr = t.prot / C.P;
@@ -130,6 +160,7 @@
   const STATUS_LABEL = { green: 'Dans la cible', orange: 'Un peu à côté', red: 'Loin de la cible' };
 
   function dayComment(k, C) {
+    C = dayC(k, C);
     const t = totals(k), out = [];
     const m = S.measures.find(x => x.d === k);
     if (!t.n) out.push(k === todayKey() ? 'Rien de noté pour l’instant aujourd’hui.' : 'Aucun repas noté ce jour-là. Sans journal, impossible de savoir si tu étais en déficit.');
@@ -175,14 +206,14 @@
     return ms.length ? ms.reduce((s, m) => s + m.w, 0) / ms.length : null;
   }
   function windowStats(from, to, C) {
-    let logged = 0, sk = 0, sp = 0, green = 0, red = 0, lowProt = 0;
+    let logged = 0, sk = 0, sp = 0, st = 0, green = 0, red = 0, lowProt = 0;
     for (let k = from; k <= to; k = addDays(k, 1)) {
       const t = totals(k); if (!t.n) continue;
-      logged++; sk += t.kcal; sp += t.prot;
+      logged++; sk += t.kcal; sp += t.prot; st += dayC(k, C).K;
       const s = status(k, C); if (s === 'green') green++; if (s === 'red') red++;
       if (t.prot < C.P * 0.8) lowProt++;
     }
-    return { logged, avgK: logged ? sk / logged : null, avgP: logged ? sp / logged : null, green, red, lowProt };
+    return { logged, avgK: logged ? sk / logged : null, avgP: logged ? sp / logged : null, avgT: logged ? st / logged : null, green, red, lowProt };
   }
   function weekRecap(mon, C) {
     const sun = addDays(mon, 6), yest = addDays(todayKey(), -1), today = todayKey();
@@ -203,9 +234,9 @@
       text = `${st.logged} jour${st.logged > 1 ? 's' : ''} noté${st.logged > 1 ? 's' : ''} sur ${days}. Difficile de tirer des conclusions.`;
       actions.push('Note tes repas au moins 5 jours sur 7, même approximativement.');
     } else {
-      const dk = st.avgK - C.K;
-      if (dk > C.K * 0.08) v = ['red', 'Au-dessus de la cible'];
-      else if (dk < -C.K * 0.15) v = ['orange', 'Déficit trop fort'];
+      const KT = st.avgT ?? C.K, dk = st.avgK - KT;
+      if (dk > KT * 0.08) v = ['red', 'Au-dessus de la cible'];
+      else if (dk < -KT * 0.15) v = ['orange', 'Déficit trop fort'];
       else if (st.avgP < C.P * 0.8) v = ['orange', 'Protéines à revoir'];
       else if (dW != null && dW > 0.3) v = ['orange', 'Poids en hausse'];
       else v = ['green', 'Bonne semaine'];
@@ -215,12 +246,12 @@
         text += expected ? ` (rythme visé : −${fmt(expected, 1)} kg).` : '.';
       }
       if (dWaist != null) text += ` Tour de taille ${sgn(dWaist, 1)} cm.`;
-      if (dk > C.K * 0.08) actions.push(`Reviens vers ${fmt(C.K)} kcal : remplace un plat riche (fromage, huile, sauces) par une option protéinée et des légumes.`);
+      if (dk > KT * 0.08) actions.push(`Reviens vers ${fmt(KT)} kcal : remplace un plat riche (fromage, huile, sauces) par une option protéinée et des légumes.`);
       if (st.red >= 2) actions.push(`${st.red} jours très au-dessus : repère quand ça arrive (soirée, week-end, resto) et prévois un plat léger ces jours-là.`);
-      if (dk < -C.K * 0.15) actions.push(`Remonte d'environ ${fmt(Math.min(-dk, 400) / 10 * 10)} kcal par jour : trop de déficit fait perdre du muscle et finit en craquage.`);
+      if (dk < -KT * 0.15) actions.push(`Remonte d'environ ${fmt(Math.min(-dk, 400) / 10 * 10)} kcal par jour : trop de déficit fait perdre du muscle et finit en craquage.`);
       if (st.avgP < C.P * 0.8) actions.push(`Ajoute ~${fmt(C.P - st.avgP)} g de protéines par jour : skyr, fromage blanc, œufs ou thon en collation.`);
       if (dW != null && expected && dW < -expected * 2) actions.push('Tu perds plus vite que prévu : ajoute 100–150 kcal pour préserver ton muscle.');
-      if (dW != null && dW >= 0 && dk <= C.K * 0.05 && st.logged >= 5) actions.push('Poids stable malgré une semaine propre : attends une 2e semaine (eau), puis retire 150 kcal ou ajoute 2 000 pas/jour.');
+      if (dW != null && dW >= 0 && dk <= KT * 0.05 && st.logged >= 5) actions.push('Poids stable malgré une semaine propre : attends une 2e semaine (eau), puis retire 150 kcal ou ajoute 2 000 pas/jour.');
       if (!actions.length) actions.push('Continue exactement comme ça. Pense à te mesurer (poids + tour de taille) en début de semaine.');
     }
     if (days > 0 && !S.measures.some(m => m.d >= mon && m.d <= sun)) actions.push('Aucune mesure cette semaine : pèse-toi et mesure ton tour de taille un matin à jeun.');
@@ -285,6 +316,7 @@
   }
   let coachOffset = 0;
   function suggestions(k, C, level, count = 3) {
+    C = dayC(k, C);
     const t = totals(k);
     const R = C.K - t.kcal, Pleft = Math.max(C.P - t.prot, 0);
     let meal = nextMeal(k), light = false;
@@ -309,21 +341,21 @@
     if (!C.hasTargets) out.push(['info', 'Complète ton profil', 'Âge, taille et une première mesure de poids, et je peux calculer tes cibles et te conseiller.']);
     if (st.logged < 3) out.push(['info', 'Plus de données = meilleurs conseils', `Seulement ${st.logged} jour${st.logged > 1 ? 's' : ''} noté${st.logged > 1 ? 's' : ''} sur les 7 derniers. Note tes repas au moins 5 jours sur 7.`]);
     else {
-      const dk = st.avgK - C.K;
-      if (dk > C.K * 0.08) out.push(['bad', `+${fmt(dk)} kcal par jour en moyenne`, 'Sur 7 jours tu es au-dessus de ta cible, donc pas de vrai déficit. Privilégie les plats riches en protéines et en légumes, et méfie-toi de l\'huile, du fromage et des sauces.']);
-      else if (dk < -C.K * 0.15) out.push(['warn', `Tu manges trop peu (${sgn(dk)} kcal/j)`, 'Un déficit trop gros fait perdre du muscle et finit souvent en craquage. Remonte vers ta cible.']);
-      else out.push(['good', 'Calories bien gérées', `Moyenne ${fmt(st.avgK)} kcal pour ${fmt(C.K)} visées sur les 7 derniers jours.`]);
+      const KT = st.avgT ?? C.K, dk = st.avgK - KT;
+      if (dk > KT * 0.08) out.push(['bad', `+${fmt(dk)} kcal par jour en moyenne`, 'Sur 7 jours tu es au-dessus de ta cible, donc pas de vrai déficit. Privilégie les plats riches en protéines et en légumes, et méfie-toi de l\'huile, du fromage et des sauces.']);
+      else if (dk < -KT * 0.15) out.push(['warn', `Tu manges trop peu (${sgn(dk)} kcal/j)`, 'Un déficit trop gros fait perdre du muscle et finit souvent en craquage. Remonte vers ta cible.']);
+      else out.push(['good', 'Calories bien gérées', `Moyenne ${fmt(st.avgK)} kcal pour ${fmt(KT)} visées sur les 7 derniers jours.`]);
       if (st.avgP < C.P * 0.8) out.push(['warn', 'Protéines trop basses', `${fmt(st.avgP)} g/j en moyenne pour ${fmt(C.P)} g. Ajoute une portion de protéines à chaque repas (skyr, œufs, poulet, thon).`]);
       if (st.red >= 2) out.push(['warn', `${st.red} grosses journées cette semaine`, 'Regarde dans le calendrier quels jours ça arrive pour anticiper (soirées, week-end).']);
     }
     const yk = addDays(today, -1), ys = status(yk, C);
-    if (ys === 'red' && totals(yk).kcal > C.K) out.push(['info', 'Hier au-dessus ? Pas de panique', 'Ne compense pas en mangeant très peu aujourd\'hui : reprends ta cible normale, et ajoute 20–30 min de marche si tu veux.']);
+    if (ys === 'red' && totals(yk).kcal > dayC(yk, C).K) out.push(['info', 'Hier au-dessus ? Pas de panique', 'Ne compense pas en mangeant très peu aujourd\'hui : reprends ta cible normale, et ajoute 20–30 min de marche si tu veux.']);
     const w1 = avgWeight(addDays(today, -6), today), w2 = avgWeight(addDays(today, -13), addDays(today, -7)), w3 = avgWeight(addDays(today, -20), addDays(today, -14));
     if (w1 != null && w2 != null && C.w) {
       const d = w1 - w2, exp = C.w * S.profile.rate;
       if (d < -exp * 2) out.push(['warn', 'Perte trop rapide', `${sgn(d, 1)} kg en une semaine. Au-delà de ~1 % par semaine tu risques de perdre du muscle : ajoute 100–150 kcal.`]);
       else if (d <= -exp * 0.5) out.push(['good', 'Pile dans le rythme', `${sgn(d, 1)} kg sur la moyenne de la semaine. Continue.`]);
-      else if (w3 != null && w1 >= w3 - 0.1 && st.logged >= 5 && st.avgK <= C.K * 1.05) out.push(['warn', 'Plateau de 2 semaines', 'Ton poids moyen ne bouge plus alors que tu suis ta cible : retire 150 kcal ou ajoute 2 000 pas par jour.']);
+      else if (w3 != null && w1 >= w3 - 0.1 && st.logged >= 5 && st.avgK <= KT * 1.05) out.push(['warn', 'Plateau de 2 semaines', 'Ton poids moyen ne bouge plus alors que tu suis ta cible : retire 150 kcal ou ajoute 2 000 pas par jour.']);
     }
     const lastM = [...S.measures].sort((a, b) => b.d.localeCompare(a.d))[0];
     if (!lastM || lastM.d < addDays(today, -7)) out.push(['info', 'Mesure-toi', 'Poids et tour de taille un matin à jeun, avant de manger. Une fois par semaine suffit, plus souvent c\'est encore mieux pour la moyenne.']);
@@ -505,7 +537,78 @@
     ({ today: renderToday, calendar: renderCalendar, coach: renderCoach, shop: renderShop, progress: renderProgress, profile: renderProfile })[view](C);
   }
 
+  function activityCard(k, C) {
+    const a = S.activity[k] || {}, sessions = a.sessions || [], w = C.w || 70;
+    const filled = hasActivity(k);
+    const isToday = k === todayKey();
+    const brk = C.act ? `<p class="hint">Cible ${fmt(C.K)} = base ${fmt(C.act.base)}${C.act.steps ? ` + pas ${fmt(C.act.steps * SPORT_SHARE)}` : ''}${C.act.sess ? ` + sport ${fmt(C.act.sess * SPORT_SHARE)}` : ''} − déficit ${fmt(C.act.deficit)}. Sport et pas comptés à 75 %.</p>`
+      : S.override.kcal && filled ? '<p class="hint">Tu as fixé tes calories à la main dans le profil : l’activité ne change pas ta cible.</p>' : '';
+    if (!filled) return `
+      <div class="card act ${isToday ? 'ask' : ''}">
+        <div class="row"><h3>${isToday ? 'Ton activité aujourd’hui ?' : 'Activité de ce jour'}</h3><span class="muted">ajuste tes kcal</span></div>
+        <div class="grid3">
+          <button class="btn sm" data-act="actnone">Repos</button>
+          <button class="btn sm" data-act="actsession">${ico('run', 16)}Séance</button>
+          <button class="btn sm" data-act="actsteps">Pas</button>
+        </div>
+        ${!isToday ? '' : '<p class="hint">Sans réponse, l’appli garde ton niveau d’activité du profil.</p>'}
+      </div>`;
+    return `
+      <div class="card act">
+        <div class="row"><h3>Activité</h3><button class="btn sm ghost" data-act="actreset" style="min-height:32px;padding:4px 10px">Effacer</button></div>
+        <div class="list">
+          ${a.none && !sessions.length ? '<div class="item compact"><div class="info"><div class="name">Repos</div><div class="sub">Pas de séance aujourd’hui</div></div></div>' : ''}
+          ${sessions.map((x, i) => `<div class="item compact"><div class="info"><div class="name">${SPORTS[x.type][1]}</div><div class="sub">${x.min} min · ${INTENS[x.int][1].toLowerCase()}</div></div>
+            <div class="val">~${fmt(sessionKcal(x, w))} kcal</div><button class="x" data-act="actdel" data-arg="${i}" aria-label="Retirer">×</button></div>`).join('')}
+          <button class="item compact" data-act="actsteps"><div class="info"><div class="name">${a.steps != null ? `${fmt(a.steps)} pas` : 'Ajouter mes pas'}</div><div class="sub">${a.steps != null ? 'touche pour corriger (app Santé le soir)' : 'estimation le matin, vrai chiffre le soir'}</div></div>
+            ${a.steps != null ? `<div class="val">~${fmt(Math.max(0, a.steps - BASE_STEPS) * 0.00057 * w)} kcal</div>` : ''}</button>
+        </div>
+        <button class="btn sm" data-act="actsession">${ico('plus', 16)}Ajouter une séance</button>
+        ${brk}
+      </div>`;
+  }
+  function actDay() { return (S.activity[day] = S.activity[day] || { sessions: [] }); }
+  function openSession() {
+    const C = compute(), w = C.w || 70;
+    const x = { type: 'muscu', min: 60, int: 'modere' };
+    const draw = () => {
+      $('#sheet').innerHTML = `
+        <div><h3>Séance</h3><p class="soft">${esc(dayLabel(day))}</p></div>
+        <div class="chips">${Object.entries(SPORTS).map(([k, v]) => `<button type="button" class="chip ${x.type === k ? 'on' : ''}" data-st="${k}">${v[1]}</button>`).join('')}</div>
+        <div class="f"><span class="soft">Durée</span><div class="seg">${[20, 30, 45, 60, 90].map(m => `<button type="button" class="${x.min === m ? 'on' : ''}" data-sm="${m}">${m}′</button>`).join('')}</div></div>
+        <label class="f">Ou durée exacte (min)<input id="sMin" type="number" inputmode="numeric" value="${x.min}"></label>
+        <div class="f"><span class="soft">Intensité</span><div class="seg">${Object.entries(INTENS).map(([k, v]) => `<button type="button" class="${x.int === k ? 'on' : ''}" data-si="${k}">${v[1]}</button>`).join('')}</div></div>
+        <div class="total"><b>~${fmt(sessionKcal(x, w))} kcal</b><span>dépensées · ${fmt(sessionKcal(x, w) * SPORT_SHARE)} ajoutées à ta cible</span></div>
+        ${x.type === 'marche' ? '<p class="hint">Si tu comptes déjà ta marche dans tes pas, ne l’ajoute pas ici (sinon elle compte deux fois).</p>' : ''}
+        <button class="btn primary" id="sAdd">Ajouter la séance</button>`;
+      $('#sheet').querySelectorAll('[data-st]').forEach(b => b.onclick = () => { x.type = b.dataset.st; draw(); });
+      $('#sheet').querySelectorAll('[data-sm]').forEach(b => b.onclick = () => { x.min = Number(b.dataset.sm); draw(); });
+      $('#sheet').querySelectorAll('[data-si]').forEach(b => b.onclick = () => { x.int = b.dataset.si; draw(); });
+      $('#sMin').onchange = () => { const v = num($('#sMin').value); if (v > 0 && v <= 600) { x.min = Math.round(v); draw(); } };
+      $('#sAdd').onclick = () => {
+        const v = num($('#sMin').value); if (v > 0 && v <= 600) x.min = Math.round(v);
+        const a = actDay(); a.sessions = a.sessions || []; a.sessions.push({ ...x }); a.none = false;
+        save(); closeSheet(); render(); toast(`${SPORTS[x.type][1]} ajoutée · cible ajustée`);
+      };
+    };
+    openSheet(''); draw();
+  }
+  function openSteps() {
+    const a = S.activity[day] || {};
+    openSheet(`
+      <div><h3>Pas ${day === todayKey() ? 'du jour' : 'de ce jour'}</h3><p class="soft">Le matin : ton estimation. Le soir : le vrai chiffre de l’app Santé (Résumé → Pas).</p></div>
+      <div class="chips">${[4000, 6000, 8000, 10000, 12000, 15000].map(n => `<button type="button" class="chip" data-sp="${n}">${fmt(n)}</button>`).join('')}</div>
+      <form id="stepsForm" class="qty"><label class="f">Nombre de pas<input id="stepsIn" type="number" inputmode="numeric" value="${a.steps ?? ''}" placeholder="ex : 8000"></label><button class="btn primary" type="submit" style="height:52px">OK</button></form>`);
+    $('#sheet').querySelectorAll('[data-sp]').forEach(b => b.onclick = () => { $('#stepsIn').value = b.dataset.sp; });
+    $('#stepsForm').addEventListener('submit', e => {
+      e.preventDefault(); e.stopPropagation();
+      const v = num($('#stepsIn').value); if (v == null || v < 0 || v > 100000) return toast('Nombre de pas invalide');
+      const d = actDay(); d.steps = Math.round(v); save(); closeSheet(); render(); toast('Pas enregistrés · cible ajustée');
+    });
+  }
+
   function renderToday(C) {
+    C = dayC(day, C);
     const t = totals(day);
     const left = C.K - t.kcal;
     const kp = Math.min(t.kcal / C.K * 100, 100), pp = Math.min(t.prot / C.P * 100, 100);
@@ -516,11 +619,12 @@
     const foods = Object.values(S.foods).sort((a, b) => (b.fav - a.fav) || ((b.last || 0) - (a.last || 0))).slice(0, 12);
     $('#view-today').innerHTML = `
       <div class="card hero">
-        <div class="row"><span class="soft" style="font-weight:600">${left >= 0 ? 'Reste ' : 'Dépassé '}${day === todayKey() ? "aujourd'hui" : 'ce jour-là'}</span><span class="muted">${C.hasTargets ? `cible ${fmt(C.K)} kcal` : 'cible par défaut'}</span></div>
+        <div class="row"><span class="soft" style="font-weight:600">${left >= 0 ? 'Reste ' : 'Dépassé '}${day === todayKey() ? "aujourd'hui" : 'ce jour-là'}</span><span class="muted">${C.hasTargets ? `cible ${fmt(C.K)} kcal${C.act ? ' · ajustée' : ''}` : 'cible par défaut'}</span></div>
         <div class="big ${left < 0 ? 'over' : ''}"><strong>${fmt(Math.abs(left))}</strong><span>kcal</span></div>
         <div class="bar"><div class="row"><span class="soft">Calories</span><b class="num">${fmt(t.kcal)} / ${fmt(C.K)}</b></div><div class="track"><i class="${t.kcal > C.K ? 'over' : ''}" style="width:${kp}%"></i></div></div>
         <div class="bar"><div class="row"><span class="soft">Protéines</span><b class="num">${fmt(t.prot)} / ${fmt(C.P)} g</b></div><div class="track prot"><i style="width:${pp}%"></i></div></div>
       </div>
+      ${activityCard(day, C)}
       <button class="cta" data-act="scan">${ico('scan', 24)}Scanner un produit</button>
       <div class="grid2">
         <button class="btn" data-act="search">${ico('search')}Rechercher</button>
@@ -567,7 +671,7 @@
       <div class="card">
         <div class="row"><h3 style="text-transform:capitalize">${esc(longDay(calSel))}</h3>${s ? `<span class="badge ${s}">${STATUS_LABEL[s]}</span>` : `<span class="badge gray">${t.n ? 'En cours' : 'Rien noté'}</span>`}</div>
         <div class="grid3">
-          <div class="stat"><b>${fmt(t.kcal)}</b><span>/ ${fmt(C.K)} kcal</span></div>
+          <div class="stat"><b>${fmt(t.kcal)}</b><span>/ ${fmt(dayC(calSel, C).K)} kcal</span></div>
           <div class="stat"><b class="green">${fmt(t.prot)} g</b><span>/ ${fmt(C.P)} g prot.</span></div>
           <div class="stat"><b>${m && m.w != null ? fmt(m.w, 1) : '–'}</b><span>${m && m.waist != null ? `kg · ${fmt(m.waist, 1)} cm` : 'kg'}</span></div>
         </div>
@@ -803,6 +907,11 @@
   const ACT = {
     scan: () => openScanner(), search: () => openSearch(), manual: () => manualForm({}),
     measure: k => openMeasure(k),
+    actnone: () => { const a = actDay(); a.none = true; save(); render(); toast('Journée repos notée'); },
+    actsession: () => openSession(),
+    actsteps: () => openSteps(),
+    actdel: i => { const a = actDay(); a.sessions.splice(Number(i), 1); if (!a.sessions.length && a.steps == null) a.none = true; save(); render(); },
+    actreset: () => { delete S.activity[day]; save(); render(); toast('Activité effacée'); },
     entry: a => { const [k, id] = a.split('|'); openEntry(k, id); },
     del: id => { S.log[day] = entries(day).filter(x => x.id !== id); if (!S.log[day].length) delete S.log[day]; save(); render(); toast('Supprimé'); },
     food: k => S.foods[k] && openFood(S.foods[k]),
