@@ -187,6 +187,12 @@
       if (pr >= 0.9) out.push(`<b>Protéines au top</b> : ${fmt(t.prot)} g sur ${fmt(C.P)} g. C'est ce qui protège tes muscles pendant la sèche.`);
       else if (pr >= 0.7) out.push(`Protéines un peu justes : ${fmt(t.prot)} g sur ${fmt(C.P)} g. Il manquait environ ${fmt(C.P - t.prot)} g, soit un skyr ou trois œufs.`);
       else out.push(`<b>Protéines trop basses</b> : ${fmt(t.prot)} g sur ${fmt(C.P)} g (${fmt(pr * 100)} %). C'est la priorité pour garder ton muscle : vise une source de protéines à chaque repas.`);
+      const lim = t.es.filter(e => { const v = entryVerdict(e); return v && (v[0] === 'q1' || v[0] === 'q2'); });
+      const top = t.es.filter(e => { const v = entryVerdict(e); return v && (v[0] === 'q5' || v[0] === 'q4'); });
+      const dq = dayQuality(k);
+      if (dq) out.push(`<b>Qualité de ce que tu as mangé : <span class="qtxt ${dq[0]}">${dq[1]}</span></b> (moyenne de tes aliments selon leurs calories).`);
+      if (lim.length) out.push(`<b>À surveiller</b> : ${lim.slice(0, 3).map(e => esc(e.name)).join(', ')}${lim.length > 3 ? '…' : ''} (${fmt(lim.reduce((a, e) => a + e.kcal, 0))} kcal). Peu de protéines pour leurs calories : réduis les quantités ou remplace-les par une option plus protéinée.`);
+      if (top.length && top.length >= t.n / 2) out.push(`Bons choix : ${top.slice(0, 3).map(e => esc(e.name)).join(', ')}${top.length > 3 ? '…' : ''}.`);
       if (t.n >= 2) {
         const big = [...t.es].sort((a, b) => b.kcal - a.kcal)[0];
         const share = big.kcal / Math.max(t.kcal, 1);
@@ -282,9 +288,92 @@
       <ul class="list">${g.es.map(e => `
         <li class="item ${compact ? 'compact' : ''}">
           <span class="time">${esc(e.time || '–')}</span>
-          <button class="info linkish" data-act="entry" data-arg="${esc(k)}|${esc(e.id)}"><div class="name">${esc(e.name)}</div><div class="sub">${esc(e.qtyLabel || '')}</div></button>
+          <button class="info linkish" data-act="entry" data-arg="${esc(k)}|${esc(e.id)}"><div class="name">${(() => { const v = entryVerdict(e); return v ? `<i class="vdot ${v[0]}" title="${v[1]}"></i>` : ''; })()}${esc(e.name)}</div><div class="sub">${esc(e.qtyLabel || '')}</div></button>
           <div class="val">${fmt(e.kcal)} kcal<small>${fmt(e.prot, 1)} g prot.</small></div>
           ${compact ? '' : `<button class="x" data-act="del" data-arg="${esc(e.id)}" aria-label="Supprimer">×</button>`}</li>`).join('')}</ul>`).join('');
+  }
+
+  // ---------- Analyse d'un aliment : bon ou pas pour la sèche ----------
+  function analyze(f) {
+    if (!f || f.kcal == null) return null;
+    const tags = [], liq = !!f.liquid, perG = f.base === 'g', k = f.kcal, pr = f.prot || 0, n = f.nut || {};
+    const protPct = k > 0 ? pr * 4 / k : (pr > 0 ? 1 : 0); // part des calories venant des protéines
+    let score = 0;
+    if (perG) {
+      if (k <= (liq ? 20 : 40)) { tags.push(['good', 'Faible en calories']); score += 1; }
+      else if (k >= (liq ? 70 : 400)) { tags.push(['bad', 'Très calorique']); score -= protPct >= .25 ? 0 : 2; }
+      else if (k >= (liq ? 45 : 250)) tags.push(['warn', 'Assez calorique']);
+    }
+    if (protPct >= .5) { tags.push(['good', 'Très riche en protéines']); score += 3; }
+    else if (protPct >= .3 || (perG && pr >= 20)) { tags.push(['good', 'Riche en protéines']); score += 2; }
+    else if (protPct >= .15 || (perG && pr >= 10)) { tags.push(['good', 'Source de protéines']); score += 1; }
+    else if (protPct < .08 && k > 30) { tags.push(['warn', 'Pauvre en protéines']); score -= 1; }
+    if (n.sugar != null && n.sugar > (liq ? 11.25 : 22.5)) { tags.push(['bad', 'Très sucré']); score -= 1; }
+    else if (n.sugar != null && n.sugar > (liq ? 5 : 12)) tags.push(['warn', 'Sucré']);
+    if (n.fat != null && n.fat > 17.5) { tags.push(['warn', 'Gras']); score -= .5; }
+    else if (n.fat != null && n.fat <= 3 && k > 40) tags.push(['good', 'Peu gras']);
+    if (n.sat != null && n.sat > 5) { tags.push(['bad', 'Riche en graisses saturées']); score -= .5; }
+    if (n.fiber != null && n.fiber >= 6) { tags.push(['good', 'Riche en fibres']); score += .5; }
+    else if (n.fiber != null && n.fiber >= 3) tags.push(['good', 'Source de fibres']);
+    if (n.salt != null && n.salt > 1.5) tags.push(['warn', 'Salé']);
+    if (f.nova === 4) { tags.push(['warn', 'Ultra-transformé']); score -= .5; }
+    if (f.ns) { tags.push([f.ns <= 'b' ? 'good' : f.ns === 'c' ? 'info' : 'warn', `Nutri-Score ${f.ns.toUpperCase()}`]); score += f.ns <= 'b' ? .5 : f.ns >= 'd' ? -.5 : 0; }
+    // Qualité sur 5 niveaux, par rapport à ce que l'aliment apporte pour ses calories
+    const verdict = score >= 2.5 ? ['q5', 'Excellent'] : score >= 1 ? ['q4', 'Bon'] : score >= 0 ? ['q3', 'Moyen'] : score >= -1.5 ? ['q2', 'Faible'] : ['q1', 'Mauvais'];
+    const why = {
+      q5: 'Beaucoup de protéines pour ses calories, peu de sucre et de gras : parfait pour perdre du gras en gardant ton muscle.',
+      q4: 'Bon apport pour ses calories : un bon choix pour ta sèche.',
+      q3: 'Rien de spécial, ni très intéressant ni à éviter : ça passe si les quantités suivent.',
+      q2: 'Peu de protéines pour ses calories : ça rentre dans une sèche, mais en petite quantité.',
+      q1: 'Beaucoup de calories pour peu de protéines (souvent sucré ou gras) : à garder pour un écart de temps en temps.'
+    }[verdict[0]];
+    return { tags, verdict, why, score };
+  }
+  const QSCORE = { q5: 5, q4: 4, q3: 3, q2: 2, q1: 1 }, QLABEL = { 5: ['q5', 'Excellent'], 4: ['q4', 'Bon'], 3: ['q3', 'Moyen'], 2: ['q2', 'Faible'], 1: ['q1', 'Mauvais'] };
+  const entryVerdict = e => {
+    if (e.key && e.key.startsWith('rec:')) { const r = RBY[e.key.slice(4)]; return r ? (r.prot * 4 / r.kcal >= .3 ? QLABEL[5] : QLABEL[4]) : null; }
+    return analyze(S.foods[e.key])?.verdict || null;
+  };
+  // Qualité d'une journée : moyenne des aliments pondérée par leurs calories
+  function dayQuality(k) {
+    let w = 0, sum = 0;
+    for (const e of entries(k)) { const v = entryVerdict(e); if (!v || !e.kcal) continue; w += e.kcal; sum += QSCORE[v[0]] * e.kcal; }
+    return w ? QLABEL[Math.round(sum / w)] : null;
+  }
+  const tagsHtml = a => a ? a.tags.map(([c, l]) => `<span class="badge ${c === 'good' ? 'green' : c === 'bad' ? 'red' : c === 'warn' ? 'orange' : ''}">${l}</span>`).join('') : '';
+  const verdictBadge = v => v ? `<span class="qb ${v[0]}">${v[1]}</span>` : '';
+
+  // ---------- Ce que tu manges souvent (pour adapter les idées de plats) ----------
+  const TASTE_RE = {
+    poulet: /poulet|chicken/, dinde: /dinde|turkey/, boeuf: /b(oe|œ)uf|steak|hach/, blancdinde: /blanc de (dinde|poulet)|jambon de (dinde|volaille)/,
+    saumon: /saumon/, cabillaud: /cabillaud|colin|merlu|poisson/, crevettes: /crevette/, thon: /thon/, oeufs: /(oe|œ)ufs?\b|omelette/,
+    skyr: /skyr/, fromblanc: /fromage blanc|faisselle/, cottage: /cottage/, lait: /\blait\b/, emmental: /emmental|gruy|comt[ée]|r[âa]p[ée]/,
+    feta: /feta/, mozza: /mozza/, creme: /cr[èe]me/, tofu: /tofu/, riz: /\briz\b/, pates: /p[âa]tes|spagh|penne|fusilli|tagliat|macaroni/,
+    avoine: /avoine|porridge|flocon/, semoule: /semoule|couscous/, quinoa: /quinoa/, lentilles: /lentille/, poischiches: /pois chiche|houmous|hummus/,
+    haricotsr: /haricots? rouges?/, pain: /\bpain|baguette|toast|brioche/, tortillas: /tortilla|wrap/, banane: /banane/, pomme: /\bpommes?\b(?! de terre)/,
+    pdt: /pomme de terre|patates?\b|frites/, patatedouce: /patate douce/, brocoli: /brocoli/, chocolat: /chocolat|cacao|nesquik/,
+    pb: /cacahu/, amandes: /amande/, galettes: /galettes? de riz/, fruitsrouges: /fruits rouges|myrtille|framboise|fraise/, avocat: /avocat/
+  };
+  let tasteCache = null;
+  function tastes() {
+    const key = Object.keys(S.log).length + ':' + JSON.stringify(Object.keys(S.log).slice(-1));
+    if (tasteCache && tasteCache.key === key) return tasteCache.v;
+    const count = {}, today = todayKey();
+    for (let i = 0; i < 21; i++) for (const e of entries(addDays(today, -i))) {
+      const txt = (e.name || '').toLowerCase();
+      if (e.key && e.key.startsWith('rec:') && RBY[e.key.slice(4)]) { for (const id of Object.keys(RBY[e.key.slice(4)].ing)) count[id] = (count[id] || 0) + .5; continue; }
+      for (const [id, re] of Object.entries(TASTE_RE)) if (re.test(txt)) count[id] = (count[id] || 0) + 1;
+    }
+    const max = Math.max(1, ...Object.values(count));
+    const v = Object.fromEntries(Object.entries(count).filter(([, c]) => c >= 2).map(([id, c]) => [id, c / max]));
+    tasteCache = { key, v };
+    return v;
+  }
+  function tasteBonus(r) {
+    const t = tastes(); let b = 0; const hit = [];
+    for (const id of Object.keys(r.ing)) if (t[id]) { b += t[id] * 6; hit.push([id, t[id]]); }
+    hit.sort((a, b) => b[1] - a[1]);
+    return { b: Math.min(b, 12), hit: hit.slice(0, 2).map(([id]) => ING[id].name.toLowerCase()) };
   }
 
   // ---------- Recettes ----------
@@ -333,7 +422,8 @@
       const f = roundF(clamp(target / r.kcal, 0.5, 1.6)), s = scaled(r, f);
       let score = s.prot / Math.max(s.kcal, 1) * 100 + Math.min(s.prot, Pleft) / Math.max(Pleft, 1) * 15 - Math.abs(s.kcal - target) / Math.max(target, 1) * 10 + rnd() * 6;
       if (recent.has(r.id)) score -= 12;
-      return { r, f, s, score };
+      const tb = tasteBonus(r); score += tb.b;
+      return { r, f, s, score, like: tb.hit };
     }).sort((a, b) => b.score - a.score);
     return { meal, target, R, Pleft, light, list: scored.slice(0, count) };
   }
@@ -458,7 +548,7 @@
         for (const r of pool) {
           const gap = lastUsed[r.id] != null ? d * 10 + day.length - lastUsed[r.id] : 999;
           const minGap = type === 'repas' ? 25 : 12; // ~2 jours entre deux mêmes plats
-          let score = r.prot / r.kcal * 100 - lambda * r.cost / (r.kcal / 500) + rnd() * 4;
+          let score = r.prot / r.kcal * 100 - lambda * r.cost / (r.kcal / 500) + rnd() * 4 + tasteBonus(r).b * .6;
           if (gap < minGap) score -= 40 / (1 + lambda / 6); // petit budget : on accepte plus de répétition
           if (day.some(x => x.id === r.id)) score -= 60;
           if (!best || score > best.score) best = { r, score };
@@ -536,7 +626,7 @@
     $('#dayLabel').textContent = dayLabel(day);
     $('#nextDay').disabled = day >= todayKey();
     const C = compute();
-    ({ today: renderToday, calendar: renderCalendar, coach: renderCoach, shop: renderShop, progress: renderProgress, profile: renderProfile })[view](C);
+    ({ today: renderToday, calendar: renderCalendar, coach: renderCoach, shop: renderShop, progress: renderProgress, profile: renderProfile, foods: renderFoods })[view](C);
   }
 
   function activityCard(k, C) {
@@ -640,9 +730,9 @@
       ${sug ? `<button class="tip" data-act="recipe" data-arg="${sug.r.id}|${sug.f}"><span class="ico">${ico('bulb', 20)}</span><span><b>Idée ${esc(nextMeal(day).label.toLowerCase())} : ${esc(sug.r.name)}</b><span>${fmt(sug.s.kcal)} kcal · ${fmt(sug.s.prot)} g prot. · ${sug.r.time} min</span></span></button>` : ''}
       <div class="sec"><h2>Journal</h2><span>${t.n} aliment${t.n > 1 ? 's' : ''}</span></div>
       ${t.n ? `<div class="journal">${journalHtml(day, false)}
-        <div class="daytotal"><span>Total de la journée</span><b>${fmt(t.kcal)} kcal · ${fmt(t.prot)} g prot.</b></div></div>`
+        <div class="daytotal"><span>Total de la journée${(() => { const q = dayQuality(day); return q ? ` · qualité <span class="qtxt ${q[0]}">${q[1]}</span>` : ''; })()}</span><b>${fmt(t.kcal)} kcal · ${fmt(t.prot)} g prot.</b></div></div>`
         : `<div class="empty">${C.hasTargets ? 'Rien pour l’instant : scanne ton premier aliment.' : 'Commence par ton profil (icône en haut à droite) et une mesure dans Progrès.'}</div>`}
-      <div class="sec"><h2>Favoris & récents</h2></div>
+      <div class="sec"><h2>Favoris & récents</h2><button class="btn sm ghost" data-act="gofoods" style="min-height:32px;padding:4px 10px">Tous les aliments</button></div>
       <ul class="list">${foods.length ? foods.map(f => `
         <li><button class="item" data-act="food" data-arg="${esc(f.key)}">
           ${f.img ? `<img class="thumb" src="${esc(f.img)}" alt="" loading="lazy">` : ''}
@@ -780,6 +870,7 @@
         <div class="list">${sg.list.map(x => `
           <button class="recipe" data-act="recipe" data-arg="${x.r.id}|${x.f}">
             <span class="name">${esc(x.r.name)}</span>
+            ${x.like.length ? `<span class="like">Tu manges souvent : ${esc(x.like.join(', '))}</span>` : ''}
             <span class="meta"><b>${fmt(x.s.kcal)} kcal</b><span class="p">${fmt(x.s.prot)} g prot.</span><span>${x.r.time} min</span><span>${LEVEL_NAME[x.r.level]}</span><span>~${eur(x.s.cost)}</span>${x.f !== 1 ? `<span>×${fmt(x.f, 2)} portion</span>` : ''}</span>
           </button>`).join('')}</div>
         <button class="btn sm ghost" data-act="moreideas">Autres idées</button>
@@ -852,6 +943,33 @@
       </form>
       ${res}`;
     if (plan) loadRealPrices(Object.keys(planNeeds(plan)));
+  }
+
+  let foodQuery = '', foodSort = 'recent';
+  function renderFoods() {
+    const q = foodQuery.trim().toLowerCase();
+    let list = Object.values(S.foods).filter(f => !q || (f.name + ' ' + (f.brand || '')).toLowerCase().includes(q));
+    const qs = f => QSCORE[analyze(f)?.verdict[0]] || 0;
+    const sorters = { recent: (a, b) => (b.last || 0) - (a.last || 0), az: (a, b) => a.name.localeCompare(b.name), prot: (a, b) => (b.prot * 4 / Math.max(b.kcal, 1)) - (a.prot * 4 / Math.max(a.kcal, 1)), qual: (a, b) => qs(b) - qs(a) };
+    list.sort(sorters[foodSort]);
+    const line = (lbl, g, f) => `<div><span>${lbl}</span><span>${fmt(f.kcal * g / 100)} kcal · ${fmt(f.prot * g / 100, 1)} g prot.</span></div>`;
+    $('#view-foods').innerHTML = `
+      <div><div class="title">Aliments</div><div class="subtitle">${Object.keys(S.foods).length} enregistré${Object.keys(S.foods).length > 1 ? 's' : ''} · touche pour ajouter ou modifier</div></div>
+      <input id="foodSearch" type="search" placeholder="Rechercher un aliment" value="${esc(foodQuery)}" autocomplete="off">
+      <div class="seg">${[['recent', 'Récents'], ['az', 'A → Z'], ['prot', 'Protéines'], ['qual', 'Qualité']].map(([v, l]) => `<button class="${foodSort === v ? 'on' : ''}" data-act="foodsort" data-arg="${v}">${l}</button>`).join('')}</div>
+      <div class="list">${list.length ? list.map(f => { const a = analyze(f), u = U(f); return `
+        <button class="fcard" data-act="food" data-arg="${esc(f.key)}">
+          <div class="row"><div class="info"><div class="name">${f.fav ? '★ ' : ''}${esc(f.name)}</div>${f.brand ? `<div class="sub">${esc(f.brand)}</div>` : ''}</div>${a ? `<span class="qb ${a.verdict[0]}">${a.verdict[1]}</span>` : ''}</div>
+          <div class="prices">
+            ${f.base === 'g' ? line(`100 ${u}`, 100, f) : `<div><span>1 portion</span><span>${fmt(f.kcal)} kcal · ${fmt(f.prot, 1)} g prot.</span></div>`}
+            ${f.base === 'g' && f.serving ? line(`1 portion (${fmt(f.serving)} ${u})`, f.serving, f) : ''}
+            ${f.base === 'g' && f.slice ? line(`1 tranche (${fmt(f.slice, 1)} ${u})`, f.slice, f) : ''}
+            ${f.base === 'g' && f.tbsp ? line(`1 c. à soupe (${fmt(f.tbsp, 1)} ${u})`, f.tbsp, f) : ''}
+          </div>
+          ${a && a.tags.length ? `<div class="chips">${tagsHtml({ tags: a.tags.slice(0, 4) })}</div>` : ''}
+        </button>`; }).join('') : `<div class="empty">${q ? 'Aucun aliment ne correspond.' : 'Scanne ou ajoute un aliment : il apparaîtra ici.'}</div>`}</div>`;
+    const inp = $('#foodSearch');
+    inp.oninput = () => { foodQuery = inp.value; const pos = inp.selectionStart; renderFoods(); const n = $('#foodSearch'); n.focus(); n.setSelectionRange(pos, pos); };
   }
 
   function renderProgress(C) {
@@ -978,6 +1096,8 @@
   const ACT = {
     scan: () => openScanner(), search: () => openSearch(), manual: () => manualForm({}),
     measure: k => openMeasure(k),
+    foodsort: v => { foodSort = v; render(); },
+    gofoods: () => go('foods'),
     actnone: () => { const a = actDay(); a.none = true; save(); render(); toast('Journée repos notée'); },
     actsession: () => openSession(),
     actsteps: () => openSteps(),
@@ -1239,7 +1359,7 @@
   const OFF = 'https://world.openfoodfacts.org';
   const U = f => f.liquid ? 'ml' : 'g'; // unité d'un aliment : ml pour les boissons
   const per = f => f.base === 'g' ? `100 ${U(f)}` : 'portion';
-  const FIELDS = 'code,product_name,product_name_fr,generic_name_fr,brands,nutriments,serving_quantity,image_front_small_url,categories_tags,product_quantity_unit,product_quantity,quantity,serving_size';
+  const FIELDS = 'code,product_name,product_name_fr,generic_name_fr,brands,nutriments,serving_quantity,image_front_small_url,categories_tags,product_quantity_unit,product_quantity,quantity,serving_size,nutriscore_grade,nova_group';
   function isDrink(p) {
     const u = (p.product_quantity_unit || '').toLowerCase();
     if (u === 'ml') return true;
@@ -1275,7 +1395,9 @@
     const name = p.product_name_fr || p.product_name || p.generic_name_fr;
     if (!name) return null;
     return { key: 'off:' + p.code, code: p.code, name: name.trim(), brand: (p.brands || '').split(',')[0].trim(), base: 'g',
-      kcal: kcal != null ? r0(kcal) : null, prot: n.proteins_100g != null ? r1(n.proteins_100g) : null, serving: num(p.serving_quantity) || null, img: p.image_front_small_url || null, liquid: isDrink(p), tbsp: pieceFromServing(p, RE_TBSP, 2, 40), slice: pieceFromServing(p, RE_SLICE, 5, 120) || sliceFromPackage(p), pkg: num(p.product_quantity) || null, pkgSlices: slicesInPackage(p), servingText: (p.serving_size || '').trim() || null };
+      kcal: kcal != null ? r0(kcal) : null, prot: n.proteins_100g != null ? r1(n.proteins_100g) : null, serving: num(p.serving_quantity) || null, img: p.image_front_small_url || null, liquid: isDrink(p), tbsp: pieceFromServing(p, RE_TBSP, 2, 40), slice: pieceFromServing(p, RE_SLICE, 5, 120) || sliceFromPackage(p), pkg: num(p.product_quantity) || null, pkgSlices: slicesInPackage(p), servingText: (p.serving_size || '').trim() || null,
+      nut: { sugar: num(n.sugars_100g), fat: num(n.fat_100g), sat: num(n['saturated-fat_100g']), fiber: num(n.fiber_100g), salt: num(n.salt_100g) },
+      ns: /^[a-e]$/.test(p.nutriscore_grade || '') ? p.nutriscore_grade : null, nova: num(p.nova_group) };
   }
   async function lookup(code) {
     code = String(code).trim();
@@ -1573,6 +1695,7 @@
       <div class="head">${f.img ? `<img src="${esc(f.img)}" alt="">` : ''}
         <div style="flex:1"><h3>${esc(f.name)}</h3><p class="soft">${esc(f.brand || '')}${f.code ? `${f.brand ? ' · ' : ''}Open Food Facts` : ''}</p></div>
         <button class="star ${f.fav ? 'on' : ''}" id="favBtn" aria-label="Favori">${ico('star', 20, true)}</button></div>
+      ${(() => { const a = analyze(f); return a ? `<div class="verdict ${a.verdict[0]}"><div class="row"><span class="soft">Qualité pour ta sèche</span><span class="qb ${a.verdict[0]}">${a.verdict[1]}</span></div><div class="qscale">${['q1', 'q2', 'q3', 'q4', 'q5'].map(q => `<i class="${q} ${q === a.verdict[0] ? 'on' : ''}"></i>`).join('')}</div><p>${a.why}</p><div class="chips">${tagsHtml(a)}</div></div>` : ''; })()}
       <div class="grid3">
         <div class="stat"><b>${fmt(f.kcal)}</b><span>kcal / ${per(f)}</span></div>
         <div class="stat"><b class="green">${fmt(f.prot, 1)} g</b><span>prot. / ${per(f)}</span></div>

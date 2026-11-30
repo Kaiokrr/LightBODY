@@ -25,6 +25,10 @@ Le poids sur la balance ne dit pas tout. lightBODY part de ton **% de gras** : i
 | 🗓️ **Calendrier** | Chaque jour a une couleur (dans la cible, un peu à côté, loin). En touchant un jour, tu vois ses stats et un commentaire détaillé : trop ou pas assez de calories, protéines, l'aliment qui a fait déraper la journée, l'évolution des mesures. |
 | 📊 **Récap de la semaine** | Moyennes, jours dans la cible, évolution du poids moyen et du tour de taille, un verdict, et 2 ou 3 actions pour la semaine suivante. |
 | 💡 **Conseils du jour** | Des idées de repas qui comblent ce qu'il te reste en kcal et en protéines, au choix *rapide*, *simple* ou *élaboré*. Plus des conseils tirés de tes 7 derniers jours (déficit, protéines, plateau…) et quoi faire comme activité aujourd'hui. |
+| ⭐ **Qualité des aliments** | Chaque produit scanné reçoit une note (Excellent, Bon, Moyen, Faible, Mauvais) et des étiquettes : riche en protéines, faible en calories, très sucré, gras, Nutri-Score… La qualité de chaque journée est aussi calculée. |
+| 🥫 **Onglet Aliments** | Tous tes aliments enregistrés avec leurs apports pour 100 g, par portion, par tranche ou par cuillère, triables par qualité ou protéines. |
+| 🏃 **Activité du jour** | Séances (type, durée, intensité) et pas ajustent ta cible du jour (sport compté à 75 %). |
+| 🕐 **Heures des repas** | Planning des repas selon ton lever, ton coucher et ta séance, avec le prochain repas. |
 | 🛒 **Courses avec budget** | Tu donnes un budget et le nombre de jours à couvrir : lightBODY crée un menu sans porc adapté à ton objectif, la liste de courses par rayon, et compare Lidl, Aldi, Leclerc, Auchan, Intermarché et Carrefour. |
 | 🏷️ **Prix** | D'abord ton prix perso s'il existe, sinon le prix réel relevé sur [Open Prices](https://prices.openfoodfacts.org), sinon un prix estimé. Chaque prix porte un badge *perso*, *réel* ou *estimé*. |
 | 🎯 **Cibles automatiques** | Calories selon Mifflin-St Jeor × activité − déficit au rythme choisi. Protéines à 2,2 g par kg de masse maigre. |
