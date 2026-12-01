@@ -175,9 +175,9 @@ input::placeholder { color: #5f557a; font-weight: 500; }
   color: var(--soft); font-size: 13px; font-weight: 600; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 0;
 }
 .cal button i { width: 7px; height: 7px; border-radius: 4px; background: transparent; }
-.cal button.s-green { background: rgba(95, 227, 176, .14); color: var(--ink); } .cal button.s-green i { background: var(--green); }
-.cal button.s-orange { background: rgba(255, 179, 92, .14); color: var(--ink); } .cal button.s-orange i { background: var(--orange); }
-.cal button.s-red { background: rgba(255, 107, 139, .14); color: var(--ink); } .cal button.s-red i { background: var(--red); }
+.cal button.s-green { background: rgba(70, 220, 160, .40); color: #fff; border-color: rgba(95, 227, 176, .55); } .cal button.s-green i { background: var(--green); }
+.cal button.s-orange { background: rgba(255, 165, 50, .45); color: #fff; border-color: rgba(255, 179, 92, .55); } .cal button.s-orange i { background: var(--orange); }
+.cal button.s-red { background: rgba(255, 80, 110, .42); color: #fff; border-color: rgba(255, 107, 139, .55); } .cal button.s-red i { background: var(--red); }
 .cal button.today { border-color: var(--line2); }
 .cal button.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .cal button.out { opacity: .25; }
@@ -472,3 +472,7 @@ html.kb-open .sheet.tall { height: calc(var(--vvh, 100dvh) - 12px); }
 .thumb.ph.c-laitier { color: #9cc9ff; } .thumb.ph.c-viande { color: #ff8fa3; } .thumb.ph.c-poisson { color: #7dd3fc; }
 .thumb.ph.c-oeufs { color: #ffd166; } .thumb.ph.c-feculents { color: #e9c46a; } .thumb.ph.c-fruitsleg { color: #5fe3b0; }
 .thumb.ph.c-boissons { color: #7dd3fc; } .thumb.ph.c-sucre { color: #f4a3c3; } .thumb.ph.c-mg { color: #f6d365; } .thumb.ph.c-plats { color: #ffb35c; }
+
+/* Calendrier : point de qualité bien visible sur toutes les couleurs de case */
+.cal button i.vq { width: 9px; height: 9px; box-shadow: 0 0 0 2px rgba(11, 8, 20, .85); }
+.cal button.sel { box-shadow: 0 0 0 2px var(--accent) inset; }

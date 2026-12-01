@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '35';
+  const APP_VERSION = '36';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -184,12 +184,13 @@
     if (!t.n) return null;
     const ratio = t.kcal / C.K, pr = t.prot / C.P;
     if (k === todayKey() && ratio < 0.9) return null; // journée en cours
-    if (t.kcal < C.K * 0.6 && t.n <= 2) return 'orange';
-    if (Math.abs(ratio - 1) <= 0.1) return pr >= 0.8 ? 'green' : 'orange';
-    if (Math.abs(ratio - 1) <= 0.25) return 'orange';
-    return 'red';
+    if (t.kcal < C.K * 0.6 && t.n <= 2) return 'orange'; // journal sans doute incomplet
+    // calories : ±10 % = bon, ±25 % = moyen ; protéines : ≥ 90 % = bon, ≥ 70 % = moyen. La pire des deux décide.
+    const kLvl = Math.abs(ratio - 1) <= 0.1 ? 0 : Math.abs(ratio - 1) <= 0.25 ? 1 : 2;
+    const pLvl = pr >= 0.9 ? 0 : pr >= 0.7 ? 1 : 2;
+    return ['green', 'orange', 'red'][Math.max(kLvl, pLvl)];
   }
-  const STATUS_LABEL = { green: 'Dans la cible', orange: 'Un peu à côté', red: 'Loin de la cible' };
+  const STATUS_LABEL = { green: 'Calories et protéines OK', orange: 'Un peu à côté', red: 'Loin de la cible' };
 
   function dayComment(k, C) {
     C = dayC(k, C);
@@ -879,7 +880,7 @@
           <h3>${first.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })}</h3>
           <button class="round" data-act="calmonth" data-arg="1" aria-label="Mois suivant" ${y === new Date().getFullYear() && mo >= new Date().getMonth() ? 'disabled' : ''}>›</button></div>
         <div class="cal">${['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(x => `<div class="dow">${x}</div>`).join('')}${cells.join('')}</div>
-        <div class="legend"><b>Fond = calories</b><span><i style="background:var(--green)"></i>Dans la cible</span><span><i style="background:var(--orange)"></i>Un peu à côté</span><span><i style="background:var(--red)"></i>Loin</span></div>
+        <div class="legend"><b>Couleur de la case = calories et protéines</b><span><i style="background:var(--green)"></i>Les deux OK</span><span><i style="background:var(--orange)"></i>Un peu à côté</span><span><i style="background:var(--red)"></i>Loin de la cible</span></div>
         <div class="legend"><b>Point = qualité des aliments</b>${[['q5', 'Excellent'], ['q4', 'Bon'], ['q3', 'Moyen'], ['q2', 'Faible'], ['q1', 'Mauvais']].map(([c, l]) => `<span><i class="vq ${c}"></i>${l}</span>`).join('')}</div>
       </div>
       <div class="card">
