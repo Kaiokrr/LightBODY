@@ -14,6 +14,10 @@ Une web app gratuite pour suivre tes calories et tes protéines, scanner tes pro
 <p align="center"><img src="docs/screens.png" alt="Écrans Jour, Calendrier, Conseils et Courses (données d'exemple)" width="100%"></p>
 
 - Objectif au choix : sèche, maintien ou prise de masse, avec bilan IMC + % de gras et qualité des aliments adaptée.
+- Onglet Photos : face + côté chaque soir, horodatées, avec calque d’alignement et avant / après.
+- Mes prix par aliment : plusieurs magasins, comparaison en %, lecture du prix sur photo de l’étiquette.
+- Courses : viande halal, porc au choix, cases à cocher, articles libres, ingrédients exclus, partage de la liste.
+- Aliments : scanner pour stocker des produits sans les ajouter au journal.
 
 ## Pourquoi
 

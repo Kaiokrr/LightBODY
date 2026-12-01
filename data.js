@@ -1,4 +1,4 @@
-/* lightBODY — données intégrées : ingrédients, recettes (sans porc), magasins.
+/* lightBODY — données intégrées : ingrédients, recettes (le porc n'est proposé que si on le coche), magasins.
    Prix estimés = moyenne France, marque distributeur, fin 2026. Ce sont des estimations :
    ils servent seulement quand aucun prix réel (Open Prices) ni prix perso n'existe. */
 window.LB_DATA = (() => {
@@ -8,6 +8,10 @@ window.LB_DATA = (() => {
     dinde:       ['Escalope de dinde', 'viande', 110, 24, 500, 6.2],
     boeuf:       ['Bœuf haché 5 %', 'viande', 125, 21, 500, 6.9],
     blancdinde:  ['Blanc de dinde (tranches)', 'viande', 105, 21, 160, 2.3],
+    // porc : utilisé seulement si « Porc » est coché dans Courses
+    jambon:      ['Jambon blanc dégraissé', 'viande', 110, 21, 240, 3.2],
+    porcfilet:   ['Filet mignon de porc', 'viande', 120, 22, 500, 7.9],
+    lardons:     ['Lardons allumettes', 'viande', 250, 15, 200, 2.3],
     saumon:      ['Pavés de saumon', 'poisson', 200, 20, 250, 5.5],
     cabillaud:   ['Cabillaud surgelé', 'poisson', 80, 18, 600, 6.5],
     crevettes:   ['Crevettes surgelées', 'poisson', 80, 18, 400, 6.0],
@@ -156,6 +160,14 @@ window.LB_DATA = (() => {
       ['Mixe la dinde avec l\'œuf, sel, herbes ; forme des boulettes.', 'Dore-les puis ajoute oignon et coulis, mijote 15 min.', 'Sers sur les pâtes avec l\'emmental.']],
     ['risotto', 'Risotto crevettes & courgettes', 'repas', 'elabore', 40, { riz: 75, crevettes: 150, courgette: 150, oignon: 40, emmental: 15, huile: 5 },
       ['Fais revenir l\'oignon, nacre le riz dans l\'huile.', 'Ajoute du bouillon louche par louche pendant 18 min.', 'Ajoute courgettes et crevettes les 6 dernières minutes, puis l\'emmental.']],
+    ['tartinesjambon', 'Tartines fromage blanc & jambon', 'pdj', 'rapide', 5, { pain: 80, fromblanc: 80, jambon: 80, tomate: 80 },
+      ['Toaste le pain.', 'Tartine le fromage blanc (sel, poivre, ciboulette), ajoute le jambon et la tomate.']],
+    ['roulejambon', 'Roulés jambon & cottage', 'collation', 'rapide', 3, { jambon: 60, cottage: 100 },
+      ['Étale le cottage sur les tranches de jambon et roule-les.']],
+    ['porcmoutarde', 'Filet mignon moutarde, haricots verts & riz', 'repas', 'simple', 30, { porcfilet: 150, riz: 70, hverts: 200, creme: 30 },
+      ['Coupe le filet mignon en médaillons, dore-les 4 min par face.', 'Ajoute la crème et 1 c. à café de moutarde, laisse réduire 3 min.', 'Sers avec le riz et les haricots verts.']],
+    ['pateslardons', 'Pâtes complètes, lardons & champignons', 'repas', 'rapide', 20, { pates: 80, lardons: 50, champignons: 150, oeufs: 60, emmental: 10 },
+      ['Cuis les pâtes.', 'Fais dorer lardons et champignons sans matière grasse.', 'Hors du feu, mélange avec l\'œuf battu et l\'emmental.']],
     ['tajine', 'Tajine de poulet, légumes & semoule', 'repas', 'elabore', 60, { poulet: 150, carotte: 120, courgette: 120, oignon: 60, poischiches: 80, semoule: 60, huile: 5 },
       ['Fais dorer le poulet et l\'oignon avec ras el hanout.', 'Ajoute carottes, courgettes, pois chiches et 200 ml d\'eau, couvre 40 min.', 'Sers avec la semoule.']]
   ];
@@ -166,7 +178,8 @@ window.LB_DATA = (() => {
       const x = ingredients[k];
       kcal += x.kcal * g / 100; prot += x.prot * g / 100; cost += x.price * g / x.pack;
     }
-    return { id, name, meal, level, time, ing, steps, kcal: Math.round(kcal), prot: Math.round(prot), cost };
+    const pork = ['jambon', 'porcfilet', 'lardons'].some(k => k in ing);
+    return { id, name, meal, level, time, ing, steps, kcal: Math.round(kcal), prot: Math.round(prot), cost, pork };
   });
 
   return { ingredients, rayons, stores, recipes };
