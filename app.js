@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '42';
+  const APP_VERSION = '43';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -135,7 +135,8 @@
     let bmr = null, tdee = null, kcal = null, prot = null, deficit = null;
     const goal = p.goal || 'seche';
     if (w && p.height && p.age) {
-      bmr = 10 * w + 6.25 * p.height - 5 * p.age + (p.sex === 'f' ? -161 : 5);
+      // Avec le % de gras : Katch-McArdle (basé sur la masse maigre, plus juste). Sinon Mifflin-St Jeor (poids, taille, âge).
+      bmr = lbm ? 370 + 21.6 * lbm : 10 * w + 6.25 * p.height - 5 * p.age + (p.sex === 'f' ? -161 : 5);
       tdee = bmr * p.activity;
       // deficit > 0 en sèche, 0 en maintien, < 0 (surplus) en prise de masse
       deficit = goal === 'seche' ? w * p.rate * 7700 / 7 : goal === 'masse' ? -w * (p.gainRate || 0.0025) * 7700 / 7 : 0;
@@ -155,7 +156,7 @@
       weeks = toLose > 0 ? Math.log(targetW / w) / Math.log(1 - p.rate) : null;
     }
     const K = S.override.kcal || kcal, P = S.override.prot || prot;
-    return { goal, w, bf, lbm, bmr, tdee, deficit, targetW, toLose, toGain, weeks, kcalAuto: kcal, protAuto: prot, kcal: K, prot: P, K: K || 2000, P: P || 130, hasTargets: !!K };
+    return { goal, bmrSrc: lbm ? 'bf' : 'std', w, bf, lbm, bmr, tdee, deficit, targetW, toLose, toGain, weeks, kcalAuto: kcal, protAuto: prot, kcal: K, prot: P, K: K || 2000, P: P || 130, hasTargets: !!K };
   }
 
   // ---------- Bilan corporel (IMC + % de gras) et objectif ----------
@@ -1455,7 +1456,8 @@
           <div><div class="sora green" style="font-size:30px;font-weight:800">${fmt(C.prot)} g</div><div class="soft">protéines / jour${S.override.prot ? ' (manuel)' : ''}</div></div>
           <div><b style="font-size:17px">${fmt(C.tdee)}</b><div class="soft">maintenance estimée</div></div>
           <div><b style="font-size:17px">${C.deficit > 0 ? '−' + fmt(C.deficit) : C.deficit < 0 ? '+' + fmt(-C.deficit) : '0'}</b><div class="soft">${C.deficit > 0 ? 'déficit' : C.deficit < 0 ? 'surplus' : 'écart'} / jour</div></div></div>
-          <p class="hint">${C.goal === 'masse' ? `Protéines : ${C.lbm ? '2,2 g par kg de masse maigre' : '1,8 g par kg'}, pour construire du muscle. Surplus modéré pour limiter le gras.` : C.goal === 'maintien' ? `Protéines : ${C.lbm ? '2 g par kg de masse maigre' : '1,8 g par kg'}. Calories = ta maintenance.` : `Protéines : ${C.lbm ? '2,2 g par kg de masse maigre' : '1,8 g par kg (ajoute tes mensurations pour affiner)'}, pour garder tes muscles pendant la sèche.`}</p>`
+          ${C.goal === 'seche' && !C.lbm ? '<p class="warnline">📏 En sèche, ton % de gras sert à calculer tes calories et tes protéines. Ajoute tour de taille et tour de cou dans Progrès : en attendant, c’est une estimation selon ton poids.</p>' : ''}
+          <p class="hint">${C.lbm ? 'Calories calculées avec ta masse maigre (% de gras). ' : C.goal !== 'seche' ? 'Calories calculées avec poids, taille et âge (ajoute ton % de gras pour affiner). ' : ''}${C.goal === 'masse' ? `Protéines : ${C.lbm ? '2,2 g par kg de masse maigre' : '1,8 g par kg'}, pour construire du muscle. Surplus modéré pour limiter le gras.` : C.goal === 'maintien' ? `Protéines : ${C.lbm ? '2 g par kg de masse maigre' : '1,8 g par kg'}. Calories = ta maintenance.` : `Protéines : ${C.lbm ? '2,2 g par kg de masse maigre' : '1,8 g par kg (ajoute tes mensurations pour affiner)'}, pour garder tes muscles pendant la sèche.`}</p>`
         : '<p class="soft">Remplis âge, taille et poids juste en dessous pour voir ton bilan et calculer tes cibles.</p>'}
       </div>
       ${bilanHtml(C, p)}
