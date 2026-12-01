@@ -486,3 +486,25 @@ input.ocr{background:rgba(124,92,255,.14);border-color:#7c5cff}
 .thumbPick .camBadge{position:absolute;right:-6px;bottom:-6px;font-size:14px;background:#7c5cff;border-radius:50%;width:24px;height:24px;display:grid;place-items:center;box-shadow:0 0 0 2px var(--bg,#0d0b14)}
 .warnline{margin:0;padding:10px 12px;border-radius:12px;background:rgba(255,170,60,.12);color:#ffc26b;font-size:14px;line-height:1.4}
 .bilan .stat span{font-size:12.5px}
+
+/* Photos d'évolution */
+.pslot{position:relative;aspect-ratio:3/4;border-radius:16px;overflow:hidden;background:var(--card2,#15121f);border:1px dashed rgba(255,255,255,.18);display:flex;align-items:flex-end;justify-content:center;padding:0;cursor:pointer;color:inherit}
+.pslot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.pslot span{position:relative;margin:8px;padding:6px 12px;border-radius:999px;background:rgba(0,0,0,.55);font-weight:600;font-size:14px}
+.pslot.empty{align-items:center}
+.pslot:not(.empty){border-style:solid;border-color:rgba(124,92,255,.5)}
+.pstrip{display:flex;gap:10px;overflow-x:auto;padding-bottom:4px;-webkit-overflow-scrolling:touch}
+.pstrip button{flex:none;width:68px;background:none;border:0;padding:0;color:inherit;display:flex;flex-direction:column;gap:4px;align-items:center;cursor:pointer}
+.pstrip img{width:68px;height:90px;object-fit:cover;border-radius:12px;background:#15121f}
+.pstrip span{font-size:12px;opacity:.75}
+.pcam{position:relative;width:100%;aspect-ratio:3/4;max-height:50dvh;aspect-ratio:3/4;width:auto;max-width:100%;border-radius:18px;overflow:hidden;background:#000;margin:0 auto}
+.pcam video,.pcam #pGhost{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.pcam video.mirror{transform:scaleX(-1)}
+.pcam #pGhost{opacity:.35;pointer-events:none;transition:opacity .2s}
+.pcam #pGhost.off{opacity:0}
+.pguide{position:absolute;left:50%;top:6%;bottom:4%;transform:translateX(-50%);width:42%;border:2px dashed rgba(255,255,255,.35);border-radius:45% 45% 20% 20%/18% 18% 8% 8%;pointer-events:none}
+.pguide.side{width:28%}
+.pcount{position:absolute;inset:0;display:grid;place-items:center;font-size:96px;font-weight:800;color:#fff;text-shadow:0 4px 20px rgba(0,0,0,.6);pointer-events:none}
+.pview{display:flex;flex-direction:column;gap:8px}
+.pview img{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:14px;background:#15121f}
+.pcomp .soft{text-align:center;font-size:13px}

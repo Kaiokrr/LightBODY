@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '40';
+  const APP_VERSION = '41';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -32,6 +32,8 @@
     activity: {},            // jour -> {steps, sessions: [{type, min, int}], none}
     timing: { wake: '07:00', sleep: '23:00', train: '' }, // horaires pour le planning des repas
     coachLevel: 'rapide',
+    photos: {},              // jour -> {front: 1, side: 1} (les images sont dans IndexedDB, sur le téléphone)
+    photoSkip: null,
     shop: { budget: 50, days: 7, meals: 3, levels: ['rapide', 'simple'], pantry: true, seed: 1, plan: null, store: null }
   });
   const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') || d; } catch { return d; } };
@@ -963,6 +965,7 @@
         <div class="bar"><div class="row"><span class="soft">Protéines</span><b class="num">${fmt(t.prot)} / ${fmt(C.P)} g</b></div><div class="track prot"><i style="width:${pp}%"></i></div></div>
       </div>
       ${activityCard(day, C)}
+      ${photoNudge()}
       <button class="cta" data-act="scan">${ico('scan', 24)}Scanner un produit</button>
       <div class="grid2">
         <button class="btn" data-act="search">${ico('search')}Rechercher</button>
@@ -1242,6 +1245,150 @@
     inp.oninput = () => { foodQuery = inp.value; const pos = inp.selectionStart; renderFoods(); const n = $('#foodSearch'); n.focus(); n.setSelectionRange(pos, pos); };
   }
 
+
+  // ---------- Photos d'évolution (face + côté), stockées dans IndexedDB : elles restent sur le téléphone ----------
+  const PKINDS = { front: 'Face', side: 'Côté' };
+  let pdbP = null;
+  const pdb = () => pdbP || (pdbP = new Promise((res, rej) => {
+    const r = indexedDB.open('lightbody-photos', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('p');
+    r.onsuccess = () => res(r.result); r.onerror = () => { pdbP = null; rej(r.error); };
+  }));
+  const ptx = async (mode, fn) => { const db = await pdb(); return new Promise((res, rej) => { const tx = db.transaction('p', mode); const r = fn(tx.objectStore('p')); tx.oncomplete = () => res(r && r.result); tx.onerror = () => rej(tx.error); }); };
+  const purls = new Map();
+  async function photoUrl(k) {
+    if (purls.has(k)) return purls.get(k);
+    const b = await ptx('readonly', st => st.get(k)).catch(() => null);
+    const u = b ? URL.createObjectURL(b) : null; if (u) purls.set(k, u); return u;
+  }
+  async function photoSave(day, kind, blob) {
+    await ptx('readwrite', st => st.put(blob, day + '|' + kind));
+    const k = day + '|' + kind; if (purls.has(k)) { URL.revokeObjectURL(purls.get(k)); purls.delete(k); }
+    S.photos[day] = Object.assign(S.photos[day] || {}, { [kind]: 1 }); save();
+    if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
+  }
+  async function photoDelete(day, kind) {
+    await ptx('readwrite', st => st.delete(day + '|' + kind));
+    const k = day + '|' + kind; if (purls.has(k)) { URL.revokeObjectURL(purls.get(k)); purls.delete(k); }
+    if (S.photos[day]) { delete S.photos[day][kind]; if (!Object.keys(S.photos[day]).length) delete S.photos[day]; }
+    save();
+  }
+  const photoDays = kind => Object.keys(S.photos || {}).filter(d => !kind || S.photos[d][kind]).sort();
+  // Remplit les <img data-pk="jour|type"> après le rendu
+  function hydratePhotos(root) {
+    (root || document).querySelectorAll('img[data-pk]').forEach(async im => { const u = await photoUrl(im.dataset.pk); if (u) im.src = u; else im.closest('.pslot')?.classList.add('empty'); });
+  }
+  function canvasBlob(c) { return new Promise(r => c.toBlob(r, 'image/jpeg', .82)); }
+  async function fileToPhoto(file) {
+    const im = await loadImg(file), k = Math.min(1, 1100 / Math.max(im.naturalWidth, im.naturalHeight));
+    const c = document.createElement('canvas'); c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
+    c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); return canvasBlob(c);
+  }
+  function photoCard() {
+    const today = todayKey(), tp = S.photos[today] || {}, days = photoDays();
+    const slot = kind => `<button class="pslot ${tp[kind] ? '' : 'empty'}" data-act="pcap" data-arg="${kind}">
+        ${tp[kind] ? `<img data-pk="${today}|${kind}" alt="">` : ''}<span>${tp[kind] ? '✓ ' : '📷 '}${PKINDS[kind]}</span></button>`;
+    return `<div class="card" id="photoCard">
+      <div class="row"><h3>Photos d’évolution</h3><span class="muted">${days.length ? `${days.length} jour${days.length > 1 ? 's' : ''}` : 'chaque soir'}</span></div>
+      <div class="grid2">${slot('front')}${slot('side')}</div>
+      ${days.length >= 2 ? `<button class="btn" data-act="pcompare">Comparer avant / après</button>` : ''}
+      ${days.length ? `<div class="pstrip">${[...days].reverse().slice(0, 30).map(d => `<button data-act="pday" data-arg="${d}"><img data-pk="${d}|${S.photos[d].front ? 'front' : 'side'}" alt=""><span>${esc(shortDate(d))}</span></button>`).join('')}</div>` : ''}
+      <p class="hint">Même endroit, même lumière, même tenue, le soir. Les photos restent uniquement sur ton téléphone (pas dans l’export).</p></div>`;
+  }
+  let pendingDel = null;
+  const confirmDel = a => { if (pendingDel === a) { pendingDel = null; return true; } pendingDel = a; setTimeout(() => { if (pendingDel === a) pendingDel = null; }, 4000); toast('Touche encore pour supprimer'); return false; };
+  const shortDate = d => { const x = parseKey(d); return x.getDate() + ' ' + ['janv', 'févr', 'mars', 'avr', 'mai', 'juin', 'juil', 'août', 'sept', 'oct', 'nov', 'déc'][x.getMonth()]; };
+  function photoNudge() {
+    const today = todayKey(), h = new Date().getHours(), tp = S.photos[today] || {};
+    if (day !== today || h < 18 || (tp.front && tp.side) || S.photoSkip === today) return '';
+    return `<div class="card act ask"><div class="row"><h3>Photo du soir 📸</h3><span class="muted">face + côté</span></div>
+      <p class="soft">30 secondes pour voir ton corps changer semaine après semaine, même quand la balance bouge peu.</p>
+      <div class="grid2"><button class="btn ghost sm" data-act="pskip">Pas ce soir</button><button class="btn primary sm" data-act="pcap" data-arg="${tp.front ? 'side' : 'front'}">Prendre</button></div></div>`;
+  }
+  let pcam = null;
+  function stopPcam() { if (pcam) { clearInterval(pcam.tick); pcam.stream?.getTracks().forEach(t => t.stop()); pcam = null; } }
+  async function openPhotoCam(kind, d) {
+    d = d || todayKey();
+    const prevDays = photoDays(kind).filter(x => x !== d), ghostK = prevDays.length ? prevDays[prevDays.length - 1] + '|' + kind : null;
+    let facing = S.photoFacing || 'user', timer = S.photoTimer ?? 3, ghost = true;
+    openSheet(`<h3>Photo ${PKINDS[kind].toLowerCase()} · ${d === todayKey() ? 'ce soir' : esc(shortDate(d))}</h3>
+      <div class="seg" id="pKind">${Object.entries(PKINDS).map(([k, l]) => `<button type="button" data-k="${k}" class="${k === kind ? 'on' : ''}">${l}${(S.photos[d] || {})[k] ? ' ✓' : ''}</button>`).join('')}</div>
+      <div class="pcam" id="pcamBox"><video id="pVideo" playsinline muted autoplay></video>${ghostK ? `<img id="pGhost" data-pk="${ghostK}" alt="">` : ''}<div class="pguide ${kind}"></div><div class="pcount" id="pCount"></div></div>
+      <p class="hint" id="pMsg">${kind === 'front' ? 'De face, bras légèrement écartés, tout le corps dans le cadre.' : 'De profil, bras le long du corps ou croisés devant.'}${ghostK ? ' La silhouette transparente = ta dernière photo, aligne-toi dessus.' : ''}</p>
+      <div class="grid3">
+        <button class="btn sm" type="button" id="pFlip">🔄 Caméra</button>
+        <button class="btn sm" type="button" id="pTimer">⏱ ${timer ? timer + ' s' : 'Off'}</button>
+        <button class="btn sm" type="button" id="pGhostBtn" ${ghostK ? '' : 'disabled'}>👻 Calque</button>
+      </div>
+      <button class="cta" type="button" id="pShoot">📸 Prendre la photo</button>
+      <label class="btn ghost"><input type="file" accept="image/*" capture="${facing === 'user' ? 'user' : 'environment'}" id="pFile" hidden>Utiliser l’appareil photo du téléphone / une photo</label>`, stopPcam);
+    $('#sheet').classList.add('tall');
+    hydratePhotos($('#pcamBox'));
+    const v = $('#pVideo');
+    const start = async () => {
+      stopPcam();
+      if (!navigator.mediaDevices?.getUserMedia) { $('#pMsg').textContent = 'Caméra intégrée indisponible ici : utilise le bouton du dessous.'; return; }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 1706 } } });
+        if (!$('#pVideo')) { stream.getTracks().forEach(t => t.stop()); return; }
+        pcam = { stream }; v.srcObject = stream; v.classList.toggle('mirror', facing === 'user');
+        $('#pGhost')?.classList.toggle('mirror', false);
+      } catch { $('#pMsg').textContent = 'Accès caméra refusé : utilise le bouton du dessous, ou autorise la caméra dans Réglages → Safari.'; }
+    };
+    start();
+    const finish = async blob => {
+      if (!blob) return toast('Photo ratée, réessaie');
+      try { await photoSave(d, kind, blob); } catch { return toast('⚠️ Impossible d’enregistrer la photo'); }
+      const other = kind === 'front' ? 'side' : 'front';
+      if (!(S.photos[d] || {})[other]) { toast(`${PKINDS[kind]} ✓ · maintenant ${PKINDS[other].toLowerCase()}`); openPhotoCam(other, d); }
+      else { stopPcam(); closeSheet(); render(); toast('Photos du jour enregistrées'); }
+    };
+    const shoot = async () => {
+      if (!pcam || !v.videoWidth) return toast('Caméra pas prête');
+      const k = Math.min(1, 1100 / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement('canvas');
+      c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
+      const g = c.getContext('2d'); if (facing === 'user') { g.translate(c.width, 0); g.scale(-1, 1); }
+      g.drawImage(v, 0, 0, c.width, c.height); finish(await canvasBlob(c));
+    };
+    $('#pShoot').onclick = () => {
+      if (!timer) return shoot();
+      let n = timer; const el = $('#pCount'); el.textContent = n; $('#pShoot').disabled = true;
+      const t = setInterval(() => { n--; if (!$('#pCount')) return clearInterval(t); if (n <= 0) { clearInterval(t); el.textContent = ''; $('#pShoot').disabled = false; shoot(); } else el.textContent = n; }, 1000);
+      if (pcam) pcam.tick = t;
+    };
+    $('#pFlip').onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; S.photoFacing = facing; save(); start(); };
+    $('#pTimer').onclick = () => { timer = { 0: 3, 3: 10, 10: 0 }[timer]; S.photoTimer = timer; save(); $('#pTimer').textContent = '⏱ ' + (timer ? timer + ' s' : 'Off'); };
+    $('#pGhostBtn').onclick = () => { ghost = !ghost; $('#pGhost')?.classList.toggle('off', !ghost); };
+    $('#pKind').onclick = e => { const b = e.target.closest('[data-k]'); if (b && b.dataset.k !== kind) openPhotoCam(b.dataset.k, d); };
+    $('#pFile').onchange = async e => { const f = e.target.files[0]; if (f) finish(await fileToPhoto(f).catch(() => null)); };
+  }
+  function openPhotoDay(d) {
+    const tp = S.photos[d] || {}, L = latest(d);
+    openSheet(`<h3>${esc(dayLabel(d))}</h3><p class="soft">${[L.w != null ? fmt(L.w, 1) + ' kg' : '', L.waist != null ? 'taille ' + fmt(L.waist, 1) + ' cm' : ''].filter(Boolean).join(' · ') || 'Pas de mesure'}</p>
+      <div class="grid2">${Object.entries(PKINDS).map(([k, l]) => `<div class="pview">${tp[k] ? `<img data-pk="${d}|${k}" alt="${l}">` : '<div class="pslot empty"></div>'}<div class="row"><span class="soft">${l}</span>
+        <span><button class="btn sm ghost" data-act="pretake" data-arg="${d}|${k}">${tp[k] ? 'Refaire' : 'Prendre'}</button>${tp[k] ? ` <button class="btn sm danger" data-act="pdel" data-arg="${d}|${k}" aria-label="Supprimer">${ico('trash', 16)}</button>` : ''}</span></div></div>`).join('')}</div>`);
+    hydratePhotos($('#sheetBody'));
+  }
+  function openCompare(kind, a, b) {
+    const days = photoDays();
+    kind = kind || 'front';
+    const dk = photoDays(kind).length >= 2 ? photoDays(kind) : days;
+    a = a || dk[0]; b = b || dk[dk.length - 1];
+    const info = d => { const L = latest(d); return [L.w != null ? fmt(L.w, 1) + ' kg' : '', L.waist != null ? fmt(L.waist, 1) + ' cm' : ''].filter(Boolean).join(' · '); };
+    const la = latest(a), lb = latest(b), dW = la.w != null && lb.w != null ? lb.w - la.w : null, dT = la.waist != null && lb.waist != null ? lb.waist - la.waist : null;
+    const nDays = Math.round((parseKey(b) - parseKey(a)) / 864e5);
+    const sel = (id, cur) => `<select id="${id}">${days.map(d => `<option value="${d}" ${d === cur ? 'selected' : ''}>${esc(shortDate(d))} ${parseKey(d).getFullYear()}</option>`).join('')}</select>`;
+    openSheet(`<h3>Avant / après</h3>
+      <div class="seg" id="cKind">${Object.entries(PKINDS).map(([k, l]) => `<button type="button" data-k="${k}" class="${k === kind ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="grid2"><label class="f">Avant${sel('cA', a)}</label><label class="f">Après${sel('cB', b)}</label></div>
+      <div class="grid2 pcomp">${[a, b].map(d => `<div class="pview">${(S.photos[d] || {})[kind] ? `<img data-pk="${d}|${kind}" alt="">` : '<div class="pslot empty"><span>Pas de photo</span></div>'}<span class="soft">${info(d)}</span></div>`).join('')}</div>
+      <p class="soft">${nDays} jour${nDays > 1 ? 's' : ''} d’écart${dW != null ? ` · poids ${sgn(dW, 1)} kg` : ''}${dT != null ? ` · tour de taille ${sgn(dT, 1)} cm` : ''}</p>`);
+    $('#sheet').classList.add('tall');
+    hydratePhotos($('#sheetBody'));
+    $('#cKind').onclick = e => { const x = e.target.closest('[data-k]'); if (x) openCompare(x.dataset.k, $('#cA').value, $('#cB').value); };
+    $('#cA').onchange = $('#cB').onchange = () => openCompare(kind, $('#cA').value, $('#cB').value);
+  }
+
   function renderProgress(C) {
     const p = S.profile, m = S.measures.find(x => x.d === todayKey()) || {};
     const G = C.goal;
@@ -1272,6 +1419,7 @@
         ${G !== 'seche' && C.bf != null ? `<p class="hint">% de gras : ${fmt(C.bf, 1)} %. ${G === 'masse' ? 'Surveille-le : s’il monte trop, l’appli te le dira.' : ''}</p>` : ''}
         ${C.bf != null ? '<p class="hint">Estimation US Navy (±3–4 points) : regarde surtout la tendance.</p>' : ''}
       </div>
+      ${photoCard()}
       <form class="card" id="measureForm">
         <div class="row"><h3>Mesure du jour</h3><span class="muted">le matin, à jeun</span></div>
         <div class="grid2">
@@ -1290,6 +1438,7 @@
         <li><button class="item" data-act="measure" data-arg="${x.d}"><div class="info"><div class="name" style="text-transform:capitalize">${esc(shortDay(x.d))}</div>
           <div class="sub">${[x.waist != null ? `tour de taille ${fmt(x.waist, 1)} cm` : '', x.neck != null ? `tour de cou ${fmt(x.neck, 1)} cm` : '', x.hip != null ? `tour de hanches ${fmt(x.hip, 1)} cm` : ''].filter(Boolean).join(' · ') || '—'}</div></div>
           <span class="val">${x.w != null ? fmt(x.w, 1) + ' kg' : ''}</span></button></li>`).join('') || '<li class="empty">Aucune mesure pour l’instant.</li>'}</ul>`;
+    hydratePhotos($('#view-progress'));
     drawChart($('#waistChart'), S.measures.filter(x => x.waist != null).map(x => ({ d: x.d, v: x.waist })), 'cm', false);
     drawChart($('#weightChart'), S.measures.filter(x => x.w != null).map(x => ({ d: x.d, v: x.w })), 'kg', true);
   }
@@ -1409,6 +1558,12 @@
     prate: v => { draft().rate = Number(v); render(); },
     pgrate: v => { draft().gainRate = Number(v); render(); },
     pgoal: v => { draft().goal = v; render(); },
+    pcap: k => openPhotoCam(k),
+    pskip: () => { S.photoSkip = todayKey(); save(); render(); },
+    pday: d => openPhotoDay(d),
+    pcompare: () => openCompare(),
+    pretake: a => { const [d, k] = a.split('|'); openPhotoCam(k, d); },
+    pdel: a => { const [d, k] = a.split('|'); if (!confirmDel(a)) return; photoDelete(d, k).then(() => { render(); S.photos[d] ? openPhotoDay(d) : closeSheet(); toast('Photo supprimée'); }); },
     export: () => {
       const blob = new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' });
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `lightbody-${todayKey()}.json`;
