@@ -2,6 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
+  const APP_VERSION = '27';
   const D = window.LB_DATA;
   const ING = D.ingredients, RECIPES = D.recipes, STORES = D.stores;
   const RBY = Object.fromEntries(RECIPES.map(r => [r.id, r]));
@@ -1150,6 +1151,7 @@
       <div class="card">
         <h3>Sauvegarde</h3>
         <p class="hint">Tes données restent sur ce téléphone. Exporte régulièrement une sauvegarde.</p>
+        <p class="hint">Version ${APP_VERSION}</p>
         <div class="grid2"><button class="btn" data-act="export">Exporter</button><label class="btn">Importer<input type="file" accept="application/json,.json" id="importFile" hidden></label></div>
       </div>`;
   }
@@ -1757,13 +1759,26 @@
     return j.products || [];
   }
   let lastResults = [];
+  // Étape 1 : choisir où chercher
   function openSearch() {
-    let mode = S.searchMode || (Object.keys(S.foods).length ? 'mine' : 'new');
-    let q = '', ctrl = null, timer = null, offList = [], offState = 'idle';
+    const n = Object.keys(S.foods).length;
     openSheet(`<h3>Rechercher un aliment</h3>
-      <div class="seg" id="srMode"></div>
-      <label class="f"><span id="srHint"></span><input id="searchInput" type="search" placeholder="ex : œufs, banane, skyr, coca zéro" autocomplete="off" enterkeyhint="search"></label>
+      <p class="soft">Où veux-tu chercher ?</p>
+      <button class="choice" data-mode="mine" ${n ? '' : 'disabled'}><span class="ico">${ico('star', 22, true)}</span>
+        <span><b>Déjà connu</b><span>${n > 1 ? `Dans tes ${n} aliments déjà scannés ou ajoutés` : n ? 'Dans ton aliment déjà scanné ou ajouté' : 'Tu n’as encore rien enregistré'}</span></span></button>
+      <button class="choice" data-mode="new"><span class="ico">${ico('search', 22)}</span>
+        <span><b>Nouveau</b><span>Œufs, fruits, légumes, viandes… et tous les produits d’Open Food Facts</span></span></button>
+      <button class="btn ghost" data-close>Annuler</button>`);
+    $('#sheet').querySelectorAll('.choice').forEach(b => b.onclick = () => searchIn(b.dataset.mode));
+  }
+  // Étape 2 : la recherche dans la source choisie
+  function searchIn(mode) {
+    let q = '', ctrl = null, timer = null, offList = [], offState = 'idle';
+    openSheet(`<div class="row" style="align-items:center"><h3>${mode === 'mine' ? 'Déjà connu' : 'Nouveau'}</h3><button class="btn sm ghost" id="srBack">‹ Changer</button></div>
+      <div id="srMode" hidden></div>
+      <label class="f"><span id="srHint"></span><input id="searchInput" type="search" placeholder="${mode === 'mine' ? 'ex : skyr, pain de mie' : 'ex : œufs, banane, poulet, coca zéro'}" autocomplete="off" enterkeyhint="search"></label>
       <ul class="list" id="searchRes"></ul>`);
+    $('#srBack').onclick = () => { if (ctrl) ctrl.abort(); openSearch(); };
     const inp = $('#searchInput');
     setTimeout(() => inp.focus(), 250);
     const item = (f, i) => { const a = analyze(f); return `<li><button class="item" data-res="${i}">${f.img ? `<img class="thumb" src="${esc(f.img)}" alt="" loading="lazy">` : ''}
@@ -1783,7 +1798,9 @@
         if (nq.length < 2) html = '<li class="empty">Tape au moins 2 lettres : œufs, banane, poulet, pain de mie, coca…</li>';
         else {
           const words = nq.split(/\s+/);
-          const bases = Object.keys(ING).filter(id => words.every(w => norm(ING[id].name).includes(w) || norm(id).includes(w))).map(id => S.foods['base:' + id] || baseFood(id));
+          // chaque mot tapé doit commencer un mot du nom (« oeuf » trouve « Œufs », pas « Bœuf »)
+          const starts = (name, w) => norm(name).split(/[^a-z0-9]+/).some(x => x.startsWith(w));
+          const bases = Object.keys(ING).filter(id => words.every(w => starts(ING[id].name, w) || norm(id).startsWith(w))).map(id => S.foods['base:' + id] || baseFood(id));
           if (bases.length) html += '<li class="rayon">Aliments de base</li>' + bases.map(push).join('');
           html += '<li class="rayon">Produits (Open Food Facts)</li>';
           if (offState === 'loading') html += '<li class="empty"><div class="spinner" style="margin:0 auto"></div></li>';
@@ -1810,7 +1827,6 @@
         if ($('#searchRes')) draw();
       }, 450);
     };
-    $('#srMode').onclick = e => { const b = e.target.closest('[data-mode]'); if (!b) return; mode = b.dataset.mode; S.searchMode = mode; save(); runOFF(); draw(); inp.focus(); };
     inp.addEventListener('input', () => { q = inp.value; if (mode === 'new') runOFF(); else draw(); });
     inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } });
     $('#searchRes').onclick = e => { const i = e.target.closest('[data-res]')?.dataset.res; if (i != null) { if (ctrl) ctrl.abort(); openFood(lastResults[i]); } };
@@ -2009,6 +2025,15 @@
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && todayKey() !== lastToday) { if (day === lastToday) day = todayKey(); lastToday = todayKey(); render(); }
   });
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  // Mise à jour automatique : vérifie une nouvelle version à chaque retour dans l'appli, puis recharge
+  if ('serviceWorker' in navigator) {
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !reloading) { reloading = true; location.reload(); } });
+    navigator.serviceWorker.register('sw.js').then(reg => {
+      reg.update().catch(() => {});
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+    }).catch(() => {});
+  }
   render();
 })();

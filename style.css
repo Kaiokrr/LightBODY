@@ -438,3 +438,11 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 html.sheet-open body { touch-action: none; }
 html.sheet-open .sheet { touch-action: pan-y; }
 details > summary { touch-action: manipulation; }
+
+/* Choix de la source de recherche */
+.choice { display: flex; gap: 14px; align-items: center; width: 100%; text-align: left; padding: 16px; border-radius: 18px; border: 1px solid var(--line2); background: var(--well); color: var(--ink); }
+.choice .ico { width: 46px; height: 46px; border-radius: 14px; background: #261c3a; color: var(--accent); display: grid; place-items: center; flex-shrink: 0; }
+.choice b { display: block; font-size: 16px; margin-bottom: 2px; }
+.choice span span { font-size: 13.5px; color: var(--soft); line-height: 1.4; }
+.choice:disabled { opacity: .45; }
+.choice:active { transform: scale(.99); }
