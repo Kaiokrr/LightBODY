@@ -458,3 +458,9 @@ details > summary { touch-action: manipulation; }
 .grab i { display: block; width: 46px; height: 6px; border-radius: 3px; background: var(--accent); opacity: .75; }
 .sheet-body { display: flex; flex-direction: column; gap: 18px; }
 .sheet-body > * { flex-shrink: 0; }
+
+/* Clavier ouvert : panneau au-dessus du clavier, hauteur = espace visible */
+.sheet { bottom: var(--kb, 0px); transition: transform .26s ease, bottom .2s ease; }
+html.kb-open .sheet { max-height: calc(var(--vvh, 100dvh) - 12px); padding-bottom: 12px; }
+html.kb-open .sheet.tall { height: calc(var(--vvh, 100dvh) - 12px); }
+.sheet.tall { height: 92vh; height: 92dvh; }
