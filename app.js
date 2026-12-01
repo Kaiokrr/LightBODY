@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '27';
+  const APP_VERSION = '28';
   const D = window.LB_DATA;
   const ING = D.ingredients, RECIPES = D.recipes, STORES = D.stores;
   const RBY = Object.fromEntries(RECIPES.map(r => [r.id, r]));
@@ -1759,62 +1759,53 @@
     return j.products || [];
   }
   let lastResults = [];
-  // Étape 1 : choisir où chercher
+  // Recherche unique en temps réel : déjà connus (entourés de vert) + aliments de base + Open Food Facts
   function openSearch() {
-    const n = Object.keys(S.foods).length;
-    openSheet(`<h3>Rechercher un aliment</h3>
-      <p class="soft">Où veux-tu chercher ?</p>
-      <button class="choice" data-mode="mine" ${n ? '' : 'disabled'}><span class="ico">${ico('star', 22, true)}</span>
-        <span><b>Déjà connu</b><span>${n > 1 ? `Dans tes ${n} aliments déjà scannés ou ajoutés` : n ? 'Dans ton aliment déjà scanné ou ajouté' : 'Tu n’as encore rien enregistré'}</span></span></button>
-      <button class="choice" data-mode="new"><span class="ico">${ico('search', 22)}</span>
-        <span><b>Nouveau</b><span>Œufs, fruits, légumes, viandes… et tous les produits d’Open Food Facts</span></span></button>
-      <button class="btn ghost" data-close>Annuler</button>`);
-    $('#sheet').querySelectorAll('.choice').forEach(b => b.onclick = () => searchIn(b.dataset.mode));
-  }
-  // Étape 2 : la recherche dans la source choisie
-  function searchIn(mode) {
     let q = '', ctrl = null, timer = null, offList = [], offState = 'idle';
-    openSheet(`<div class="row" style="align-items:center"><h3>${mode === 'mine' ? 'Déjà connu' : 'Nouveau'}</h3><button class="btn sm ghost" id="srBack">‹ Changer</button></div>
-      <div id="srMode" hidden></div>
-      <label class="f"><span id="srHint"></span><input id="searchInput" type="search" placeholder="${mode === 'mine' ? 'ex : skyr, pain de mie' : 'ex : œufs, banane, poulet, coca zéro'}" autocomplete="off" enterkeyhint="search"></label>
+    openSheet(`<h3>Rechercher un aliment</h3>
+      <input id="searchInput" type="search" placeholder="ex : œufs, banane, skyr, coca zéro" autocomplete="off" enterkeyhint="search">
+      <p class="hint" id="srHint">Les aliments déjà connus sont entourés de vert.</p>
       <ul class="list" id="searchRes"></ul>`);
-    $('#srBack').onclick = () => { if (ctrl) ctrl.abort(); openSearch(); };
     const inp = $('#searchInput');
     setTimeout(() => inp.focus(), 250);
-    const item = (f, i) => { const a = analyze(f); return `<li><button class="item" data-res="${i}">${f.img ? `<img class="thumb" src="${esc(f.img)}" alt="" loading="lazy">` : ''}
-        <div class="info"><div class="name">${esc(f.name)}</div><div class="sub">${esc([f.brand, f.generic ? 'aliment de base' : ''].filter(Boolean).join(' · '))}${f.brand || f.generic ? ' · ' : ''}${fmt(f.kcal)} kcal · ${fmt(f.prot, 1)} g prot. / ${per(f)}</div></div>
+    const starts = (name, w) => norm(name).split(/[^a-z0-9]+/).some(x => x.startsWith(w));
+    const matches = (f, words) => words.every(w => starts(f.name, w) || starts(f.brand || '', w));
+    const item = (f, i) => { const a = analyze(f), known = !!S.foods[f.key]; return `<li><button class="item ${known ? 'known' : ''}" data-res="${i}">${f.img ? `<img class="thumb" src="${esc(f.img)}" alt="" loading="lazy">` : ''}
+        <div class="info"><div class="name">${esc(f.name)}</div><div class="sub">${esc([f.brand, f.generic ? 'aliment de base' : ''].filter(Boolean).join(' · '))}${f.brand || f.generic ? ' · ' : ''}${fmt(f.kcal)} kcal · ${fmt(f.prot, 1)} g prot. / ${per(f)}</div>
+        ${known ? `<span class="knowntag">${ico('check', 12)}Déjà connu</span>` : ''}</div>
         ${a ? `<span class="qb ${a.verdict[0]}">${a.verdict[1]}</span>` : ''}</button></li>`; };
     const draw = () => {
-      $('#srMode').innerHTML = [['mine', `Mes aliments · ${Object.keys(S.foods).length}`], ['new', 'Nouveau']].map(([v, l]) => `<button type="button" class="${mode === v ? 'on' : ''}" data-mode="${v}">${l}</button>`).join('');
-      $('#srHint').textContent = mode === 'mine' ? 'Dans ce que tu as déjà scanné ou ajouté' : 'Aliments de base + tous les produits d’Open Food Facts';
-      const nq = norm(q).trim(), el = $('#searchRes'); if (!el) return;
-      let html = '';
+      const el = $('#searchRes'); if (!el) return;
+      const words = norm(q).trim().split(/\s+/).filter(Boolean);
       lastResults = [];
       const push = f => { lastResults.push(f); return item(f, lastResults.length - 1); };
-      if (mode === 'mine') {
-        const list = Object.values(S.foods).filter(f => !nq || norm(f.name + ' ' + (f.brand || '')).includes(nq)).sort((a, b) => (b.last || 0) - (a.last || 0)).slice(0, 40);
-        html = list.length ? list.map(push).join('') : `<li class="empty">${nq ? 'Pas dans tes aliments. Essaie l’onglet « Nouveau ».' : 'Tu n’as encore rien enregistré.'}</li>`;
-      } else {
-        if (nq.length < 2) html = '<li class="empty">Tape au moins 2 lettres : œufs, banane, poulet, pain de mie, coca…</li>';
-        else {
-          const words = nq.split(/\s+/);
-          // chaque mot tapé doit commencer un mot du nom (« oeuf » trouve « Œufs », pas « Bœuf »)
-          const starts = (name, w) => norm(name).split(/[^a-z0-9]+/).some(x => x.startsWith(w));
-          const bases = Object.keys(ING).filter(id => words.every(w => starts(ING[id].name, w) || norm(id).startsWith(w))).map(id => S.foods['base:' + id] || baseFood(id));
-          if (bases.length) html += '<li class="rayon">Aliments de base</li>' + bases.map(push).join('');
+      const seen = new Set();
+      let html = '';
+      // 1) déjà connus
+      const known = Object.values(S.foods).filter(f => !words.length || matches(f, words)).sort((a, b) => (b.last || 0) - (a.last || 0)).slice(0, words.length ? 15 : 8);
+      known.forEach(f => seen.add(f.key));
+      if (known.length) html += `<li class="rayon">${words.length ? 'Déjà connus' : 'Tes aliments récents'}</li>` + known.map(push).join('');
+      if (words.length) {
+        // 2) aliments de base (œufs, fruits, légumes…)
+        const bases = Object.keys(ING).map(id => S.foods['base:' + id] || baseFood(id)).filter(f => !seen.has(f.key) && matches(f, words));
+        bases.forEach(f => seen.add(f.key));
+        if (bases.length) html += '<li class="rayon">Aliments de base</li>' + bases.map(push).join('');
+        // 3) Open Food Facts
+        if (norm(q).trim().length >= 2) {
+          const off = offList.filter(f => !seen.has(f.key)).map(f => S.foods[f.key] || f);
           html += '<li class="rayon">Produits (Open Food Facts)</li>';
-          if (offState === 'loading') html += '<li class="empty"><div class="spinner" style="margin:0 auto"></div></li>';
+          if (offState === 'loading' && !off.length) html += '<li class="empty"><div class="spinner" style="margin:0 auto"></div></li>';
           else if (offState === 'error') html += '<li class="empty">Recherche en ligne impossible (pas de connexion ?). Tu peux ajouter l’aliment avec « Manuel ».</li>';
-          else if (offState === 'done' && !offList.length) html += '<li class="empty">Aucun produit trouvé. Essaie un autre mot ou une marque.</li>';
-          else html += offList.map(f => push(S.foods[f.key] || f)).join('');
+          else if (offState === 'done' && !off.length) html += '<li class="empty">Aucun autre produit trouvé. Essaie un autre mot ou une marque.</li>';
+          else html += off.map(push).join('');
         }
-      }
+      } else if (!known.length) html = '<li class="empty">Tape le nom d’un aliment : œufs, banane, poulet, pain de mie, coca…</li>';
       el.innerHTML = html;
     };
     const runOFF = () => {
       clearTimeout(timer); if (ctrl) ctrl.abort();
       const nq = q.trim();
-      if (mode !== 'new' || norm(nq).length < 2) { offState = 'idle'; offList = []; draw(); return; }
+      if (norm(nq).length < 2) { offState = 'idle'; offList = []; draw(); return; }
       offState = 'loading'; draw();
       timer = setTimeout(async () => {
         ctrl = new AbortController();
@@ -1825,9 +1816,9 @@
           offState = 'done';
         } catch (e) { if (e?.name === 'AbortError') return; offState = 'error'; }
         if ($('#searchRes')) draw();
-      }, 450);
+      }, 350);
     };
-    inp.addEventListener('input', () => { q = inp.value; if (mode === 'new') runOFF(); else draw(); });
+    inp.addEventListener('input', () => { q = inp.value; runOFF(); });
     inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } });
     $('#searchRes').onclick = e => { const i = e.target.closest('[data-res]')?.dataset.res; if (i != null) { if (ctrl) ctrl.abort(); openFood(lastResults[i]); } };
     draw();
