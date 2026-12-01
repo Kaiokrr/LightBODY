@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '44';
+  const APP_VERSION = '45';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -43,6 +43,8 @@
   let S = load(KEY, null);
   S = S ? Object.assign(blank(), S) : blank();
   S.shop = Object.assign(blank().shop, S.shop || {});
+  // v45 : « c. à soupe » remplacée par « c. à café » ; les poids entrés à la main étaient des cuillères à café
+  for (const f of Object.values(S.foods || {})) if (f.tbsp != null && f.tsp == null) { if (f.tbspSrc === 'perso') { f.tsp = f.tbsp; f.tspSrc = 'perso'; } else f.tsp = Math.round(f.tbsp / 3 * 10) / 10; delete f.tbsp; delete f.tbspSrc; }
   S.activity = S.activity || {};
   S.timing = Object.assign(blank().timing, S.timing || {});
   if (S.shop.period) { S.shop.days = { jour: 1, semaine: 7, mois: 30 }[S.shop.period] || 7; delete S.shop.period; }
@@ -106,6 +108,7 @@
     star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', cal: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>',
     trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+    flame: '<path d="M12 3c1 3 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3 0-6 1-8.5z"/>', edit: '<path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/>',
     share: '<path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>', tag: '<path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="8" cy="8" r="1.5"/>'
   };
   const ico = (n, s = 18, fill = false) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="${fill ? 'currentColor' : 'none'}" stroke="${fill ? 'none' : 'currentColor'}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n]}</svg>`;
@@ -212,7 +215,7 @@
   const INTENS = { leger: [0.75, 'Léger'], modere: [1, 'Modéré'], intense: [1.25, 'Intense'] };
   const SPORT_SHARE = 0.75;   // on ne compte que 75 % du sport (les estimations sont souvent trop hautes)
   const BASE_STEPS = 2500;    // pas déjà inclus dans la dépense de base (vie quotidienne)
-  const sessionKcal = (x, w) => Math.max(0, (SPORTS[x.type][0] - 1) * w * (x.min / 60) * INTENS[x.int][0]);
+  const sessionKcal = (x, w) => Math.max(0, ((SPORTS[x.type] || SPORTS.autre)[0] - 1) * w * ((x.min || 0) / 60) * (INTENS[x.int] || Object.values(INTENS)[1] || [1])[0]);
   function activityKcal(k, w) {
     const a = S.activity[k] || {};
     const steps = a.steps > 0 ? Math.max(0, a.steps - BASE_STEPS) * 0.00057 * w : 0;
@@ -397,13 +400,13 @@
   function journalHtml(k, compact) {
     const groups = mealGroups(k);
     return groups.map(g => `
-      <div class="meal-h"><b>${g.label}</b><span>${fmt(g.kcal)} kcal · ${fmt(g.prot)} g prot.</span></div>
+      <div class="mealcard"><div class="meal-h"><b>${g.label}</b><span>${fmt(g.kcal)} kcal · ${fmt(g.prot)} g</span></div>
       <ul class="list">${g.es.map(e => `
         <li class="item ${compact ? 'compact' : ''}">
           <span class="time">${esc(e.time || '–')}</span>
           <button class="info linkish" data-act="entry" data-arg="${esc(k)}|${esc(e.id)}"><div class="name">${(() => { const v = entryVerdict(e); return v ? `<i class="vdot ${v[0]}" title="${v[1]}"></i>` : ''; })()}${esc(e.name)}</div><div class="sub">${esc(e.qtyLabel || '')}</div></button>
           <div class="val">${fmt(e.kcal)} kcal<small>${fmt(e.prot, 1)} g prot.</small></div>
-          ${compact ? '' : `<button class="x" data-act="del" data-arg="${esc(e.id)}" aria-label="Supprimer">×</button>`}</li>`).join('')}</ul>`).join('');
+          </li>`).join('')}</ul></div>`).join('');
   }
 
   // ---------- Analyse d'un aliment : bon ou pas pour la sèche ----------
@@ -892,18 +895,19 @@
     const brk = C.act ? `<p class="hint">Cible ${fmt(C.K)} = base ${fmt(C.act.base)}${C.act.steps ? ` + pas ${fmt(C.act.steps * SPORT_SHARE)}` : ''}${C.act.sess ? ` + sport ${fmt(C.act.sess * SPORT_SHARE)}` : ''}${C.act.deficit > 0 ? ` − déficit ${fmt(C.act.deficit)}` : C.act.deficit < 0 ? ` + surplus ${fmt(-C.act.deficit)}` : ''}. Sport et pas comptés à 75 %.</p>`
       : S.override.kcal && filled ? '<p class="hint">Tu as fixé tes calories à la main dans le profil : l’activité ne change pas ta cible.</p>' : '';
     if (!filled) return `
-      <div class="card act ${isToday ? 'ask' : ''}">
-        <div class="row"><h3>${isToday ? 'Ton activité aujourd’hui ?' : 'Activité de ce jour'}</h3><span class="muted">ajuste tes kcal</span></div>
-        <div class="grid3">
-          <button class="btn sm" data-act="actnone">Repos</button>
-          <button class="btn sm" data-act="actsession">${ico('run', 16)}Séance</button>
-          <button class="btn sm" data-act="actsteps">Pas</button>
-        </div>
-        ${!isToday ? '' : '<p class="hint">Sans réponse, l’appli garde ton niveau d’activité du profil.</p>'}
+      <div class="actask">
+        <span class="soft">${isToday ? 'Ton activité ?' : 'Activité ?'}</span>
+        <button class="chip" data-act="actnone">Repos</button>
+        <button class="chip" data-act="actsession">Séance</button>
+        <button class="chip" data-act="actsteps">Pas</button>
       </div>`;
+    const summary = [a.none && !sessions.length ? 'Repos' : '', ...sessions.map(x => `${SPORTS[x.type][1]} ${x.min} min`), a.steps != null ? `${fmt(a.steps)} pas` : ''].filter(Boolean).join(' · ');
+    const bonus = C.act ? (C.act.steps + C.act.sess) * SPORT_SHARE : 0;
     return `
-      <div class="card act">
-        <div class="row"><h3>Activité</h3><button class="btn sm ghost" data-act="actreset" style="min-height:32px;padding:4px 10px">Effacer</button></div>
+      <details class="actbox" ${actOpen ? 'open' : ''}>
+        <summary>${ico('run', 18)}<span class="s">${esc(summary)}</span>${bonus ? `<b class="green">+${fmt(bonus)} kcal</b>` : ''}</summary>
+      <div class="actin">
+        <div class="row"><span class="soft">Détail de l’activité</span><button class="linkbtn" data-act="actreset">Effacer</button></div>
         <div class="list">
           ${a.none && !sessions.length ? '<div class="item compact"><div class="info"><div class="name">Repos</div><div class="sub">Pas de séance aujourd’hui</div></div></div>' : ''}
           ${sessions.map((x, i) => `<div class="item compact"><div class="info"><div class="name">${SPORTS[x.type][1]}</div><div class="sub">${x.min} min · ${INTENS[x.int][1].toLowerCase()}</div></div>
@@ -914,8 +918,10 @@
         </div>
         <button class="btn sm" data-act="actsession">${ico('plus', 16)}Ajouter une séance</button>
         ${brk}
-      </div>`;
+      </div></details>`;
   }
+  let actOpen = false, shopSetOpen = false;
+  document.addEventListener('toggle', e => { if (e.target.classList?.contains('actbox')) actOpen = e.target.open; if (e.target.id === 'shopSet') shopSetOpen = e.target.open; }, true);
   function actDay() { return (S.activity[day] = S.activity[day] || { sessions: [] }); }
   function openSession() {
     const C = compute(), w = C.w || 70;
@@ -972,31 +978,33 @@
     const foods = Object.values(S.foods).sort((a, b) => (b.fav - a.fav) || ((b.last || 0) - (a.last || 0))).slice(0, 12);
     $('#view-today').innerHTML = `
       <div class="card hero">
-        <div class="row"><span class="soft" style="font-weight:600">${left >= 0 ? 'Reste ' : 'Dépassé '}${day === todayKey() ? "aujourd'hui" : 'ce jour-là'}</span><span class="muted">${C.hasTargets ? `cible ${fmt(C.K)} kcal${C.act ? ' · ajustée' : ''}` : 'cible par défaut'}</span></div>
-        <div class="big ${left < 0 ? 'over' : ''}"><strong>${fmt(Math.abs(left))}</strong><span>kcal</span></div>
-        <div class="bar"><div class="row"><span class="soft">Calories</span><b class="num">${fmt(t.kcal)} / ${fmt(C.K)}</b></div><div class="track"><i class="${t.kcal > C.K ? 'over' : ''}" style="width:${kp}%"></i></div></div>
-        <div class="bar"><div class="row"><span class="soft">Protéines</span><b class="num">${fmt(t.prot)} / ${fmt(C.P)} g</b></div><div class="track prot"><i style="width:${pp}%"></i></div></div>
+        <div class="herorow">
+          <div class="ring big2 ${left < 0 ? 'over' : ''}"><svg viewBox="0 0 112 112" aria-hidden="true"><circle class="t" cx="56" cy="56" r="48"/><circle class="b" cx="56" cy="56" r="48" stroke-dasharray="301.6" stroke-dashoffset="${301.6 * (1 - kp / 100)}"/></svg>
+            <div><strong class="num">${fmt(Math.abs(left))}</strong><span>${left >= 0 ? 'kcal restantes' : 'kcal en trop'}</span></div></div>
+          <div class="herobars">
+            <div class="bar"><div class="row"><span class="soft">Calories</span><b class="num">${fmt(t.kcal)} <span class="muted">/ ${fmt(C.K)}</span></b></div><div class="track"><i class="${t.kcal > C.K ? 'over' : ''}" style="width:${kp}%"></i></div></div>
+            <div class="bar"><div class="row"><span class="soft">Protéines</span><b class="num">${fmt(t.prot)} <span class="muted">/ ${fmt(C.P)} g</span></b></div><div class="track prot"><i style="width:${pp}%"></i></div></div>
+          </div>
+        </div>
+        ${activityCard(day, C)}
       </div>
-      ${activityCard(day, C)}
       ${photoNudge()}
-      <button class="cta" data-act="scan">${ico('scan', 24)}Scanner un produit</button>
-      <div class="grid2">
-        <button class="btn" data-act="search">${ico('search')}Rechercher</button>
-        <button class="btn" data-act="manual">${ico('plus')}Manuel</button>
+      <div class="actrow">
+        <button class="cta" data-act="scan">${ico('scan', 22)}Scanner</button>
+        <button class="sqbtn" data-act="search" aria-label="Rechercher">${ico('search', 22)}</button>
+        <button class="sqbtn" data-act="manual" aria-label="Ajout manuel">${ico('plus', 22)}</button>
       </div>
       ${recap ? `<button class="tip" data-act="gocal" data-arg="${lastMon}"><span class="ico">${ico('cal', 20)}</span><span><b>Récap de ta semaine : ${esc(recap.v[1])}</b><span>Touche pour voir le détail et les actions</span></span></button>` : ''}
       ${sug ? `<button class="tip" data-act="recipe" data-arg="${sug.r.id}|${sug.f}"><span class="ico">${ico('bulb', 20)}</span><span><b>Idée ${esc(nextMeal(day).label.toLowerCase())} : ${esc(sug.r.name)}</b><span>${fmt(sug.s.kcal)} kcal · ${fmt(sug.s.prot)} g prot. · ${sug.r.time} min</span></span></button>` : ''}
-      <div class="sec"><h2>Journal</h2><span>${t.n} aliment${t.n > 1 ? 's' : ''}</span></div>
-      ${t.n ? `<div class="journal">${journalHtml(day, false)}
-        <div class="daytotal"><span>Total de la journée${(() => { const q = dayQuality(day); return q ? ` · qualité <span class="qtxt ${q[0]}">${q[1]}</span>` : ''; })()}</span><b>${fmt(t.kcal)} kcal · ${fmt(t.prot)} g prot.</b></div></div>`
+      <div class="sec"><h2>Journal</h2><span>${(() => { const q = dayQuality(day); return q ? `qualité <span class="qtxt ${q[0]}">${q[1]}</span>` : `${t.n} aliment${t.n > 1 ? 's' : ''}`; })()}</span></div>
+      ${t.n ? `<div class="journal">${journalHtml(day, false)}</div>`
         : `<div class="empty">${C.hasTargets ? 'Rien pour l’instant : scanne ton premier aliment.' : 'Commence par ton profil (icône en haut à droite) et une mesure dans Progrès.'}</div>`}
-      <div class="sec"><h2>Favoris & récents</h2><button class="btn sm ghost" data-act="gofoods" style="min-height:32px;padding:4px 10px">Tous les aliments</button></div>
-      <ul class="list">${foods.length ? foods.map(f => `
-        <li><button class="item" data-act="food" data-arg="${esc(f.key)}">
-          ${thumb(f)}
-          <div class="info"><div class="name">${f.fav ? '★ ' : ''}${esc(f.name)}</div><div class="sub">${esc(f.brand || '')}${f.brand ? ' · ' : ''}${fmt(f.kcal)} kcal / ${per(f)}</div></div>
-          <span class="val acc">＋</span></button></li>`).join('')
-        : '<li class="empty">Tes aliments scannés apparaîtront ici.</li>'}</ul>`;
+      <div class="sec"><h2>Ajout rapide</h2><button class="linkbtn" data-act="gofoods">Tous les aliments</button></div>
+      ${foods.length ? `<div class="quick">${foods.slice(0, 8).map(f => `
+        <button class="qk" data-act="food" data-arg="${esc(f.key)}">
+          <span class="info"><span class="name">${f.fav ? '★ ' : ''}${esc(f.name)}</span><span class="sub">${fmt(f.kcal)} kcal / ${per(f)}</span></span>
+          <span class="acc">${ico('plus', 18)}</span></button>`).join('')}</div>`
+        : '<div class="empty">Tes aliments scannés apparaîtront ici.</div>'}`;
   }
 
   function renderCalendar(C) {
@@ -1015,14 +1023,14 @@
     const weeks = [];
     for (let k = mondayOf(dkey(new Date(y, mo + 1, 0))); k >= mondayOf(dkey(first)); k = addDays(k, -7)) if (k <= today) weeks.push(weekRecap(k, C));
     $('#view-calendar').innerHTML = `
-      <div><div class="title">Calendrier</div><div class="subtitle">Touche un jour pour voir le détail</div></div>
-      <div class="card">
+      <div class="vhead"><div class="title">Agenda</div>
         <div class="calhead"><button class="round" data-act="calmonth" data-arg="-1" aria-label="Mois précédent">‹</button>
-          <h3>${first.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })}</h3>
-          <button class="round" data-act="calmonth" data-arg="1" aria-label="Mois suivant" ${y === new Date().getFullYear() && mo >= new Date().getMonth() ? 'disabled' : ''}>›</button></div>
+          <h3>${first.toLocaleDateString('fr-FR', { month: 'short', year: 'numeric' })}</h3>
+          <button class="round" data-act="calmonth" data-arg="1" aria-label="Mois suivant" ${y === new Date().getFullYear() && mo >= new Date().getMonth() ? 'disabled' : ''}>›</button></div></div>
+      <div class="card calcard">
         <div class="cal">${['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(x => `<div class="dow">${x}</div>`).join('')}${cells.join('')}</div>
-        <div class="legend"><b>Couleur de la case = calories et protéines</b><span><i style="background:var(--green)"></i>Les deux OK</span><span><i style="background:var(--orange)"></i>Un peu à côté</span><span><i style="background:var(--red)"></i>Loin de la cible</span></div>
-        <div class="legend"><b>Point = qualité des aliments</b>${[['q5', 'Excellent'], ['q4', 'Bon'], ['q3', 'Moyen'], ['q2', 'Faible'], ['q1', 'Mauvais']].map(([c, l]) => `<span><i class="vq ${c}"></i>${l}</span>`).join('')}</div>
+        <details class="legendbox"><summary><span><i style="background:#2fd39a"></i>Cible tenue</span><span><i style="background:#ff9f2e"></i>Un peu à côté</span><span><i style="background:#ff4d6d"></i>Loin</span><span class="more">Légende</span></summary>
+          <div class="legend"><b>Case = calories et protéines du jour. Point = qualité des aliments :</b>${[['q5', 'Excellent'], ['q4', 'Bon'], ['q3', 'Moyen'], ['q2', 'Faible'], ['q1', 'Mauvais']].map(([c, l]) => `<span><i class="vq ${c}"></i>${l}</span>`).join('')}</div></details>
       </div>
       <div class="card">
         <div class="row"><h3 style="text-transform:capitalize">${esc(longDay(calSel))}</h3>${s ? `<span class="badge ${s}">${STATUS_LABEL[s]}</span>` : `<span class="badge gray">${t.n ? 'En cours' : 'Rien noté'}</span>`}</div>
@@ -1172,7 +1180,7 @@
       const extraCost = extra.reduce((a, x) => a + (num(x.price) || 0), 0);
       res = `
       <div class="card">
-        <div class="row"><h3>Comparatif des magasins</h3><span class="muted">${plan.days.length === 1 ? 'quantités utilisées' : 'paquets entiers'}</span></div>
+        <div class="row"><h3>Où acheter</h3><span class="muted">${plan.days.length === 1 ? 'quantités utilisées' : 'paquets entiers'}</span></div>
         <div class="cmp">${ranked.map((s, i) => { const ps = costs.perStore[s.id]; return `
           <button class="${i === 0 ? 'best' : ''} ${s.id === sel ? 'sel' : ''}" data-act="store" data-arg="${s.id}">
             <span class="lbl">${s.name}</span><span class="tr"><i style="width:${Math.max(ps.total / max * 100, 4)}%"></i></span><span class="v">${eur(ps.total)}</span>
@@ -1184,10 +1192,9 @@
         <p class="hint">Moyenne du plan : ${fmt(kp.k)} kcal et ${fmt(kp.p)} g de protéines par jour (cible ${fmt(C.K)} kcal / ${fmt(C.P)} g).</p>
       </div>
       <div class="sec"><h2>Liste de courses</h2><span>${STORES.find(s => s.id === sel).name} · ${eur(cur.total + extraCost)}</span></div>
-      <div class="card shopbar">
-        <div class="row"><span class="soft">Dans le caddie</span><b>${nGot} / ${nAll}</b></div>
+      <div class="shopbar">
+        <div class="row"><span class="soft">${nGot} / ${nAll} au caddie</span>${nGot ? '<button class="linkbtn" data-act="shopreset">Tout décocher</button>' : ''}</div>
         <div class="track"><i style="width:${nAll ? nGot / nAll * 100 : 0}%"></i></div>
-        <div class="grid2"><button class="btn sm" data-act="shopshare">${ico('share', 16)}Partager la liste</button><button class="btn sm ghost" data-act="shopreset" ${nGot ? '' : 'disabled'}>Tout décocher</button></div>
       </div>
       ${Object.entries(D.rayons).filter(([r]) => byRayon[r]).map(([r, name]) => `
         <div class="rayon">${name}</div>
@@ -1212,7 +1219,10 @@
         </details>`; }).join('')}</div>`;
     }
     $('#view-shop').innerHTML = `
-      <div><div class="title">Courses</div><div class="subtitle">Un menu et une liste adaptés à ton budget et ton objectif</div></div>
+      <div class="vhead"><div><div class="title">Courses</div><div class="subtitle">Menu et liste selon ton budget et ton objectif</div></div>
+        ${plan ? `<button class="sqbtn" data-act="shopshare" aria-label="Partager la liste">${ico('share', 20)}</button>` : ''}</div>
+      <details class="shopset" id="shopSet" ${!plan || shopSetOpen ? 'open' : ''}><summary><span class="info"><b>${sh.days} jour${sh.days > 1 ? 's' : ''} · ${sh.meals} repas · ${sh.budget ? eur(num(sh.budget)) : 'sans budget'}</b>
+        <span class="sub">${[sh.levels.map(l => LEVELS.find(x => x[0] === l)?.[1]).join(' + '), sh.halal ? 'halal' : porkOk() ? 'avec porc' : 'sans porc', (sh.ban || []).length ? `${sh.ban.length} exclu${sh.ban.length > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')}</span></span><span class="l">Réglages</span></summary>
       <form class="card" id="shopForm">
         <div class="grid2">
           <label class="f">Budget (€)<input id="sBudget" type="number" inputmode="decimal" min="0" step="1" value="${esc(sh.budget ?? '')}" placeholder="ex : 50"></label>
@@ -1232,8 +1242,8 @@
           <button class="btn primary" type="submit">${plan ? 'Recalculer' : 'Créer mon menu'}</button>
           <button class="btn" type="button" data-act="reroll" ${plan ? '' : 'disabled'}>Autres plats</button>
         </div>
-        <p class="hint">${sh.halal ? 'Viandes halal (prix estimés un peu plus hauts), sans porc. ' : porkOk() ? 'Porc inclus. ' : 'Sans porc. '}Touche un article pour entrer ton prix ou l’exclure des menus. Prix : réel (Open Prices, relevé par la communauté) si dispo, sinon estimé ; ton prix perso passe toujours en premier.</p>
-      </form>
+        <p class="hint">Touche un article de la liste pour entrer ton prix ou l’exclure des menus. Prix : le tien d’abord, sinon réel (Open Prices), sinon estimé.</p>
+      </form></details>
       ${res}`;
     if (plan) loadRealPrices(Object.keys(planNeeds(plan)));
   }
@@ -1244,7 +1254,7 @@
     const q = foodQuery.trim().toLowerCase();
     const all = Object.values(S.foods);
     const qOf = f => analyze(f)?.verdict[0] || 'q3';
-    const useCat = foodBy !== 'qual', useQual = foodBy !== 'cat';
+    const useCat = true, useQual = true;
     const qw = norm(q).split(/\s+/).filter(Boolean);
     const base = all.filter(f => !qw.length || relevance(f.name + ' ' + (f.brand || ''), qw) > 0);
     // compteurs (en tenant compte de l'autre filtre quand les deux sont actifs)
@@ -1259,39 +1269,28 @@
     const groups = foodBy === 'qual'
       ? QLEVELS.map(([c, l]) => [l, list.filter(f => qOf(f) === c)])
       : CATS.map(([c, l]) => [l, list.filter(f => catOf(f) === c)]);
-    const line = (lbl, g, f) => `<div><span>${lbl}</span><span>${fmt(f.kcal * g / 100)} kcal · ${fmt(f.prot * g / 100, 1)} g prot.</span></div>`;
-    const card = f => { const a = analyze(f), u = U(f); return `
-        <button class="fcard" data-act="food" data-arg="${esc(f.key)}">
-          <div class="row" style="align-items:center;gap:12px">${thumb(f)}<div class="info" style="flex:1"><div class="name">${f.fav ? '★ ' : ''}${esc(f.name)}</div><div class="sub">${esc([f.brand, CAT_NAME[catOf(f)]].filter(Boolean).join(' · '))}</div></div>${a ? `<span class="qb ${a.verdict[0]}">${a.verdict[1]}</span>` : ''}</div>
-          <div class="prices">
-            ${f.base === 'g' ? line(`100 ${u}`, 100, f) : `<div><span>1 portion</span><span>${fmt(f.kcal)} kcal · ${fmt(f.prot, 1)} g prot.</span></div>`}
-            ${f.base === 'g' && f.serving ? line(`1 portion (${fmt(f.serving)} ${u})`, f.serving, f) : ''}
-            ${f.base === 'g' && f.slice ? line(`1 tranche (${fmt(f.slice, 1)} ${u})`, f.slice, f) : ''}
-            ${f.base === 'g' && f.tbsp ? line(`1 c. à soupe (${fmt(f.tbsp, 1)} ${u})`, f.tbsp, f) : ''}
-            ${f.base === 'g' && f.pieceW ? line(`1 pièce (${fmt(f.pieceW, 1)} ${u})`, f.pieceW, f) : ''}
-            ${(f.prices || []).length ? (() => { const l = [...f.prices].sort((a, b) => a.price - b.price); return `<div><span>💶 ${l.length > 1 ? 'dès ' : ''}${eur(l[0].price)}</span><span>${esc(l[0].store)}${l.length > 1 ? ` · ${l.length} magasins` : ''}</span></div>`; })() : ''}
-          </div>
-          ${a && a.tags.length ? `<div class="chips">${tagsHtml({ tags: a.tags.slice(0, 4) })}</div>` : ''}
-        </button>`; };
-    const chipRow = (act, cur, items, total) => `<div class="chips cats">${[['tous', 'Tout', total], ...items].map(([v, l, n]) => `<button class="chip ${cur === v ? 'on' : ''}" data-act="${act}" data-arg="${v}">${l} <span class="muted">${n}</span></button>`).join('')}</div>`;
+    const unitLine = f => { const u = U(f); return f.base !== 'g' ? `${fmt(f.kcal)} kcal / portion` : f.pieceW ? `1 pièce = ${fmt(f.pieceW, 1)} ${u}` : f.slice ? `1 tranche = ${fmt(f.slice, 1)} ${u}` : f.tsp ? `1 c. à café = ${fmt(f.tsp, 1)} ${u}` : f.serving ? `1 portion = ${fmt(f.serving)} ${u}` : `${fmt(f.prot, 1)} g prot. / 100 ${u}`; };
+    const card = f => { const a = analyze(f), pr = [...(f.prices || [])].sort((x, y) => x.price - y.price);
+      return `<button class="frow" data-act="food" data-arg="${esc(f.key)}">${thumb(f)}
+        <span class="info"><span class="name">${f.fav ? '★ ' : ''}${esc(f.name)}</span><span class="sub">${esc([f.brand, unitLine(f)].filter(Boolean).join(' · '))}</span>
+          ${pr.length ? `<span class="pr">${pr.length > 1 ? 'dès ' : ''}${eur(pr[0].price)} · ${esc(pr[0].store)}${pr.length > 1 ? ` · ${pr.length} magasins` : ''}</span>` : ''}</span>
+        <span class="side">${a ? `<span class="qb ${a.verdict[0]}">${a.verdict[1]}</span>` : ''}<span class="k">${fmt(f.kcal)} kcal${f.base === 'g' ? '' : '/p.'}</span></span></button>`; };
+    const sel = (act, cur, opts, label) => `<label class="fsel"><span class="sr">${label}</span><select data-fsel="${act}">${opts.map(([v, l]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
+    const catTotal = Object.values(cCount).reduce((a, b) => a + b, 0);
     $('#view-foods').innerHTML = `
-      <div><div class="title">Aliments</div><div class="subtitle">${all.length} enregistré${all.length > 1 ? 's' : ''} · touche pour ajouter ou modifier</div></div>
-      <div class="card stockcard"><div class="row"><h3>Stocker des produits</h3><span class="muted">sans les manger</span></div>
-        <p class="hint" style="margin:0">Scanne tes courses en rentrant : valeurs, photo et prix sont gardés pour plus tard.</p>
-        <button class="cta" data-act="scanstock">${ico('scan', 22)}Scanner pour stocker</button>
-        <div class="grid2"><button class="btn sm" data-act="searchstock">${ico('search', 16)}Rechercher</button><button class="btn sm" data-act="manualstock">${ico('plus', 16)}Manuel</button></div></div>
-      <input id="foodSearch" type="search" placeholder="Rechercher un aliment" value="${esc(foodQuery)}" autocomplete="off">
-      <div class="filters">
-        <div class="f"><span class="soft">Trier</span>
-          <div class="seg">${[['recent', 'Récents'], ['az', 'A → Z'], ['prot', 'Protéines']].map(([v, l]) => `<button class="${foodSort === v ? 'on' : ''}" data-act="foodsort" data-arg="${v}">${l}</button>`).join('')}</div></div>
-        <div class="f"><span class="soft">Classer par</span>
-          <div class="seg">${[['cat', 'Nature'], ['qual', 'Qualité'], ['both', 'Les deux']].map(([v, l]) => `<button class="${foodBy === v ? 'on' : ''}" data-act="foodby" data-arg="${v}">${l}</button>`).join('')}</div></div>
-        ${useCat ? `<div class="f"><span class="soft">Nature de l’aliment</span>${chipRow('foodcat', foodCat, CATS.filter(([c]) => cCount[c]).map(([c, l]) => [c, l, cCount[c]]), Object.values(cCount).reduce((a, b) => a + b, 0))}</div>` : ''}
-        ${useQual ? `<div class="f"><span class="soft">Qualité</span>${chipRow('foodqual', foodQual, QLEVELS.filter(([c]) => qCount[c]).map(([c, l]) => [c, l, qCount[c]]), Object.values(qCount).reduce((a, b) => a + b, 0))}</div>` : ''}
+      <div class="vhead"><div><div class="title">Aliments</div><div class="subtitle">${all.length} enregistré${all.length > 1 ? 's' : ''}</div></div>
+        <button class="btn primary sm" data-act="stockmenu">${ico('scan', 18)}Stocker</button></div>
+      <label class="searchbox">${ico('search', 18)}<input id="foodSearch" type="search" placeholder="Chercher dans tous les aliments" value="${esc(foodQuery)}" autocomplete="off" aria-label="Rechercher un aliment"></label>
+      <div class="fsels">
+        ${sel('foodsort', foodSort, [['recent', 'Récents'], ['az', 'A → Z'], ['prot', 'Protéines']], 'Trier')}
+        ${sel('foodby', foodBy === 'qual' ? 'qual' : 'cat', [['cat', 'Par nature'], ['qual', 'Par qualité']], 'Ranger')}
+        ${sel('foodqual', foodQual, [['tous', 'Qualité : toutes'], ...QLEVELS.filter(([c]) => qCount[c] || foodQual === c).map(([c, l]) => [c, `${l} (${qCount[c] || 0})`])], 'Qualité')}
       </div>
-      <div class="list">${list.length ? groups.filter(([, fs]) => fs.length).map(([l, fs]) => `<div class="rayon">${l} · ${fs.length}</div>` + fs.map(card).join('')).join('')
-        : `<div class="empty">${all.length && !qw.length ? 'Aucun aliment ne correspond à ces filtres.' : qw.length ? 'Aucun aliment enregistré ne correspond.' : 'Scanne ou ajoute un aliment : il apparaîtra ici.'}</div>`}</div>
+      ${catTotal ? `<div class="chips cats scrollx">${[['tous', 'Tout', catTotal], ...CATS.filter(([c]) => cCount[c]).map(([c, l]) => [c, l, cCount[c]])].map(([v, l, n]) => `<button class="chip ${foodCat === v ? 'on' : ''}" data-act="foodcat" data-arg="${v}">${l} <span class="muted">${n}</span></button>`).join('')}</div>` : ''}
+      ${list.length ? groups.filter(([, fs]) => fs.length).map(([l, fs]) => `<div class="rayon">${l} · ${fs.length}</div><div class="fgroup">${fs.map(card).join('')}</div>`).join('')
+        : `<div class="empty">${all.length && !qw.length ? 'Aucun aliment ne correspond à ces filtres.' : qw.length ? 'Aucun aliment enregistré ne correspond.' : 'Scanne ou ajoute un aliment : il apparaîtra ici.'}</div>`}
       ${qw.length ? foodsMoreHtml(qw) : ''}`;
+    $('#view-foods').querySelectorAll('[data-fsel]').forEach(el => el.onchange = () => ACT[el.dataset.fsel](el.value));
     if (qw.length && !window.LB_CIQUAL) loadCiqual().then(() => { if (view === 'foods') renderFoods(); }).catch(() => {});
     const inp = $('#foodSearch');
     inp.oninput = () => { foodQuery = inp.value; foodExtraAll = false; const pos = inp.selectionStart; renderFoods(); const n = $('#foodSearch'); n.focus(); n.setSelectionRange(pos, pos); };
@@ -1476,13 +1475,15 @@
     $('#cA').onchange = $('#cB').onchange = () => openCompare(kind, $('#cA').value, $('#cB').value);
   }
 
+  let progTab = 'charts';
   function renderProgress(C) {
     const p = S.profile, m = S.measures.find(x => x.d === todayKey()) || {};
     const G = C.goal;
     const ringPct = G === 'masse' ? (C.w && C.targetW ? clamp(C.w / C.targetW, 0, 1) : 0) : G === 'maintien' ? (C.w ? 1 : 0) : C.bf != null && p.targetBf ? clamp((p.targetBf / C.bf), 0, 1) : 0;
     const circ = 2 * Math.PI * 42;
     $('#view-progress').innerHTML = `
-      <div><div class="title">Progrès</div><div class="subtitle">${S.measures.length ? `Dernière mesure : ${esc(dayLabel([...S.measures].sort((a, b) => b.d.localeCompare(a.d))[0].d).toLowerCase())}` : 'Aucune mesure pour l’instant'}</div></div>
+      <div class="vhead"><div><div class="title">Progrès</div><div class="subtitle">${S.measures.length ? `Dernière mesure : ${esc(dayLabel([...S.measures].sort((a, b) => b.d.localeCompare(a.d))[0].d).toLowerCase())}` : 'Aucune mesure pour l’instant'}</div></div>
+        <button class="btn primary sm" data-act="measure" data-arg="${todayKey()}">${ico('plus', 18)}Mesure</button></div>
       <div class="card hero">
         <div class="ringbox">
           <div class="ring"><svg viewBox="0 0 100 100" role="img" aria-label="${C.bf != null ? fmt(C.bf, 1) + ' % de gras' : 'pas encore estimé'}"><circle class="t" cx="50" cy="50" r="42"/><circle class="b" cx="50" cy="50" r="42" stroke-dasharray="${circ}" stroke-dashoffset="${circ * (1 - ringPct)}"/></svg>
@@ -1500,30 +1501,21 @@
         </div>
         <div class="grid3">
           <div class="stat"><b>${C.w ? fmt(C.w, 1) : '–'}</b><span>kg actuel</span></div>
-          <div class="stat"><b>${C.lbm ? fmt(C.lbm, 1) : '–'}</b><span>kg maigre</span></div>
+          <div class="stat"><b>${latest().waist != null ? fmt(latest().waist, 1) : '–'}</b><span>cm taille</span></div>
           <div class="stat"><b class="green">${C.targetW ? fmt(C.targetW, 1) : '–'}</b><span>kg cible</span></div>
         </div>
         ${G !== 'seche' && C.bf != null ? `<p class="hint">% de gras : ${fmt(C.bf, 1)} %. ${G === 'masse' ? 'Surveille-le : s’il monte trop, l’appli te le dira.' : ''}</p>` : ''}
         ${C.bf != null ? '<p class="hint">Estimation US Navy (±3–4 points) : regarde surtout la tendance.</p>' : ''}
       </div>
-      <form class="card" id="measureForm">
-        <div class="row"><h3>Mesure du jour</h3><span class="muted">le matin, à jeun</span></div>
-        <div class="grid2">
-          <label class="f">Poids (kg)<input id="mWeight" type="number" step="0.1" inputmode="decimal" value="${m.w ?? ''}"></label>
-          <label class="f">Tour de taille (cm)<input id="mWaist" type="number" step="0.5" inputmode="decimal" value="${m.waist ?? ''}"></label>
-          <label class="f">Tour de cou (cm)<input id="mNeck" type="number" step="0.5" inputmode="decimal" value="${m.neck ?? ''}"></label>
-          ${p.sex === 'f' ? `<label class="f">Tour de hanches (cm)<input id="mHip" type="number" step="0.5" inputmode="decimal" value="${m.hip ?? ''}"></label>` : ''}
-        </div>
-        <div class="grid2"><button class="btn ghost" type="button" data-act="discard">Annuler</button><button class="btn primary" type="submit">Enregistrer</button></div>
-        <p class="hint">Tour de taille : au niveau du nombril, ventre relâché. Tour de cou : juste sous la pomme d'Adam.${p.sex === 'f' ? ' Tour de hanches : à l’endroit le plus large des fesses.' : ''}</p>
-      </form>
+      <div class="seg progseg"><button type="button" class="${progTab === 'charts' ? 'on' : ''}" data-act="progtab" data-arg="charts">Courbes</button><button type="button" class="${progTab === 'list' ? 'on' : ''}" data-act="progtab" data-arg="list">Mesures</button></div>
+      ${progTab === 'charts' ? `
       <div class="card"><div class="row"><h3>Tour de taille</h3><span class="muted">l'indicateur clé</span></div><div class="chart" id="waistChart"></div></div>
-      <div class="card"><div class="row"><h3>Poids</h3><span class="muted">moyenne 7 jours</span></div><div class="chart" id="weightChart"></div></div>
-      <div class="sec"><h2>Mes mesures</h2><span>touche pour modifier</span></div>
-      <ul class="list">${[...S.measures].sort((a, b) => b.d.localeCompare(a.d)).slice(0, 20).map(x => `
+      <div class="card"><div class="row"><h3>Poids</h3><span class="muted">moyenne 7 jours</span></div><div class="chart" id="weightChart"></div></div>` : `
+      <ul class="list mlist">${[...S.measures].sort((a, b) => b.d.localeCompare(a.d)).slice(0, 20).map(x => `
         <li><button class="item" data-act="measure" data-arg="${x.d}"><div class="info"><div class="name" style="text-transform:capitalize">${esc(shortDay(x.d))}</div>
           <div class="sub">${[x.waist != null ? `tour de taille ${fmt(x.waist, 1)} cm` : '', x.neck != null ? `tour de cou ${fmt(x.neck, 1)} cm` : '', x.hip != null ? `tour de hanches ${fmt(x.hip, 1)} cm` : ''].filter(Boolean).join(' · ') || '—'}</div></div>
-          <span class="val">${x.w != null ? fmt(x.w, 1) + ' kg' : ''}</span></button></li>`).join('') || '<li class="empty">Aucune mesure pour l’instant.</li>'}</ul>`;
+          <span class="val">${x.w != null ? fmt(x.w, 1) + ' kg' : ''}</span></button></li>`).join('') || '<li class="empty">Aucune mesure pour l’instant.</li>'}</ul>`}`;
+    if (progTab !== 'charts') return;
     drawChart($('#waistChart'), S.measures.filter(x => x.waist != null).map(x => ({ d: x.d, v: x.waist })), 'cm', false);
     drawChart($('#weightChart'), S.measures.filter(x => x.w != null).map(x => ({ d: x.d, v: x.w })), 'kg', true);
   }
@@ -1563,21 +1555,20 @@
           : (p.goal || 'seche') === 'masse' ? `<div class="f"><span class="soft">Rythme de prise</span><div class="seg">${segBtns('pgrate', p.gainRate || 0.0025, [[0.0025, 'Lent', '+0,25 %/sem · peu de gras'], [0.005, 'Normal', '+0,5 %/sem']])}</div></div>` : ''}
         <div class="grid2"><button class="btn ghost" type="button" data-act="discard">Annuler</button><button class="btn primary" type="submit">Enregistrer</button></div>
       </form>
+      <details class="shopset" ${S.override.kcal || S.override.prot ? 'open' : ''}><summary><span class="info"><b>Objectifs manuels</b><span class="sub">${S.override.kcal || S.override.prot ? `fixés : ${[S.override.kcal ? fmt(S.override.kcal) + ' kcal' : '', S.override.prot ? fmt(S.override.prot) + ' g' : ''].filter(Boolean).join(' · ')}` : 'calcul automatique'}</span></span><span class="l">Modifier</span></summary>
       <form class="card" id="overrideForm">
-        <h3>Objectifs manuels</h3>
         <div class="grid2">
           <label class="f">Calories / jour<input id="oKcal" type="number" inputmode="numeric" placeholder="auto" value="${S.override.kcal ?? ''}"></label>
           <label class="f">Protéines (g)<input id="oProt" type="number" inputmode="numeric" placeholder="auto" value="${S.override.prot ?? ''}"></label>
         </div>
         <div class="grid2"><button class="btn ghost" type="button" data-act="discard">Annuler</button><button class="btn" type="submit">Appliquer</button></div>
         <p class="hint">Laisse vide pour le calcul automatique.</p>
-      </form>
+      </form></details>
+      <details class="shopset"><summary><span class="info"><b>Sauvegarde</b><span class="sub">tes données restent sur ce téléphone · version ${APP_VERSION}</span></span><span class="l">Ouvrir</span></summary>
       <div class="card">
-        <h3>Sauvegarde</h3>
-        <p class="hint">Tes données restent sur ce téléphone. Exporte régulièrement une sauvegarde.</p>
-        <p class="hint">Version ${APP_VERSION}</p>
+        <p class="hint">Exporte régulièrement une sauvegarde (les photos n’y sont pas).</p>
         <div class="grid2"><button class="btn" data-act="export">Exporter</button><label class="btn">Importer<input type="file" accept="application/json,.json" id="importFile" hidden></label></div>
-      </div>`;
+      </div></details>`;
   }
 
   // ---------- Graphiques ----------
@@ -1618,6 +1609,7 @@
     scan: () => { stockMode = false; openScanner(); }, search: () => { stockMode = false; openSearch(); }, manual: () => { stockMode = false; manualForm({}); },
     scanstock: () => { stockMode = true; openScanner(); }, searchstock: () => { stockMode = true; openSearch(); }, manualstock: () => { stockMode = true; manualForm({}); },
     measure: k => openMeasure(k),
+    progtab: v => { progTab = v; render(); },
     foodsort: v => { foodSort = v; render(); },
     foodcat: v => { foodCat = v; render(); },
     foodqual: v => { foodQual = v; render(); },
@@ -1657,6 +1649,9 @@
     pgoal: v => { draft().goal = v; render(); },
     pcap: k => openPhotoCam(k),
     gfood: i => openFood(foodExtra[+i]),
+    stockmenu: () => openSheet(`<h3>Stocker des produits</h3><p class="soft">Enregistre tes courses sans les ajouter au journal : valeurs, photo et prix sont gardés pour plus tard.</p>
+      <button class="cta" data-act="scanstock">${ico('scan', 22)}Scanner un produit</button>
+      <div class="grid2"><button class="btn" data-act="searchstock">${ico('search')}Rechercher</button><button class="btn" data-act="manualstock">${ico('plus')}Manuel</button></div>`),
     gfoodall: () => { foodExtraAll = true; renderFoods(); },
     gsearch: q => openSearch(q),
     pskip: () => { S.photoSkip = todayKey(); save(); render(); },
@@ -1693,7 +1688,7 @@
   function draft() { if (!profDraft) profDraft = { ...S.profile }; readProfileForm(profDraft); return profDraft; }
   document.addEventListener('submit', e => {
     const id = e.target.id; e.preventDefault();
-    if (id === 'shopForm') { readShopForm(); buildPlan(); save(); render(); toast('Menu créé'); }
+    if (id === 'shopForm') { readShopForm(); buildPlan(); shopSetOpen = false; save(); render(); toast('Menu créé'); }
     if (id === 'extraForm') {
       const name = $('#xName').value.trim(); if (!name) return;
       (S.shop.extra = S.shop.extra || []).push({ name, qty: $('#xQty').value.trim(), price: num($('#xPrice').value) });
@@ -1809,10 +1804,11 @@
       <form id="mEdit" class="grid2" style="gap:12px">
         <label class="f">Poids (kg)<input id="xW" type="number" step="0.1" inputmode="decimal" value="${m.w ?? ''}"></label>
         <label class="f">Tour de taille (cm)<input id="xWaist" type="number" step="0.5" inputmode="decimal" value="${m.waist ?? ''}"></label>
-        <label class="f">Tour de cou (cm)<input id="xNeck" type="number" step="0.5" inputmode="decimal" value="${m.neck ?? ''}"></label>
+        <label class="f">Tour de cou (cm)<input id="xNeck" type="number" step="0.5" inputmode="decimal" value="${m.neck ?? ''}" placeholder="${latest().neck != null ? fmt(latest().neck, 1) : ''}"></label>
         ${f ? `<label class="f">Tour de hanches (cm)<input id="xHip" type="number" step="0.5" inputmode="decimal" value="${m.hip ?? ''}"></label>` : '<span></span>'}
         <button class="btn primary full" type="submit">Enregistrer</button>
       </form>
+      <p class="hint">Le matin, à jeun. Tour de taille : au nombril, ventre relâché. Tour de cou : juste sous la pomme d’Adam.${f ? ' Hanches : à l’endroit le plus large.' : ''}</p>
       <div class="grid2"><button class="btn ghost" type="button" data-close>Annuler</button>${m.d ? `<button class="btn danger" id="xDel">${ico('trash')}Supprimer</button>` : ''}</div>`);
     $('#mEdit').addEventListener('submit', ev => {
       ev.preventDefault(); ev.stopPropagation();
@@ -1987,7 +1983,7 @@
   }
   function wireMyPrices(f, setF) {
     const box = $('#myPrices'); if (!box) return;
-    const redraw = () => { box.innerHTML = myPricesHtml(f); wire(); };
+    const redraw = () => { box.innerHTML = myPricesHtml(f); wire(); const sm = $('#mpSum'), l = [...(f.prices || [])].sort((a, b) => a.price - b.price); if (sm) sm.innerHTML = l.length ? `<span class="green">${l.length > 1 ? 'dès ' : ''}${eur(l[0].price)} · ${esc(l[0].store)}</span>` : 'ajouter'; };
     const persist = mut => { S.foods[f.key] = Object.assign(S.foods[f.key] || {}, f); mut(S.foods[f.key]); f = S.foods[f.key]; setF(f); save(); };
     const wire = () => {
       $('#mpAdd').onclick = () => { $('#mpForm').hidden = false; $('#mpAdd').hidden = true; $('#mpForm').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
@@ -2058,7 +2054,10 @@
     const n = num(m[1]) || 1, g = sq / n;
     return g >= min && g <= max ? r1(g) : null;
   }
-  const RE_TBSP = /(\d+(?:[.,]\d+)?)?\s*(?:cuill[eè]res?|cuil\.?|c\.?\s*à\s*s(?:oupe)?\.?|cas\b|tbsp|tablespoons?)/i;
+  const RE_TBSP = /(\d+(?:[.,]\d+)?)?\s*(?:cuill[eè]res?\s*à\s*soupe|c\.?\s*à\s*s(?:oupe)?\.?|cas\b|tbsp|tablespoons?)/i;
+  const RE_TSP = /(\d+(?:[.,]\d+)?)?\s*(?:cuill[eè]res?\s*à\s*caf[eé]|c\.?\s*à\s*c(?:af[eé])?\.?|cac\b|tsp|teaspoons?)/i;
+  // Cuillère à café : lue sur la portion, sinon ≈ 1/3 d'une cuillère à soupe
+  const tspFromOff = p => pieceFromServing(p, RE_TSP, 1, 15) || (() => { const t = pieceFromServing(p, RE_TBSP, 3, 40); return t ? r1(t / 3) : null; })();
   // Nombre de tranches du paquet (« 500 g - 24 tranches ») et poids d'une tranche qui en découle
   function slicesInPackage(p) {
     const m = String(p.quantity || '').match(/(\d+)\s*(?:tranches?|tr\.|slices?)/i);
@@ -2078,7 +2077,7 @@
     const name = txt(p.product_name_fr) || txt(p.product_name) || txt(p.generic_name_fr);
     if (!name) return null;
     return { key: 'off:' + p.code, code: p.code, name: name.trim(), brand: txt(p.brands).split(',')[0].trim(), base: 'g',
-      kcal: kcal != null ? r0(kcal) : null, prot: n.proteins_100g != null ? r1(n.proteins_100g) : null, serving: num(p.serving_quantity) || null, img: p.image_front_small_url || null, liquid: isDrink(p), tbsp: pieceFromServing(p, RE_TBSP, 2, 40), slice: pieceFromServing(p, RE_SLICE, 5, 120) || sliceFromPackage(p), pkg: num(p.product_quantity) || null, pkgSlices: slicesInPackage(p), servingText: (p.serving_size || '').trim() || null,
+      kcal: kcal != null ? r0(kcal) : null, prot: n.proteins_100g != null ? r1(n.proteins_100g) : null, serving: num(p.serving_quantity) || null, img: p.image_front_small_url || null, liquid: isDrink(p), tsp: tspFromOff(p), slice: pieceFromServing(p, RE_SLICE, 5, 120) || sliceFromPackage(p), pkg: num(p.product_quantity) || null, pkgSlices: slicesInPackage(p), servingText: (p.serving_size || '').trim() || null,
       nut: { sugar: num(n.sugars_100g), fat: num(n.fat_100g), sat: num(n['saturated-fat_100g']), fiber: num(n.fiber_100g), salt: num(n.salt_100g) },
       ns: /^[a-e]$/.test(p.nutriscore_grade || '') ? p.nutriscore_grade : null, nova: num(p.nova_group), cat: catFromTags(p.categories_tags) };
   }
@@ -2662,15 +2661,15 @@
       none: 'Pas trouvé sur Open Food Facts : indique le poids d’une tranche (souvent écrit sur le paquet, sinon pèse-en une fois). Il sera retenu pour ce produit.' },
     piece: { label: 'pièce', key: 'pieceW', last: 'lastPieces', qty: 'Nombre', w: 'Poids d’1 pièce', ph: 'ex : 60', one: 'pièce', many: 'pièces',
       none: 'Indique le poids d’une pièce (pèse-en une fois). Il sera retenu pour cet aliment.' },
-    cas: { label: 'c. à soupe', key: 'tbsp', last: 'lastSpoons', qty: 'Cuillères à soupe', w: 'Poids d’1 c. à soupe', ph: 'ex : 7', one: 'c. à soupe', many: 'c. à soupe',
-      none: 'Pas trouvé sur Open Food Facts : indique le poids d’une cuillère à soupe (souvent écrit sur l’étiquette, sinon pèse-en une fois). Il sera retenu pour ce produit.' }
+    cas: { label: 'c. à café', key: 'tsp', last: 'lastSpoons', qty: 'Cuillères à café', w: 'Poids d’1 c. à café', ph: 'ex : 5', one: 'c. à café', many: 'c. à café',
+      none: 'Indique le poids d’une cuillère à café (souvent écrit sur l’étiquette, sinon pèse-en une fois, environ 5 g). Il sera retenu pour ce produit.' }
   };
   function openFood(f, edit) {
     const isG = f.base === 'g';
     const ee = edit?.e;
     // g et ml : même calcul (1 ml ≈ 1 g), seule l'unité affichée change
     const MU = u => u === 'g' || u === 'ml';
-    const UNITS = isG ? [['g', 'g'], ['ml', 'ml'], ...(f.serving ? [['portion', 'portion']] : []), ['piece', 'pièce'], ['tranche', 'tranche'], ['cas', 'c. à soupe']] : [['portion', 'portion']];
+    const UNITS = isG ? [['g', 'g'], ['ml', 'ml'], ...(f.serving ? [['portion', 'portion']] : []), ['piece', 'pièce'], ['tranche', 'tranche'], ['cas', 'c. à café']] : [['portion', 'portion']];
     const fixMass = u => u === 'g' && f.liquid ? 'ml' : u;
     let unit = ee?.u && UNITS.some(u => u[0] === fixMass(ee.u)) ? fixMass(ee.u)
       : isG && f.unit && UNITS.some(u => u[0] === fixMass(f.unit)) ? fixMass(f.unit)
@@ -2682,7 +2681,8 @@
       <div class="head" id="foodHead">${f.key in S.foods ? `<label class="thumbPick" title="Photo du produit"><input type="file" accept="image/*" capture="environment" id="foodPic" hidden><span id="foodThumb">${thumb(f, true)}</span>${f.img ? '' : '<span class="camBadge">📷</span>'}</label>` : thumb(f, true)}
         <div style="flex:1"><h3>${esc(f.name)}</h3><p class="soft">${esc(f.brand || '')}${f.brand ? ' · ' : ''}${CAT_NAME[catOf(f)]}</p>${f.key in S.foods && !f.img ? '<p class="hint" id="foodPicHint" style="margin:2px 0 0">Touche l’icône pour ajouter une photo</p>' : ''}</div>
         <button class="star ${f.fav ? 'on' : ''}" id="favBtn" aria-label="Favori">${ico('star', 20, true)}</button></div>
-      ${(() => { const a = analyze(f); return a ? `<div class="verdict ${a.verdict[0]}"><div class="row"><span class="soft">Qualité pour ${GOAL_FOR[GOAL()]}</span><span class="qb ${a.verdict[0]}">${a.verdict[1]}</span></div><div class="qscale">${['q1', 'q2', 'q3', 'q4', 'q5'].map(q => `<i class="${q} ${q === a.verdict[0] ? 'on' : ''}"></i>`).join('')}</div><p>${a.why}</p><div class="chips">${tagsHtml(a)}</div></div>` : ''; })()}
+      ${(() => { const a = analyze(f); return a ? `<details class="verdict2"><summary><span class="qb ${a.verdict[0]}">${a.verdict[1]}</span><span class="s">${esc(a.tags.filter(t => t[0] === 'good' || t[0] === 'bad').slice(0, 2).map(t => t[1]).join(', ') || 'Qualité pour ' + GOAL_FOR[GOAL()])}</span></summary>
+        <div class="vin"><span class="soft">Qualité pour ${GOAL_FOR[GOAL()]}</span><div class="qscale">${['q1', 'q2', 'q3', 'q4', 'q5'].map(q => `<i class="${q} ${q === a.verdict[0] ? 'on' : ''}"></i>`).join('')}</div><p>${a.why}</p><div class="chips">${tagsHtml(a)}</div></div></details>` : ''; })()}
       <div class="grid3">
         <div class="stat"><b>${fmt(f.kcal)}</b><span>kcal / ${per(f)}</span></div>
         <div class="stat"><b class="green">${fmt(f.prot, 1)} g</b><span>prot. / ${per(f)}</span></div>
@@ -2690,7 +2690,7 @@
       </div>
       ${f.servingText ? `<p class="hint" style="margin-top:-6px">Portion du fabricant : ${esc(f.servingText)}</p>` : ''}
       <div class="seg units" style="grid-template-columns: repeat(${UNITS.length <= 4 ? UNITS.length : 3}, minmax(0, 1fr))">${UNITS.map(([v, l]) => `<button type="button" data-u="${v}" class="${unit === v ? 'on' : ''}">${l}</button>`).join('')}</div>
-      <div class="qty"><label class="f"><span id="qtyLbl"></span><input id="qty" type="number" inputmode="decimal" step="any" value="${ee?.q ?? defQty()}"></label>
+      <div class="qty"><label class="f"><span id="qtyLbl"></span><span class="stepq"><button type="button" class="sqbtn" id="qMinus" aria-label="Moins">−</button><input id="qty" type="number" inputmode="decimal" step="any" value="${ee?.q ?? defQty()}"><button type="button" class="sqbtn" id="qPlus" aria-label="Plus">+</button></span></label>
         <label class="f" id="pieceWrap" hidden><span id="pieceLbl"></span><input id="piece" type="number" inputmode="decimal" step="0.5"></label></div>
       <p class="hint" id="pieceHint" hidden></p>
       <div class="pkg" id="pkgCalc" hidden>
@@ -2698,16 +2698,20 @@
         <div class="qty"><label class="f"><span id="pkgNLbl">Tranches dans le paquet</span><input id="pkgN" type="number" inputmode="numeric" placeholder="ex : 24"></label>
           <label class="f">Poids du paquet (${UU()})<input id="pkgW" type="number" inputmode="decimal" value="${f.pkg ?? ''}" placeholder="ex : 500"></label></div>
       </div>
-      <div class="total" id="total"></div>
-      <div id="cookBox"></div>
-      <button class="btn sm ghost" type="button" id="editFood">Modifier les valeurs de l’aliment</button>
-      <div class="card myprices" id="myPrices">${myPricesHtml(f)}</div>
-      ${f.code ? '<div class="card prices" id="realPrices"><b style="font-size:14px">Prix vus en magasin</b><span class="muted">Recherche…</span></div>' : ''}
-      <div style="display:flex;gap:10px">
-        ${f.key in S.foods ? `<button class="btn danger" id="forget" aria-label="Oublier cet aliment">${ico('trash')}</button>` : ''}
+      <div class="opts">
+        <details class="opt"><summary>${ico('tag', 18)}<span class="l">Mes prix</span><span class="v" id="mpSum">${(() => { const l = [...(f.prices || [])].sort((a, b) => a.price - b.price); return l.length ? `<span class="green">${l.length > 1 ? 'dès ' : ''}${eur(l[0].price)} · ${esc(l[0].store)}</span>` : 'ajouter'; })()}</span></summary>
+          <div class="myprices" id="myPrices">${myPricesHtml(f)}</div>
+          ${f.code ? '<div class="prices" id="realPrices"><b style="font-size:14px">Prix vus en magasin</b><span class="muted">Recherche…</span></div>' : ''}</details>
+        <details class="opt"><summary>${ico('flame', 18)}<span class="l">Cuisson</span><span class="v" id="cookSum"></span></summary><div id="cookBox"></div></details>
+        <button class="opt optbtn" type="button" id="editFood">${ico('edit', 18)}<span class="l">Modifier les valeurs</span><span class="v">›</span></button>
+      </div>
+      <div class="sheetfoot">
+        ${edit ? `<button class="btn danger" id="delEntry" aria-label="Retirer du journal">${ico('trash')}</button>` : f.key in S.foods ? `<button class="btn danger" id="forget" aria-label="Oublier cet aliment">${ico('trash')}</button>` : ''}
         ${edit ? '<button class="btn ghost" type="button" data-close>Annuler</button>' : ''}
         ${stockMode && !edit ? `<button class="btn ${f.key in S.foods ? '' : 'primary'}" id="stockBtn" style="flex:1">${f.key in S.foods ? '✓ Déjà dans mes aliments' : 'Enregistrer sans manger'}</button>` : ''}
-        <button class="btn ${stockMode && !edit ? '' : 'primary'}" id="addBtn" style="flex:1">${edit ? 'Enregistrer' : stockMode ? 'Et l’ajouter au jour' : `Ajouter à ${esc(dayLabel(day).toLowerCase())}`}</button></div>`);
+        <button class="btn ${stockMode && !edit ? '' : 'primary'} addbig" id="addBtn" style="flex:1"><span>${edit ? 'Enregistrer' : stockMode ? 'Et l’ajouter au jour' : `Ajouter à ${esc(dayLabel(day).toLowerCase())}`}</span><span class="total" id="total"></span></button></div>`);
+    const stepQ = d => { const st = MU(unit) ? (unit === 'ml' ? 25 : 10) : unit === 'portion' ? 0.5 : 1; const v = Math.max(0, Math.round(((num($('#qty').value) || 0) + d * st) / st) * st); $('#qty').value = v; $('#qty').dispatchEvent(new Event('input')); };
+    $('#qMinus').onclick = () => stepQ(-1); $('#qPlus').onclick = () => stepQ(1);
     $('#stockBtn')?.addEventListener('click', () => {
       const P = pc(), extra = { unit, stocked: Date.now() };
       if (P && pieceG()) { extra[P.key] = pieceG(); extra[P.key + 'Src'] = 'perso'; }
@@ -2747,9 +2751,10 @@
     };
     const cook = ee?.ck ? { ...ee.ck } : newCook();
     const upd = () => {
-      if (pc() && !pieceG()) { $('#total').innerHTML = `<span>Indique le poids d’une ${{ cas: 'cuillère', tranche: 'tranche', piece: 'pièce' }[unit]} pour calculer</span>`; return; }
+      if (pc() && !pieceG()) { $('#total').textContent = `poids d’une ${{ cas: 'c. à café', tranche: 'tranche', piece: 'pièce' }[unit]} ?`; return; }
       const c = calc(), x = cookKcal(cook);
-      $('#total').innerHTML = `<b>${fmt(c.kcal + x)} kcal</b><span>${fmt(c.prot, 1)} g de protéines${pc() ? ` · ${fmt(c.grams)} ${UU()}` : ''}${x ? ` · dont ${x} kcal de cuisson` : ''}</span>`;
+      $('#total').innerHTML = `${fmt(c.kcal + x)} kcal · ${fmt(c.prot, 1)} g prot.${pc() ? ` · ${fmt(c.grams)} ${UU()}` : ''}`;
+      const cs = $('#cookSum'); if (cs) cs.textContent = cookLabel(cook) || 'sans';
     };
     bindCook(cook, upd);
     $('#qty').addEventListener('input', upd); $('#piece').addEventListener('input', upd);
@@ -2788,10 +2793,11 @@
       S.foods[f.key] = Object.assign(S.foods[f.key] || f, { fav: !f.fav }); f = S.foods[f.key]; save();
       $('#favBtn').classList.toggle('on', !!f.fav); toast(f.fav ? 'Ajouté aux favoris' : 'Retiré des favoris');
     });
+    $('#delEntry')?.addEventListener('click', () => { S.log[edit.k] = entries(edit.k).filter(x => x.id !== edit.e.id); if (!S.log[edit.k].length) delete S.log[edit.k]; save(); closeSheet(); render(); toastUndo(`${edit.e.name} retiré du journal`); });
     $('#forget')?.addEventListener('click', () => { delete S.foods[f.key]; save(); closeSheet(); render(); toastUndo('Aliment supprimé'); });
     $('#addBtn').addEventListener('click', () => {
       const c = calc(), P = pc(); if (!c.q) return toast('Quantité ?');
-      if (P && !pieceG()) { $('#piece').focus(); return toast(`Indique le poids d’une ${{ cas: 'cuillère', tranche: 'tranche', piece: 'pièce' }[unit]}`); }
+      if (P && !pieceG()) { $('#piece').focus(); return toast(`Indique le poids d’une ${{ cas: 'cuillère à café', tranche: 'tranche', piece: 'pièce' }[unit]}`); }
       const extra = { last: Date.now(), unit };
       if (unit === 'ml') extra.liquid = true; else if (unit === 'g') extra.liquid = false;
       if (P) { extra[P.last] = c.q; if (pieceG() !== (unit === 'piece' ? guessPiece(f) : f[P.key])) { extra[P.key] = pieceG(); extra[P.key + 'Src'] = 'perso'; } else if (unit === 'piece' && !f.pieceW) extra.pieceW = pieceG(); }
