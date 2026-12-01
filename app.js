@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '31';
+  const APP_VERSION = '32';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -1801,7 +1801,8 @@
     const sal = fetch(`https://search.openfoodfacts.org/search?q=${encodeURIComponent(q)}&page_size=50&langs=fr,en&fields=${FIELDS}`, { signal })
       .then(r => r.ok ? r.json() : Promise.reject(r.status))
       .then(j => (j.hits || []).map(h => ({ ...h, brands: Array.isArray(h.brands) ? h.brands.join(', ') : h.brands, product_name: h.product_name_fr || h.product_name })));
-    const cgi = fetch(`${OFF}/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=50&lc=fr&sort_by=unique_scans_n&fields=${FIELDS}`, { signal })
+    // seulement les produits dont le tableau nutritionnel est rempli
+    const cgi = fetch(`${OFF}/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=50&lc=fr&tagtype_0=states&tag_contains_0=contains&tag_0=en:nutrition-facts-completed&fields=${FIELDS}`, { signal })
       .then(r => r.ok ? r.json() : Promise.reject(r.status)).then(j => j.products || []);
     const res = await Promise.allSettled([sal, cgi]);
     if (signal.aborted) throw new DOMException('abort', 'AbortError');
@@ -1825,7 +1826,7 @@
   let lastResults = [];
   // Recherche unique en temps réel : déjà connus (entourés de vert) + aliments de base + Open Food Facts
   function openSearch() {
-    let q = '', ctrl = null, timer = null, offList = [], offState = 'idle';
+    let q = '', ctrl = null, timer = null, offList = [], offState = 'idle', showEmpty = false;
     openSheet(`<h3>Rechercher un aliment</h3>
       <input id="searchInput" type="search" placeholder="ex : œufs, banane, skyr, coca zéro" autocomplete="off" enterkeyhint="search">
       <p class="hint" id="srHint">Les aliments déjà connus sont entourés de vert.</p>
@@ -1858,14 +1859,18 @@
         if (bases.length) html += '<li class="rayon">Aliments de base</li>' + bases.map(push).join('');
         // 3) Open Food Facts
         if (norm(q).trim().length >= 2) {
-          // produits qui contiennent le nom tapé d'abord, puis les autres résultats du moteur
-          const off = offList.filter(f => !seen.has(f.key)).map(f => S.foods[f.key] || f)
-            .map((f, i) => ({ f, r: rel(f, words), i })).sort((a, b) => (b.r > 0) - (a.r > 0) || b.r - a.r || a.i - b.i).map(x => x.f);
+          // produits complets qui contiennent le nom tapé d'abord ; ceux sans valeurs sont cachés derrière un bouton
+          const all = offList.filter(f => !seen.has(f.key)).map(f => S.foods[f.key] || f);
+          const full = all.filter(f => f.kcal != null), empty = all.filter(f => f.kcal == null);
+          const off = full.map((f, i) => ({ f, r: rel(f, words), i })).filter(x => x.r > 0 || full.length < 8)
+            .sort((a, b) => b.r - a.r || a.i - b.i).map(x => x.f);
+          if (showEmpty) off.push(...empty);
           html += '<li class="rayon">Produits (Open Food Facts)</li>';
           if (offState === 'loading' && !off.length) html += '<li class="empty"><div class="spinner" style="margin:0 auto"></div></li>';
           else if (offState === 'error') html += '<li class="empty">Recherche en ligne impossible (pas de connexion ?). Tu peux ajouter l’aliment avec « Manuel ».</li>';
           else if (offState === 'done' && !off.length) html += '<li class="empty">Aucun autre produit trouvé. Essaie un autre mot ou une marque.</li>';
           else html += off.map(push).join('');
+          if (offState === 'done' && !showEmpty && empty.length) html += `<li><button class="btn sm ghost" id="srEmpty" style="width:100%">Voir aussi ${empty.length} produit${empty.length > 1 ? 's' : ''} sans valeurs (à compléter)</button></li>`;
         }
       } else if (!known.length) html = '<li class="empty">Tape le nom d’un aliment : œufs, banane, poulet, pain de mie, coca…</li>';
       el.innerHTML = html;
@@ -1886,9 +1891,10 @@
         if ($('#searchRes')) draw();
       }, 350);
     };
-    inp.addEventListener('input', () => { q = inp.value; runOFF(); });
+    inp.addEventListener('input', () => { q = inp.value; showEmpty = false; runOFF(); });
     inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } });
     $('#searchRes').onclick = e => {
+      if (e.target.closest('#srEmpty')) { showEmpty = true; draw(); return; }
       const i = e.target.closest('[data-res]')?.dataset.res; if (i == null) return;
       if (ctrl) ctrl.abort();
       const f = lastResults[i];
