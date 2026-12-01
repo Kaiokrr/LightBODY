@@ -1,0 +1,64 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "products": {
+      "$code": {
+        ".read": "auth != null && $code.matches(/^[0-9]+$/) && $code.length >= 6 && $code.length <= 14",
+        "v": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && $code.matches(/^[0-9]+$/) && $code.length >= 6 && $code.length <= 14",
+            ".validate": "newData.hasChildren(['name', 'kcal', 'prot', 't'])",
+            "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 120" },
+            "brand": { ".validate": "newData.isString() && newData.val().length <= 80" },
+            "kcal": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 3000" },
+            "prot": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 300" },
+            "base": { ".validate": "newData.val() === 'g' || newData.val() === 'portion'" },
+            "liquid": { ".validate": "newData.isBoolean()" },
+            "nut": {
+              "$k": { ".validate": "($k === 'sugar' || $k === 'fat' || $k === 'sat' || $k === 'fiber' || $k === 'salt') && newData.isNumber() && newData.val() >= 0 && newData.val() <= 100" }
+            },
+            "ns": { ".validate": "newData.isString() && newData.val().matches(/^[a-e]$/)" },
+            "nova": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 4" },
+            "cat": { ".validate": "newData.isString() && newData.val().length <= 20" },
+            "serving": { ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 5000" },
+            "pieceW": { ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 5000" },
+            "slice": { ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 1000" },
+            "tsp": { ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 100" },
+            "pkg": { ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 20000" },
+            "pkgSlices": { ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 500" },
+            "pkgPieces": { ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 500" },
+            "img": { ".validate": "newData.isString() && newData.val().beginsWith('data:image/') && newData.val().length < 60000" },
+            "t": { ".validate": "newData.val() === now" },
+            "$other": { ".validate": false }
+          }
+        }
+      }
+    },
+    "prices": {
+      "$code": {
+        ".read": "auth != null && $code.matches(/^[0-9]+$/) && $code.length >= 6 && $code.length <= 14",
+        "$uid": {
+          "$store": {
+            ".write": "auth != null && auth.uid === $uid && $store.matches(/^[a-z0-9-]+$/) && $store.length <= 40",
+            ".validate": "newData.hasChildren(['store', 'price', 'd', 't'])",
+            "store": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 40" },
+            "price": { ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 500" },
+            "d": { ".validate": "newData.isString() && newData.val().matches(/^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/)" },
+            "t": { ".validate": "newData.val() === now" },
+            "$other": { ".validate": false }
+          }
+        }
+      }
+    },
+    "reports": {
+      "$code": {
+        ".read": "auth != null",
+        "$uid": {
+          ".write": "auth != null && auth.uid === $uid",
+          ".validate": "newData.isBoolean()"
+        }
+      }
+    }
+  }
+}

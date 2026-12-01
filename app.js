@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '50';
+  const APP_VERSION = '51';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -1672,6 +1672,7 @@
         <div class="grid2"><button class="btn ghost" type="button" data-act="discard">Annuler</button><button class="btn" type="submit">Appliquer</button></div>
         <p class="hint">Laisse vide pour le calcul automatique.</p>
       </form></details>
+      <div class="card sharecard"><label class="toggle"><input type="checkbox" id="shareToggle" ${S.share !== false ? 'checked' : ''}><span><b>Partager avec la communauté lightBODY</b><br><span class="muted">Les produits à code-barres que tu complètes (valeurs, portions, photo) et leurs prix vont dans la base commune. Jamais ton journal, ton poids ni tes photos de corps.</span></span></label></div>
       <details class="shopset"><summary><span class="info"><b>Sauvegarde</b><span class="sub">tes données restent sur ce téléphone · version ${APP_VERSION}</span></span><span class="l">Ouvrir</span></summary>
       <div class="card">
         <p class="hint">Exporte régulièrement une sauvegarde (les photos n’y sont pas).</p>
@@ -1818,6 +1819,7 @@
     }
   });
   document.addEventListener('change', e => {
+    if (e.target.id === 'shareToggle') { S.share = e.target.checked; save(); toast(S.share ? 'Partage activé, merci !' : 'Partage désactivé'); return; }
     if (['sHalal', 'sPork'].includes(e.target.id)) { readShopForm(); if (S.shop.plan) buildPlan(); save(); render(); toast(S.shop.halal ? 'Viande halal, sans porc' : S.shop.pork ? 'Porc inclus' : 'Sans porc'); return; }
     if (!['pAge', 'pHeight', 'pWeight'].includes(e.target.id)) return;
     setTimeout(() => { const id = document.activeElement?.id; draft(); render(); if (id) $('#' + id)?.focus(); }, 0);
@@ -2112,6 +2114,7 @@
         if (!store || !price || price <= 0) return toast('Magasin et prix ?');
         const name = knownStores().find(n => norm(n) === norm(store)) || store;
         persist(x => { x.prices = (x.prices || []).filter(p => norm(p.store) !== norm(name)); x.prices.push({ store: name, price, d: todayKey() }); if (pkg) x.pkg = pkg; });
+        cloud.sharePrice(f.code, name, price); if (pkg) cloud.shareProduct(f);
         S.lastStore = name; save(); redraw(); render(); toast(`Prix ${name} enregistré`);
       };
     };
@@ -2141,6 +2144,117 @@
       }
     }
     return best ? best.v : null;
+  }
+
+
+  // ---------- Base lightBODY partagée (Firebase Realtime Database, via REST, sans SDK) ----------
+  // Partagé : uniquement les produits à code-barres (valeurs, portions, photo réduite) et les prix. Jamais le journal ni le profil.
+  const FB = { key: 'AIzaSyBpzcVe7VAD9M19syIFIfOLeXleKc-iOSY', db: 'https://lightbody-db-default-rtdb.europe-west1.firebasedatabase.app' };
+  const FB_LS = 'lightbody.fb', FB_Q = 'lightbody.fbq';
+  const cloud = (() => {
+    let sess = null, pending = null;
+    try { sess = JSON.parse(localStorage.getItem(FB_LS) || 'null'); } catch {}
+    const keep = () => { try { localStorage.setItem(FB_LS, JSON.stringify(sess)); } catch {} };
+    async function token() {
+      if (sess && sess.exp > Date.now() + 60e3) return sess;
+      if (pending) return pending;
+      pending = (async () => {
+        let j;
+        if (sess?.refresh) {
+          const r = await fetch(`https://securetoken.googleapis.com/v1/token?key=${FB.key}`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'grant_type=refresh_token&refresh_token=' + encodeURIComponent(sess.refresh) });
+          if (r.ok) { const x = await r.json(); j = { idToken: x.id_token, refreshToken: x.refresh_token, localId: x.user_id, expiresIn: x.expires_in }; }
+        }
+        if (!j) {
+          const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${FB.key}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"returnSecureToken":true}' });
+          if (!r.ok) throw new Error('auth');
+          j = await r.json();
+        }
+        sess = { token: j.idToken, refresh: j.refreshToken, uid: j.localId, exp: Date.now() + (Number(j.expiresIn) || 3600) * 1000 };
+        keep(); return sess;
+      })();
+      try { return await pending; } finally { pending = null; }
+    }
+    async function req(method, path, body) {
+      const t = await token();
+      const r = await fetch(`${FB.db}/${path}.json?auth=${t.token}`, { method, headers: body ? { 'content-type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined });
+      if (!r.ok) throw new Error('db ' + r.status);
+      return r.json();
+    }
+    const okCode = c => /^\d{6,14}$/.test(String(c || ''));
+    const slug = t => norm(t).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'magasin';
+    const n = v => (typeof v === 'number' && isFinite(v) ? Math.round(v * 100) / 100 : undefined);
+    // File d'attente hors ligne
+    const queue = () => { try { return JSON.parse(localStorage.getItem(FB_Q) || '[]'); } catch { return []; } };
+    const setQueue = q => { try { localStorage.setItem(FB_Q, JSON.stringify(q.slice(-200))); } catch {} };
+    async function send(op) { return req('PUT', op.path, op.body); }
+    async function flush() {
+      if (!navigator.onLine) return;
+      let q = queue(); if (!q.length) return;
+      const left = [];
+      for (const op of q) { try { op.path = op.path.replace('{uid}', (await token()).uid); await send(op); } catch (e) { if (!/db 4/.test(e.message)) left.push(op); } }
+      setQueue(left);
+    }
+    function push(op) { const q = queue().filter(x => x.path !== op.path); q.push(op); setQueue(q); flush().catch(() => {}); }
+    window.addEventListener('online', () => flush().catch(() => {}));
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) flush().catch(() => {}); });
+    setTimeout(() => flush().catch(() => {}), 4000);
+    const on = () => S.share !== false;
+    return {
+      on, okCode,
+      // Envoie la version de ce téléphone d'un produit (n'écrase jamais celle des autres)
+      shareProduct(f) {
+        if (!on() || !f || !okCode(f.code) || f.kcal == null || !f.name) return;
+        const nut = {}; for (const k of ['sugar', 'fat', 'sat', 'fiber', 'salt']) if (n(f.nut?.[k]) != null) nut[k] = n(f.nut[k]);
+        const body = { name: String(f.name).slice(0, 120), kcal: n(f.kcal), prot: n(f.prot) ?? 0, base: f.base === 'portion' ? 'portion' : 'g', liquid: !!f.liquid, t: { '.sv': 'timestamp' } };
+        if (f.brand) body.brand = String(f.brand).slice(0, 80);
+        if (Object.keys(nut).length) body.nut = nut;
+        if (f.ns && /^[a-e]$/.test(f.ns)) body.ns = f.ns;
+        if ([1, 2, 3, 4].includes(f.nova)) body.nova = f.nova;
+        if (f.cat) body.cat = String(f.cat).slice(0, 20);
+        for (const k of ['serving', 'pieceW', 'slice', 'tsp', 'pkg', 'pkgSlices', 'pkgPieces']) if (n(f[k]) != null && f[k] > 0) body[k] = n(f[k]);
+        if (typeof f.img === 'string' && f.img.startsWith('data:image/') && f.img.length < 60000) body.img = f.img;
+        push({ path: `products/${f.code}/v/{uid}`, body });
+      },
+      sharePrice(code, store, price) {
+        if (!on() || !okCode(code) || !(price > 0) || !store) return;
+        push({ path: `prices/${code}/{uid}/${slug(store)}`, body: { store: String(store).slice(0, 40), price: n(price), d: todayKey(), t: { '.sv': 'timestamp' } } });
+      },
+      report(code) { if (okCode(code)) push({ path: `reports/${code}/{uid}`, body: true }); },
+      // Meilleure version d'un produit : celle que le plus de gens ont entrée à l'identique
+      async product(code) {
+        if (!okCode(code) || !navigator.onLine) return null;
+        const [p, rep] = await Promise.all([req('GET', `products/${code}`).catch(() => null), req('GET', `reports/${code}`).catch(() => null)]);
+        const vs = Object.values(p?.v || {}).filter(v => v && v.kcal != null && v.name);
+        if (!vs.length) return null;
+        const groups = new Map();
+        for (const v of vs) { const k = Math.round(v.kcal) + '|' + Math.round(v.prot || 0); const g = groups.get(k) || []; g.push(v); groups.set(k, g); }
+        const best = [...groups.values()].sort((a, b) => b.length - a.length || Math.max(...b.map(x => x.t || 0)) - Math.max(...a.map(x => x.t || 0)))[0];
+        const v = [...best].sort((a, b) => (b.t || 0) - (a.t || 0))[0];
+        const reports = Object.keys(rep || {}).length;
+        if (reports >= 3 && reports > best.length) return null;
+        const merged = { ...v };
+        for (const x of vs) for (const k of ['img', 'pieceW', 'slice', 'tsp', 'pkg', 'pkgSlices', 'pkgPieces', 'serving', 'nut', 'ns', 'nova', 'cat']) if (merged[k] == null && x[k] != null) merged[k] = x[k];
+        return { ...merged, confirmations: best.length, contributors: vs.length };
+      },
+      // Dernier prix vu dans chaque magasin par la communauté
+      async prices(code) {
+        if (!okCode(code) || !navigator.onLine) return [];
+        const all = await req('GET', `prices/${code}`).catch(() => null);
+        const by = new Map();
+        for (const u of Object.values(all || {})) for (const x of Object.values(u || {})) {
+          if (!x || !(x.price > 0) || !x.store) continue;
+          const k = slug(x.store), cur = by.get(k);
+          if (!cur || (x.t || 0) > (cur.t || 0)) by.set(k, { ...x, n: (cur?.n || 0) + 1 }); else cur.n++;
+        }
+        return [...by.values()].sort((a, b) => a.price - b.price);
+      }
+    };
+  })();
+  // Produit de la base lightBODY → fiche aliment de l'appli
+  function fromCloud(code, c) {
+    return { key: 'off:' + code, code, name: c.name, brand: c.brand || '', base: c.base || 'g', liquid: !!c.liquid, kcal: c.kcal, prot: c.prot ?? 0,
+      nut: c.nut || {}, ns: c.ns || null, nova: c.nova || null, cat: c.cat || null, img: c.img || null, serving: c.serving || null,
+      pieceW: c.pieceW, slice: c.slice, tsp: c.tsp, pkg: c.pkg, pkgSlices: c.pkgSlices, pkgPieces: c.pkgPieces, cloud: { n: c.confirmations } };
   }
 
   // ---------- Open Food Facts ----------
@@ -2195,10 +2309,18 @@
     if (S.foods['off:' + code]) return openFood(S.foods['off:' + code]);
     openSheet(`<h3>Recherche…</h3><p class="soft">Code ${esc(code)}</p><div class="spinner"></div>`);
     try {
-      const r = await fetch(`${OFF}/api/v2/product/${encodeURIComponent(code)}.json?fields=${FIELDS}`);
-      const j = await r.json();
-      const f = j.status === 1 ? fromOff(j.product) : null;
+      const [j, c] = await Promise.all([
+        fetch(`${OFF}/api/v2/product/${encodeURIComponent(code)}.json?fields=${FIELDS}`).then(r => r.json()).catch(() => ({})),
+        cloud.product(code).catch(() => null)]);
+      let f = j.status === 1 ? fromOff(j.product) : null;
+      if (c) {
+        const cf = fromCloud(code, c);
+        if (!f || f.kcal == null) f = { ...cf, name: cf.name || f?.name, brand: cf.brand || f?.brand || '' };
+        else for (const k of ['img', 'pieceW', 'slice', 'tsp', 'pkg', 'pkgSlices', 'pkgPieces', 'serving', 'cat']) if (f[k] == null && cf[k] != null) f[k] = cf[k];
+        if (f.kcal != null && (!j.status || j.product?.nutriments?.['energy-kcal_100g'] == null)) f.cloud = cf.cloud;
+      }
       if (f && f.kcal != null) return openFood(f);
+      if (!j.status && !c && !navigator.onLine) throw new Error('offline');
       manualForm({ code, name: f?.name, brand: f?.brand, img: f?.img, liquid: f?.liquid, msg: f ? 'Produit trouvé mais sans valeurs nutritionnelles. Complète avec l’étiquette :' : 'Produit inconnu. Entre les valeurs de l’étiquette, il sera mémorisé pour la prochaine fois :' });
     } catch { manualForm({ code, msg: 'Pas de connexion. Entre les valeurs de l’étiquette :' }); }
   }
@@ -2781,6 +2903,7 @@
         nut: { sugar: num($('#nSugar').value), fat: num($('#nFat').value), sat: num($('#nSat').value), fiber: num($('#nFiber').value), salt: num($('#nSalt').value) } };
       if (!f.name || f.kcal == null) return toast('Nom et calories requis');
       S.foods[f.key] = Object.assign(S.foods[f.key] || edit || {}, f); save();
+      cloud.shareProduct(S.foods[f.key]);
       if (edit) toastUndo('Aliment mis à jour');
       openFood(S.foods[f.key], back);
     });
@@ -2812,6 +2935,7 @@
       <div class="head" id="foodHead">${f.key in S.foods ? `<label class="thumbPick" title="Photo du produit"><input type="file" accept="image/*" capture="environment" id="foodPic" hidden><span id="foodThumb">${thumb(f, true)}</span>${f.img ? '' : '<span class="camBadge">📷</span>'}</label>` : thumb(f, true)}
         <div style="flex:1"><h3>${esc(f.name)}</h3><p class="soft">${esc(f.brand || '')}${f.brand ? ' · ' : ''}${CAT_NAME[catOf(f)]}</p>${f.key in S.foods && !f.img ? '<p class="hint" id="foodPicHint" style="margin:2px 0 0">Touche l’icône pour ajouter une photo</p>' : ''}</div>
         <button class="star ${f.fav ? 'on' : ''}" id="favBtn" aria-label="Favori">${ico('star', 20, true)}</button></div>
+      ${f.cloud ? `<div class="cloudtag">${ico('check', 14)}Valeurs de la base lightBODY${f.cloud.n > 1 ? ` · vérifiées par ${f.cloud.n} personnes` : ' · ajoutées par 1 personne'}<button type="button" class="linkbtn" id="cloudReport">Signaler</button></div>` : ''}
       ${(() => { const a = analyze(f); return a ? `<details class="verdict2"><summary><span class="qb ${a.verdict[0]}">${a.verdict[1]}</span><span class="s">${esc(a.tags.filter(t => t[0] === 'good' || t[0] === 'bad').slice(0, 2).map(t => t[1]).join(', ') || 'Qualité pour ' + GOAL_FOR[GOAL()])}</span></summary>
         <div class="vin"><span class="soft">Qualité pour ${GOAL_FOR[GOAL()]}</span><div class="qscale">${['q1', 'q2', 'q3', 'q4', 'q5'].map(q => `<i class="${q} ${q === a.verdict[0] ? 'on' : ''}"></i>`).join('')}</div><p>${a.why}</p><div class="chips">${tagsHtml(a)}</div></div></details>` : ''; })()}
       <div class="grid3">
@@ -2832,6 +2956,7 @@
       <div class="opts">
         <details class="opt"><summary>${ico('tag', 18)}<span class="l">Mes prix</span><span class="v" id="mpSum">${(() => { const l = [...(f.prices || [])].sort((a, b) => a.price - b.price); return l.length ? `<span class="green">${l.length > 1 ? 'dès ' : ''}${eur(l[0].price)} · ${esc(l[0].store)}</span>` : 'ajouter'; })()}</span></summary>
           <div class="myprices" id="myPrices">${myPricesHtml(f)}</div>
+          ${cloud.okCode(f.code) ? '<div class="cprices" id="cloudPrices"></div>' : ''}
           ${f.code ? '<div class="prices" id="realPrices"><b style="font-size:14px">Prix vus en magasin</b><span class="muted">Recherche…</span></div>' : ''}</details>
         <details class="opt"><summary>${ico('flame', 18)}<span class="l">Cuisson</span><span class="v" id="cookSum"></span></summary><div id="cookBox"></div></details>
         <button class="opt optbtn" type="button" id="editFood">${ico('edit', 18)}<span class="l">Modifier les valeurs</span><span class="v">›</span></button>
@@ -2850,6 +2975,17 @@
       toastScanMore(f.name);
     });
     wireMyPrices(f, nf => { f = nf; });
+    $('#cloudReport')?.addEventListener('click', () => { cloud.report(f.code); $('#cloudReport').replaceWith(Object.assign(document.createElement('span'), { className: 'muted', textContent: 'Signalé, merci' })); });
+    if (cloud.okCode(f.code)) cloud.prices(f.code).then(list => {
+      const box = $('#cloudPrices'); if (!box) return;
+      if (!list.length) { box.innerHTML = '<p class="hint">Aucun prix partagé pour ce produit dans la communauté lightBODY.</p>'; return; }
+      const min = list[0].price, max = list[list.length - 1].price;
+      box.innerHTML = `<b style="font-size:14px">Prix lightBODY <span class="muted" style="font-weight:500">· communauté</span></b>
+        ${list.length >= 2 && max > min ? `<p class="soft" style="margin:0"><b class="green">${esc(list[0].store)}</b> : ${fmt((1 - min / max) * 100)} % moins cher que ${esc(list[list.length - 1].store)}.</p>` : ''}
+        ${list.map((x, i) => `<div class="mprow ${i === 0 && list.length > 1 ? 'best' : ''}"><div><b>${esc(x.store)}</b><span class="muted"> · ${esc(shortDate(x.d))}${x.n > 1 ? ` · ${x.n} relevés` : ''}</span></div>
+          <div style="text-align:right"><b>${eur(x.price)}</b><div style="font-size:12px" class="${i === 0 ? 'green' : 'muted'}">${list.length < 2 ? '' : i === 0 ? 'le moins cher' : '+' + fmt((x.price / min - 1) * 100) + ' %'}</div></div></div>`).join('')}`;
+      const sm = $('#mpSum'); if (sm && !(f.prices || []).length) sm.innerHTML = `<span class="green">dès ${eur(min)} · ${esc(list[0].store)}</span>`;
+    }).catch(() => {});
     if (!f.img && f.code) fetchPhoto(f).then(url => { const h = $('#foodHead'); if (url && h && h.firstElementChild) h.firstElementChild.outerHTML = thumb(f, true); });
     const pieceG = () => num($('#piece').value);
     const PKG = u => ({ tranche: 'pkgSlices', piece: 'pkgPieces' })[u];
@@ -2876,7 +3012,7 @@
           : unit === 'piece' && !f.pieceW ? 'Poids moyen d’une pièce (œuf moyen ≈ 60 g), modifiable si les tiens sont plus gros ou plus petits.'
           : unit === 'piece' && f.generic ? 'Poids moyen d’une pièce, modifiable si la tienne est plus grosse ou plus petite.'
           : unit === 'tranche' && f.pkg && f.pkgSlices && !f.servingText?.match(/tranche|slice/i) ? `Calculé depuis le paquet : ${fmt(f.pkg)} ${UU()} ÷ ${f.pkgSlices} tranches.`
-          : 'Poids trouvé sur Open Food Facts, modifiable si besoin.')
+          : (f.cloud ? 'Poids partagé par la communauté lightBODY, modifiable si besoin.' : 'Poids trouvé sur Open Food Facts, modifiable si besoin.'))
         : unit === 'piece' ? 'Entre le poids d’une pièce (gâteau, biscuit…), ou le nombre dans le paquet et le poids du paquet juste en dessous. Il sera retenu pour ce produit.'
         : unit === 'tranche' ? 'Pas trouvé sur Open Food Facts : entre le poids d’une tranche, ou le nombre de tranches et le poids du paquet juste en dessous. Il sera retenu pour ce produit.' : P.none;
     };
@@ -2900,7 +3036,7 @@
       const file = e.target.files[0]; if (!file) return;
       try {
         const img = await productThumb(file);
-        S.foods[f.key] = Object.assign(S.foods[f.key] || f, { img }); f = S.foods[f.key]; save();
+        S.foods[f.key] = Object.assign(S.foods[f.key] || f, { img }); f = S.foods[f.key]; save(); cloud.shareProduct(f);
         $('#foodThumb').innerHTML = thumb(f, true); $('#foodHead .camBadge')?.remove(); $('#foodPicHint')?.remove();
         toast('Photo ajoutée'); render();
       } catch { toast('Photo illisible'); }
@@ -2913,6 +3049,7 @@
       if (P && w && w !== (unit === 'piece' ? guessPiece(f) : f[P.key])) { o[P.key] = w; o[P.key + 'Src'] = 'perso'; }
       if (PKG(unit)) { const n = num($('#pkgN').value), pw = num($('#pkgW').value); if (n) o[PKG(unit)] = n; if (pw) o.pkg = pw; }
       Object.assign(S.foods[f.key], o); f = S.foods[f.key]; save();
+      if (o[P?.key + 'Src'] === 'perso' || o.pkg) cloud.shareProduct(f);
     };
     $('#piece').addEventListener('change', keepPrefs); $('#pkgN').addEventListener('change', keepPrefs); $('#pkgW').addEventListener('change', keepPrefs);
     document.querySelectorAll('#sheet .seg [data-u]').forEach(b => b.addEventListener('click', () => {
@@ -2934,6 +3071,7 @@
       if (P) { extra[P.last] = c.q; if (pieceG() !== (unit === 'piece' ? guessPiece(f) : f[P.key])) { extra[P.key] = pieceG(); extra[P.key + 'Src'] = 'perso'; } else if (unit === 'piece' && !f.pieceW) extra.pieceW = pieceG(); }
       if (PKG(unit)) { const n = num($('#pkgN').value), w = num($('#pkgW').value); if (n) extra[PKG(unit)] = n; if (w) extra.pkg = w; }
       S.foods[f.key] = Object.assign(S.foods[f.key] || {}, f, extra);
+      if ((P && extra[P.key + 'Src'] === 'perso') || extra.pkg) cloud.shareProduct(S.foods[f.key]);
       rememberCook(cook); const cl = cookLabel(cook);
       const ql = MU(unit) ? `${fmt(c.q)} ${UU()}`
         : P ? `${fmt(c.q, c.q % 1 ? 1 : 0)} ${c.q > 1 ? P.many : P.one} (${fmt(c.grams)} ${UU()})`

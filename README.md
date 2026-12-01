@@ -17,6 +17,7 @@ Une web app gratuite pour suivre tes calories et tes protéines, scanner tes pro
 - Onglet Photos : face + côté chaque soir, horodatées, avec calque d’alignement et avant / après.
 - Mes prix par aliment : plusieurs magasins, comparaison en %, lecture du prix sur photo de l’étiquette.
 - Courses : viande halal, porc au choix, cases à cocher, articles libres, ingrédients exclus, partage de la liste.
+- Base lightBODY partagée (Firebase) : produits à code-barres complétés et prix, partagés entre utilisateurs (règles dans firebase/database.rules.json).
 - Aliments : scanner pour stocker des produits sans les ajouter au journal.
 
 ## Pourquoi
