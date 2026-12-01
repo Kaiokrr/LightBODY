@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '49';
+  const APP_VERSION = '50';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -165,7 +165,9 @@
       weeks = toLose > 0 ? Math.log(targetW / w) / Math.log(1 - p.rate) : null;
     }
     const K = S.override.kcal || kcal, P = S.override.prot || prot;
-    return { goal, bmrSrc: lbm ? 'bf' : 'std', w, bf, lbm, bmr, tdee, deficit, targetW, toLose, toGain, weeks, kcalAuto: kcal, protAuto: prot, kcal: K, prot: P, K: K || 2000, P: P || 130, hasTargets: !!K };
+    // Minimum de protéines (~1,45 g/kg de poids) : au-dessus, la journée compte comme réussie même sous la cible
+    const Pmin = P && w ? Math.min(P, Math.round(w * 1.45 / 5) * 5) : P ? Math.round(P * 0.85 / 5) * 5 : null;
+    return { Pmin: Pmin || Math.round((P || 130) * 0.85), goal, bmrSrc: lbm ? 'bf' : 'std', w, bf, lbm, bmr, tdee, deficit, targetW, toLose, toGain, weeks, kcalAuto: kcal, protAuto: prot, kcal: K, prot: P, K: K || 2000, P: P || 130, hasTargets: !!K };
   }
 
   // ---------- Bilan corporel (IMC + % de gras) et objectif ----------
@@ -250,7 +252,7 @@
     if (t.kcal < C.K * 0.6 && t.n <= 2) return 'orange'; // journal sans doute incomplet
     // calories : ±10 % = bon, ±25 % = moyen ; protéines : ≥ 90 % = bon, ≥ 70 % = moyen. La pire des deux décide.
     const kLvl = Math.abs(ratio - 1) <= 0.1 ? 0 : Math.abs(ratio - 1) <= 0.25 ? 1 : 2;
-    const pLvl = pr >= 0.9 ? 0 : pr >= 0.7 ? 1 : 2;
+    const pLvl = pr >= 0.9 || t.prot >= C.Pmin ? 0 : pr >= 0.7 ? 1 : 2;
     return ['green', 'orange', 'red'][Math.max(kLvl, pLvl)];
   }
   const STATUS_LABEL = { green: 'Calories et protéines OK', orange: 'Un peu à côté', red: 'Loin de la cible' };
@@ -282,6 +284,7 @@
       }
       const pr = t.prot / C.P;
       if (pr >= 0.9) out.push(`<b>Protéines au top</b> : ${fmt(t.prot)} g sur ${fmt(C.P)} g. ${GOAL() === 'masse' ? 'C\'est ce qui construit le muscle.' : GOAL() === 'seche' ? 'C\'est ce qui protège tes muscles pendant la sèche.' : 'Tes muscles sont bien nourris.'}`);
+      else if (t.prot >= C.Pmin) out.push(`<b>Protéines OK</b> : ${fmt(t.prot)} g, au-dessus de ton minimum de ${fmt(C.Pmin)} g. Ta cible de ${fmt(C.P)} g reste l’idéal, surtout en sèche, mais la journée est validée.`);
       else if (pr >= 0.7) out.push(`Protéines un peu justes : ${fmt(t.prot)} g sur ${fmt(C.P)} g. Il manquait environ ${fmt(C.P - t.prot)} g, soit un skyr ou trois œufs.`);
       else out.push(`<b>Protéines trop basses</b> : ${fmt(t.prot)} g sur ${fmt(C.P)} g (${fmt(pr * 100)} %). C'est la priorité pour ${GOAL() === 'masse' ? 'construire' : 'garder'} ton muscle : vise une source de protéines à chaque repas.`);
       const lim = t.es.filter(e => { const v = entryVerdict(e); return v && (v[0] === 'q1' || v[0] === 'q2'); });
@@ -1086,7 +1089,8 @@
             <div><strong class="num">${fmt(Math.abs(left))}</strong><span>${left >= 0 ? 'kcal restantes' : 'kcal en trop'}</span></div></div>
           <div class="herobars">
             <div class="bar"><div class="row"><span class="soft">Calories</span><b class="num">${fmt(t.kcal)} <span class="muted">/ ${fmt(C.K)}</span></b></div><div class="track"><i class="${t.kcal > C.K ? 'over' : ''}" style="width:${kp}%"></i></div></div>
-            <div class="bar"><div class="row"><span class="soft">Protéines</span><b class="num">${fmt(t.prot)} <span class="muted">/ ${fmt(C.P)} g</span></b></div><div class="track prot"><i style="width:${pp}%"></i></div></div>
+            <div class="bar"><div class="row"><span class="soft">Protéines</span><b class="num">${fmt(t.prot)} <span class="muted">/ ${fmt(C.P)} g</span></b></div><div class="track prot ${t.prot >= C.Pmin ? 'okmin' : ''}"><i style="width:${pp}%"></i>${C.Pmin < C.P ? `<b class="minmark" style="left:${C.Pmin / C.P * 100}%" title="Minimum ${fmt(C.Pmin)} g"></b>` : ''}</div>
+              ${C.Pmin < C.P ? `<span class="minlbl">min ${fmt(C.Pmin)} g${t.prot >= C.Pmin ? ' ✓' : ''}</span>` : ''}</div>
           </div>
         </div>
         ${activityCard(day, C)}
@@ -1632,7 +1636,7 @@
       <div class="card hero">
         ${C.kcalAuto ? `<div class="grid2">
           <div><div class="sora acc" style="font-size:30px;font-weight:800">${fmt(C.kcal)}</div><div class="soft">kcal / jour${S.override.kcal ? ' (manuel)' : ''}</div></div>
-          <div><div class="sora green" style="font-size:30px;font-weight:800">${fmt(C.prot)} g</div><div class="soft">protéines / jour${S.override.prot ? ' (manuel)' : ''}</div></div>
+          <div><div class="sora green" style="font-size:30px;font-weight:800">${fmt(C.prot)} g</div><div class="soft">protéines / jour${S.override.prot ? ' (manuel)' : ''}${C.Pmin < C.P ? ` · min ${fmt(C.Pmin)} g` : ''}</div></div>
           <div><b style="font-size:17px">${fmt(C.tdee)}</b><div class="soft">maintenance estimée</div></div>
           <div><b style="font-size:17px">${C.deficit > 0 ? '−' + fmt(C.deficit) : C.deficit < 0 ? '+' + fmt(-C.deficit) : '0'}</b><div class="soft">${C.deficit > 0 ? 'déficit' : C.deficit < 0 ? 'surplus' : 'écart'} / jour</div></div></div>
           ${C.goal === 'seche' && !C.lbm ? '<p class="warnline">📏 En sèche, ton % de gras sert à calculer tes calories et tes protéines. Ajoute tour de taille et tour de cou dans Progrès : en attendant, c’est une estimation selon ton poids.</p>' : ''}
