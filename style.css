@@ -708,3 +708,8 @@ input.ocr{background:rgba(124,92,255,.14);border-color:#7c5cff}
 .sqbtn { color: var(--ink); }
 .vhead .sqbtn { width: 44px; height: 44px; border-radius: 14px; background: var(--card2); }
 .cal button.sel, .cal button.sel.s-green, .cal button.sel.s-orange, .cal button.sel.s-red { border: 3px solid #fff; transform: scale(1.1); }
+/* jours du mois voisin : grisés seulement s'ils n'ont pas de bilan ; jamais quand ils sont sélectionnés */
+.cal button.out { opacity: 1; }
+.cal button.out:not([class*='s-']):not(.sel) { opacity: .3; background: transparent; }
+.cal button.out.s-green { background: #2fd39a; } .cal button.out.s-orange { background: #ff9f2e; } .cal button.out.s-red { background: #ff4d6d; }
+.cal button i.vq { border-radius: 50%; }
