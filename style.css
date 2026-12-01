@@ -464,3 +464,11 @@ details > summary { touch-action: manipulation; }
 html.kb-open .sheet { max-height: calc(var(--vvh, 100dvh) - 12px); padding-bottom: 12px; }
 html.kb-open .sheet.tall { height: calc(var(--vvh, 100dvh) - 12px); }
 .sheet.tall { height: 92vh; height: 92dvh; }
+
+/* Vignettes : photo ou icône de catégorie */
+.thumb { width: 42px; height: 42px; border-radius: 12px; flex-shrink: 0; object-fit: contain; background: #f4f1fa; }
+.thumb.big, .sheet .head img.thumb, .sheet .head .thumb { width: 60px; height: 60px; border-radius: 16px; }
+.thumb.ph { display: grid; place-items: center; background: #261c3a; color: var(--accent); }
+.thumb.ph.c-laitier { color: #9cc9ff; } .thumb.ph.c-viande { color: #ff8fa3; } .thumb.ph.c-poisson { color: #7dd3fc; }
+.thumb.ph.c-oeufs { color: #ffd166; } .thumb.ph.c-feculents { color: #e9c46a; } .thumb.ph.c-fruitsleg { color: #5fe3b0; }
+.thumb.ph.c-boissons { color: #7dd3fc; } .thumb.ph.c-sucre { color: #f4a3c3; } .thumb.ph.c-mg { color: #f6d365; } .thumb.ph.c-plats { color: #ffb35c; }

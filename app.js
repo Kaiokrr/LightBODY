@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '32';
+  const APP_VERSION = '33';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -383,6 +383,36 @@
     ['feculents', 'Féculents & pain'], ['fruitsleg', 'Fruits & légumes'], ['boissons', 'Boissons'], ['sucre', 'Snacks & sucré'],
     ['mg', 'Matières grasses & sauces'], ['plats', 'Plats préparés'], ['autre', 'Autres']];
   const CAT_NAME = Object.fromEntries(CATS);
+  // Petite icône par catégorie quand il n'y a pas de photo
+  const CAT_ICON = {
+    laitier: '<path d="M8 3h8l-1 4v13a1 1 0 0 1-1 1H10a1 1 0 0 1-1-1V7z"/><path d="M9 11h6"/>',
+    viande: '<path d="M15 3a6 6 0 0 1 0 12 6 6 0 0 1-4.5-2L6 17.5a2 2 0 1 1-2.8 2.8 2 2 0 0 1-.7-2.1 2 2 0 0 1-2.1-.7 2 2 0 0 1 2.8-2.8L7.6 10A6 6 0 0 1 15 3z"/>',
+    poisson: '<path d="M3 12c3-5 9-6 13-3l5-3-1.5 6L21 18l-5-3c-4 3-10 2-13-3z"/><circle cx="8" cy="11" r=".8"/>',
+    oeufs: '<path d="M12 3c3.5 0 6.5 5.5 6.5 10a6.5 6.5 0 0 1-13 0C5.5 8.5 8.5 3 12 3z"/>',
+    feculents: '<path d="M12 21V8M12 8c0-3 2-5 4-5 0 3-2 5-4 5zM12 8c0-3-2-5-4-5 0 3 2 5 4 5zM12 13c0-3 2-5 4-5 0 3-2 5-4 5zM12 13c0-3-2-5-4-5 0 3 2 5 4 5zM12 18c0-3 2-5 4-5 0 3-2 5-4 5zM12 18c0-3-2-5-4-5 0 3 2 5 4 5z"/>',
+    fruitsleg: '<path d="M12 7c-2-1.5-6-1-6.5 3S7 20 10 20c1 0 1.3-.5 2-.5s1 .5 2 .5c3 0 5-6 4.5-10S14 5.5 12 7z"/><path d="M12 7c0-2 1-3.5 3-4"/>',
+    boissons: '<path d="M6 4h12l-1.5 16a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1z"/><path d="M7 9h10"/>',
+    sucre: '<circle cx="12" cy="12" r="8"/><circle cx="9.5" cy="10" r=".9"/><circle cx="14" cy="9" r=".9"/><circle cx="13.5" cy="14" r=".9"/><circle cx="9" cy="14.5" r=".9"/>',
+    mg: '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>',
+    plats: '<circle cx="12" cy="13" r="7"/><path d="M3 21h18M12 3v3"/>',
+    autre: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>'
+  };
+  const thumb = (f, big) => f.img
+    ? `<img class="thumb${big ? ' big' : ''}" src="${esc(f.img)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'thumb ph${big ? ' big' : ''}'}))">`
+    : `<span class="thumb ph${big ? ' big' : ''} c-${catOf(f)}" aria-hidden="true"><svg width="${big ? 28 : 20}" height="${big ? 28 : 20}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${CAT_ICON[catOf(f)] || CAT_ICON.autre}</svg></span>`;
+  // Photo manquante : on la cherche sur Open Food Facts (une fois par produit)
+  const imgTried = new Set();
+  async function fetchPhoto(f) {
+    if (!f || f.img || !f.code || imgTried.has(f.code)) return null;
+    imgTried.add(f.code);
+    try {
+      const r = await fetch(`${OFF}/api/v2/product/${encodeURIComponent(f.code)}.json?fields=image_front_small_url,image_front_url,image_small_url,image_url`);
+      const p = (await r.json()).product || {};
+      const url = p.image_front_small_url || p.image_small_url || p.image_front_url || p.image_url || null;
+      if (url) { f.img = url; if (S.foods[f.key]) { S.foods[f.key].img = url; save(); } }
+      return url;
+    } catch { return null; }
+  }
   // depuis les catégories Open Food Facts (ordre = priorité)
   const CAT_TAGS = [
     ['plats', ['en:meals', 'en:pizzas', 'en:sandwiches', 'en:prepared-salads', 'en:quiches']],
@@ -821,7 +851,7 @@
       <div class="sec"><h2>Favoris & récents</h2><button class="btn sm ghost" data-act="gofoods" style="min-height:32px;padding:4px 10px">Tous les aliments</button></div>
       <ul class="list">${foods.length ? foods.map(f => `
         <li><button class="item" data-act="food" data-arg="${esc(f.key)}">
-          ${f.img ? `<img class="thumb" src="${esc(f.img)}" alt="" loading="lazy">` : ''}
+          ${thumb(f)}
           <div class="info"><div class="name">${f.fav ? '★ ' : ''}${esc(f.name)}</div><div class="sub">${esc(f.brand || '')}${f.brand ? ' · ' : ''}${fmt(f.kcal)} kcal / ${per(f)}</div></div>
           <span class="val acc">＋</span></button></li>`).join('')
         : '<li class="empty">Tes aliments scannés apparaîtront ici.</li>'}</ul>`;
@@ -1058,7 +1088,7 @@
     const line = (lbl, g, f) => `<div><span>${lbl}</span><span>${fmt(f.kcal * g / 100)} kcal · ${fmt(f.prot * g / 100, 1)} g prot.</span></div>`;
     const card = f => { const a = analyze(f), u = U(f); return `
         <button class="fcard" data-act="food" data-arg="${esc(f.key)}">
-          <div class="row"><div class="info"><div class="name">${f.fav ? '★ ' : ''}${esc(f.name)}</div><div class="sub">${esc([f.brand, CAT_NAME[catOf(f)]].filter(Boolean).join(' · '))}</div></div>${a ? `<span class="qb ${a.verdict[0]}">${a.verdict[1]}</span>` : ''}</div>
+          <div class="row" style="align-items:center;gap:12px">${thumb(f)}<div class="info" style="flex:1"><div class="name">${f.fav ? '★ ' : ''}${esc(f.name)}</div><div class="sub">${esc([f.brand, CAT_NAME[catOf(f)]].filter(Boolean).join(' · '))}</div></div>${a ? `<span class="qb ${a.verdict[0]}">${a.verdict[1]}</span>` : ''}</div>
           <div class="prices">
             ${f.base === 'g' ? line(`100 ${u}`, 100, f) : `<div><span>1 portion</span><span>${fmt(f.kcal)} kcal · ${fmt(f.prot, 1)} g prot.</span></div>`}
             ${f.base === 'g' && f.serving ? line(`1 portion (${fmt(f.serving)} ${u})`, f.serving, f) : ''}
@@ -1837,7 +1867,7 @@
     const starts = (name, w) => norm(name).split(/[^a-z0-9]+/).some(x => x.startsWith(w));
     const rel = (f, words) => Math.max(relevance(f.name, words), relevance((f.name || '') + ' ' + (f.brand || ''), words) - 1);
     const matches = (f, words) => rel(f, words) > 0;
-    const item = (f, i) => { const a = analyze(f), known = !!S.foods[f.key]; return `<li><button class="item ${known ? 'known' : ''}" data-res="${i}">${f.img ? `<img class="thumb" src="${esc(f.img)}" alt="" loading="lazy">` : ''}
+    const item = (f, i) => { const a = analyze(f), known = !!S.foods[f.key]; return `<li><button class="item ${known ? 'known' : ''}" data-res="${i}">${thumb(f)}
         <div class="info"><div class="name">${esc(f.name)}</div><div class="sub">${esc([f.brand, f.generic ? 'aliment de base' : ''].filter(Boolean).join(' · '))}${f.brand || f.generic ? ' · ' : ''}${f.kcal == null ? 'valeurs manquantes · à compléter' : `${fmt(f.kcal)} kcal · ${fmt(f.prot, 1)} g prot. / ${per(f)}`}</div>
         ${known ? `<span class="knowntag">${ico('check', 12)}Déjà connu</span>` : ''}</div>
         ${a ? `<span class="qb ${a.verdict[0]}">${a.verdict[1]}</span>` : ''}</button></li>`; };
@@ -1889,6 +1919,11 @@
           offState = 'done';
         } catch (e) { if (e?.name === 'AbortError') return; offState = 'error'; }
         if ($('#searchRes')) draw();
+        // photos manquantes des premiers résultats, en arrière-plan
+        const need = offList.filter(f => !f.img && f.code && f.kcal != null).slice(0, 8);
+        let k = 0;
+        const worker = async () => { while (k < need.length) { const f = need[k++]; if (await fetchPhoto(f) && $('#searchRes')) draw(); } };
+        worker(); worker(); worker();
       }, 350);
     };
     inp.addEventListener('input', () => { q = inp.value; showEmpty = false; runOFF(); });
@@ -1991,7 +2026,7 @@
     const pc = () => PIECES[unit];
     const defQty = () => MU(unit) ? (f.serving || 100) : pc() ? (f[pc().last] || 1) : 1;
     openSheet(`
-      <div class="head">${f.img ? `<img src="${esc(f.img)}" alt="">` : ''}
+      <div class="head" id="foodHead">${thumb(f, true)}
         <div style="flex:1"><h3>${esc(f.name)}</h3><p class="soft">${esc(f.brand || '')}${f.brand ? ' · ' : ''}${CAT_NAME[catOf(f)]}</p></div>
         <button class="star ${f.fav ? 'on' : ''}" id="favBtn" aria-label="Favori">${ico('star', 20, true)}</button></div>
       ${(() => { const a = analyze(f); return a ? `<div class="verdict ${a.verdict[0]}"><div class="row"><span class="soft">Qualité pour ta sèche</span><span class="qb ${a.verdict[0]}">${a.verdict[1]}</span></div><div class="qscale">${['q1', 'q2', 'q3', 'q4', 'q5'].map(q => `<i class="${q} ${q === a.verdict[0] ? 'on' : ''}"></i>`).join('')}</div><p>${a.why}</p><div class="chips">${tagsHtml(a)}</div></div>` : ''; })()}
@@ -2018,6 +2053,7 @@
         ${f.key in S.foods ? `<button class="btn danger" id="forget" aria-label="Oublier cet aliment">${ico('trash')}</button>` : ''}
         ${edit ? '<button class="btn ghost" type="button" data-close>Annuler</button>' : ''}
         <button class="btn primary" id="addBtn" style="flex:1">${edit ? 'Enregistrer' : `Ajouter à ${esc(dayLabel(day).toLowerCase())}`}</button></div>`);
+    if (!f.img && f.code) fetchPhoto(f).then(url => { const h = $('#foodHead'); if (url && h && h.firstElementChild) h.firstElementChild.outerHTML = thumb(f, true); });
     const pieceG = () => num($('#piece').value);
     const calc = () => {
       const q = num($('#qty').value) || 0;
