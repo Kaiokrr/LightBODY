@@ -1,6 +1,6 @@
 // Cache de l'app pour qu'elle s'ouvre hors ligne. Open Food Facts n'est jamais mis en cache.
-const CACHE = 'lightbody-v30';
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'data.js', 'vendor/barcode-detector.js', 'vendor/zxing_reader.wasm', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-180.png'];
+const CACHE = 'lightbody-v31';
+const FILES = ['./', 'index.html', 'style.css?v=31', 'app.js?v=31', 'data.js?v=31', 'vendor/barcode-detector.js', 'vendor/zxing_reader.wasm', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-180.png'];
 
 self.addEventListener('install', e => {
   // un fichier manquant ne doit pas bloquer l'installation
@@ -19,7 +19,8 @@ self.addEventListener('fetch', e => {
   if (url.origin !== location.origin) return; // réseau direct pour l'API
   // Réseau d'abord (pour recevoir les mises à jour), cache en secours
   e.respondWith(
-    fetch(e.request).then(r => {
+    // no-cache : on redemande toujours au serveur la dernière version (évite un mélange ancien/nouveau)
+    fetch(e.request, { cache: 'no-cache' }).then(r => {
       const copy = r.clone();
       caches.open(CACHE).then(c => c.put(e.request, copy));
       return r;

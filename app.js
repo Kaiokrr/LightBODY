@@ -2,7 +2,18 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '30';
+  const APP_VERSION = '31';
+  // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
+  (() => {
+    const sh = document.getElementById('sheet');
+    if (sh && !document.getElementById('sheetBody')) {
+      const old = sh.innerHTML;
+      sh.innerHTML = '<div class="grab" id="sheetGrab" role="button" aria-label="Fermer (glisser vers le bas)"><i></i></div><div class="sheet-body" id="sheetBody"></div>';
+      document.getElementById('sheetBody').innerHTML = old;
+    }
+    const main = document.querySelector('main');
+    if (main && !document.getElementById('view-foods')) main.insertAdjacentHTML('beforeend', '<section class="view" id="view-foods"></section>');
+  })();
   const D = window.LB_DATA;
   const ING = D.ingredients, RECIPES = D.recipes, STORES = D.stores;
   const RBY = Object.fromEntries(RECIPES.map(r => [r.id, r]));
@@ -693,8 +704,14 @@
     $('#daynav').hidden = view !== 'today';
     $('#dayLabel').textContent = dayLabel(day);
     $('#nextDay').disabled = day >= todayKey();
-    const C = compute();
-    ({ today: renderToday, calendar: renderCalendar, coach: renderCoach, shop: renderShop, progress: renderProgress, profile: renderProfile, foods: renderFoods })[view](C);
+    const fn = { today: renderToday, calendar: renderCalendar, coach: renderCoach, shop: renderShop, progress: renderProgress, profile: renderProfile, foods: renderFoods }[view];
+    try { fn(compute()); }
+    catch (err) {
+      console.error(err);
+      const el = document.getElementById('view-' + view);
+      if (el) el.innerHTML = `<div class="card"><h3>Oups, un souci d’affichage</h3><p class="soft">Tes données sont intactes. Touche le bouton pour recharger l’appli.</p>
+        <p class="hint">${esc(String(err && err.message || err)).slice(0, 160)}</p><button class="btn primary" onclick="location.reload()">Recharger</button></div>`;
+    }
   }
 
   function activityCard(k, C) {
@@ -1304,6 +1321,7 @@
   // Glisser vers le bas depuis la barre du haut pour fermer le panneau
   (() => {
     const sheet = $('#sheet'), grab = $('#sheetGrab');
+    if (!sheet || !grab) return;
     let y0 = null, t0 = 0, dy = 0;
     const start = y => { y0 = y; t0 = Date.now(); dy = 0; sheet.style.transition = 'none'; };
     const move = y => { if (y0 == null) return; dy = Math.max(0, y - y0); sheet.style.transform = `translateY(${dy}px)`; $('#sheetBg').style.opacity = String(Math.max(0.2, 1 - dy / 400)); };
