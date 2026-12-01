@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '28';
+  const APP_VERSION = '29';
   const D = window.LB_DATA;
   const ING = D.ingredients, RECIPES = D.recipes, STORES = D.stores;
   const RBY = Object.fromEntries(RECIPES.map(r => [r.id, r]));
@@ -733,7 +733,7 @@
     const C = compute(), w = C.w || 70;
     const x = { type: 'muscu', min: 60, int: 'modere' };
     const draw = () => {
-      $('#sheet').innerHTML = `
+      $('#sheetBody').innerHTML = `
         <div><h3>Séance</h3><p class="soft">${esc(dayLabel(day))}</p></div>
         <div class="chips">${Object.entries(SPORTS).map(([k, v]) => `<button type="button" class="chip ${x.type === k ? 'on' : ''}" data-st="${k}">${v[1]}</button>`).join('')}</div>
         <div class="f"><span class="soft">Durée</span><div class="seg">${[20, 30, 45, 60, 90].map(m => `<button type="button" class="${x.min === m ? 'on' : ''}" data-sm="${m}">${m}′</button>`).join('')}</div></div>
@@ -1279,7 +1279,7 @@
   let onClose = null;
   function openSheet(html, close) {
     const prev = onClose; onClose = null; if (prev) prev();
-    $('#sheet').innerHTML = html; $('#sheet').scrollTop = 0;
+    $('#sheetBody').innerHTML = html; $('#sheet').scrollTop = 0;
     $('#sheet').classList.add('open'); $('#sheetBg').classList.add('open');
     document.documentElement.classList.add('sheet-open'); // bloque la page derrière : seul le panneau défile
     onClose = close || null;
@@ -1290,6 +1290,28 @@
     const f = onClose; onClose = null; if (f) f();
   }
   $('#sheetBg').addEventListener('click', closeSheet);
+  // Glisser vers le bas depuis la barre du haut pour fermer le panneau
+  (() => {
+    const sheet = $('#sheet'), grab = $('#sheetGrab');
+    let y0 = null, t0 = 0, dy = 0;
+    const start = y => { y0 = y; t0 = Date.now(); dy = 0; sheet.style.transition = 'none'; };
+    const move = y => { if (y0 == null) return; dy = Math.max(0, y - y0); sheet.style.transform = `translateY(${dy}px)`; $('#sheetBg').style.opacity = String(Math.max(0.2, 1 - dy / 400)); };
+    const end = () => {
+      if (y0 == null) return;
+      const v = dy / Math.max(1, Date.now() - t0); // px/ms
+      sheet.style.transition = ''; $('#sheetBg').style.opacity = '';
+      y0 = null;
+      if (dy > 110 || v > 0.6) { sheet.style.transform = ''; closeSheet(); }
+      else sheet.style.transform = '';
+    };
+    grab.addEventListener('touchstart', e => start(e.touches[0].clientY), { passive: true });
+    grab.addEventListener('touchmove', e => { e.preventDefault(); move(e.touches[0].clientY); }, { passive: false });
+    grab.addEventListener('touchend', end); grab.addEventListener('touchcancel', end);
+    grab.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') return; start(e.clientY); grab.setPointerCapture(e.pointerId); });
+    grab.addEventListener('pointermove', e => { if (e.pointerType !== 'touch') move(e.clientY); });
+    grab.addEventListener('pointerup', e => { if (e.pointerType !== 'touch') end(); });
+    grab.addEventListener('click', () => { if (!dy) closeSheet(); });
+  })();
   document.addEventListener('toggle', e => {
     const d = e.target;
     if (d.tagName === 'DETAILS' && d.open) setTimeout(() => d.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 50);
@@ -1425,7 +1447,7 @@
     const draw = () => {
       const s0 = scaled(r, fac), extra = cookKcal(cook);
       const s = { ...s0, kcal: s0.kcal + extra };
-      $('#sheet').innerHTML = `
+      $('#sheetBody').innerHTML = `
         <div><h3>${esc(r.name)}</h3><div class="chips" style="margin-top:8px"><span class="badge">${ico('clock', 14)} ${r.time} min</span><span class="badge">${LEVEL_NAME[r.level]}</span><span class="badge">~${eur(s.cost)}</span></div></div>
         <div class="total"><b>${fmt(s.kcal)} kcal</b><span>${fmt(s.prot)} g de protéines${extra ? ` · dont ${extra} kcal de cuisson` : ''}</span></div>
         <div class="stepper"><button class="round" id="rMinus" aria-label="Moins">−</button><strong>×${fmt(fac, 2)} portion</strong><button class="round" id="rPlus" aria-label="Plus">+</button></div>
