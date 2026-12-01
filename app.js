@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '37';
+  const APP_VERSION = '38';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -1095,6 +1095,7 @@
             ${f.base === 'g' && f.serving ? line(`1 portion (${fmt(f.serving)} ${u})`, f.serving, f) : ''}
             ${f.base === 'g' && f.slice ? line(`1 tranche (${fmt(f.slice, 1)} ${u})`, f.slice, f) : ''}
             ${f.base === 'g' && f.tbsp ? line(`1 c. à soupe (${fmt(f.tbsp, 1)} ${u})`, f.tbsp, f) : ''}
+            ${f.base === 'g' && f.pieceW ? line(`1 pièce (${fmt(f.pieceW, 1)} ${u})`, f.pieceW, f) : ''}
           </div>
           ${a && a.tags.length ? `<div class="chips">${tagsHtml({ tags: a.tags.slice(0, 4) })}</div>` : ''}
         </button>`; };
@@ -2179,8 +2180,8 @@
     const pc = () => PIECES[unit];
     const defQty = () => MU(unit) ? (f.serving || 100) : pc() ? (f[pc().last] || 1) : 1;
     openSheet(`
-      <div class="head" id="foodHead">${thumb(f, true)}
-        <div style="flex:1"><h3>${esc(f.name)}</h3><p class="soft">${esc(f.brand || '')}${f.brand ? ' · ' : ''}${CAT_NAME[catOf(f)]}</p></div>
+      <div class="head" id="foodHead">${f.key in S.foods ? `<label class="thumbPick" title="Photo du produit"><input type="file" accept="image/*" capture="environment" id="foodPic" hidden><span id="foodThumb">${thumb(f, true)}</span>${f.img ? '' : '<span class="camBadge">📷</span>'}</label>` : thumb(f, true)}
+        <div style="flex:1"><h3>${esc(f.name)}</h3><p class="soft">${esc(f.brand || '')}${f.brand ? ' · ' : ''}${CAT_NAME[catOf(f)]}</p>${f.key in S.foods && !f.img ? '<p class="hint" id="foodPicHint" style="margin:2px 0 0">Touche l’icône pour ajouter une photo</p>' : ''}</div>
         <button class="star ${f.fav ? 'on' : ''}" id="favBtn" aria-label="Favori">${ico('star', 20, true)}</button></div>
       ${(() => { const a = analyze(f); return a ? `<div class="verdict ${a.verdict[0]}"><div class="row"><span class="soft">Qualité pour ta sèche</span><span class="qb ${a.verdict[0]}">${a.verdict[1]}</span></div><div class="qscale">${['q1', 'q2', 'q3', 'q4', 'q5'].map(q => `<i class="${q} ${q === a.verdict[0] ? 'on' : ''}"></i>`).join('')}</div><p>${a.why}</p><div class="chips">${tagsHtml(a)}</div></div>` : ''; })()}
       <div class="grid3">
@@ -2247,9 +2248,28 @@
     $('#pkgN').addEventListener('input', fromPkg); $('#pkgW').addEventListener('input', fromPkg);
     syncUnit(); if (ee?.pg && pc()) $('#piece').value = ee.pg; upd();
     $('#editFood').addEventListener('click', () => manualForm({ edit: f, back: edit }));
+    $('#foodPic')?.addEventListener('change', async e => {
+      const file = e.target.files[0]; if (!file) return;
+      try {
+        const img = await productThumb(file);
+        S.foods[f.key] = Object.assign(S.foods[f.key] || f, { img }); f = S.foods[f.key]; save();
+        $('#foodThumb').innerHTML = thumb(f, true); $('#foodHead .camBadge')?.remove(); $('#foodPicHint')?.remove();
+        toast('Photo ajoutée'); render();
+      } catch { toast('Photo illisible'); }
+      e.target.value = '';
+    });
+    // Mode (cuillère, tranche…) et poids retenus tout de suite pour un aliment déjà enregistré
+    const keepPrefs = () => {
+      if (!(f.key in S.foods) || edit) return;
+      const P = pc(), o = { unit }, w = pieceG();
+      if (P && w && w !== (unit === 'piece' ? guessPiece(f) : f[P.key])) { o[P.key] = w; o[P.key + 'Src'] = 'perso'; }
+      if (unit === 'tranche') { const n = num($('#pkgN').value), pw = num($('#pkgW').value); if (n) o.pkgSlices = n; if (pw) o.pkg = pw; }
+      Object.assign(S.foods[f.key], o); f = S.foods[f.key]; save();
+    };
+    $('#piece').addEventListener('change', keepPrefs); $('#pkgN').addEventListener('change', keepPrefs); $('#pkgW').addEventListener('change', keepPrefs);
     document.querySelectorAll('#sheet .seg [data-u]').forEach(b => b.addEventListener('click', () => {
       unit = b.dataset.u; document.querySelectorAll('#sheet .seg [data-u]').forEach(x => x.classList.toggle('on', x === b));
-      $('#qty').value = defQty(); syncUnit(); upd();
+      $('#qty').value = defQty(); syncUnit(); upd(); keepPrefs();
       if (pc() && !pieceG()) $('#piece').focus();
     }));
     $('#favBtn').addEventListener('click', () => {

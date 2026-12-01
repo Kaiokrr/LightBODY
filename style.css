@@ -482,3 +482,5 @@ html.kb-open .sheet.tall { height: calc(var(--vvh, 100dvh) - 12px); }
 .photoRow .btn{display:flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;font-size:14px;padding:12px 8px}
 .photoRow .hint{grid-column:1/-1;margin:0}
 input.ocr{background:rgba(124,92,255,.14);border-color:#7c5cff}
+.thumbPick{position:relative;cursor:pointer;flex:none}
+.thumbPick .camBadge{position:absolute;right:-6px;bottom:-6px;font-size:14px;background:#7c5cff;border-radius:50%;width:24px;height:24px;display:grid;place-items:center;box-shadow:0 0 0 2px var(--bg,#0d0b14)}
