@@ -1720,6 +1720,17 @@
   const BASE_CAT = { viande: 'viande', poisson: 'poisson', frais: 'laitier', surgele: 'fruitsleg', legumes: 'fruitsleg', epicerie: 'feculents' };
   const BASE_CAT_FIX = { oeufs: 'oeufs', tofu: 'autre', huile: 'mg', soja: 'mg', pb: 'mg', amandes: 'autre', miel: 'sucre', chocolat: 'sucre', creme: 'laitier', coulis: 'mg', coco: 'mg', lentilles: 'feculents', poischiches: 'feculents', haricotsr: 'feculents', pdt: 'feculents', patatedouce: 'feculents', fruitsrouges: 'fruitsleg' };
   const PIECE_G = { oeufs: 60, banane: 120, pomme: 150, avocat: 170, citron: 100, tomate: 120, carotte: 80, oignon: 110, courgette: 250, concombre: 300, poivron: 160 };
+  // Poids moyen d'une pièce deviné d'après le nom (œufs, fruits…)
+  const PIECE_RE = [[/oeuf/, 60], [/banane/, 120], [/\bpommes?\b(?! de terre)/, 150], [/avocat/, 170], [/kiwi/, 75], [/orange/, 180],
+    [/clementine|mandarine/, 70], [/citron/, 100], [/poire/, 170], [/peche|nectarine/, 150], [/abricot/, 45], [/tomate(?! cerise)/, 120], [/carotte/, 80]];
+  function guessPiece(f) {
+    if (f.pieceW) return f.pieceW;
+    if (f.cat === 'oeufs') return 60;
+    const n = norm(f.name);
+    if (/coulis|jus|compote|sauce|confiture|sirop|puree|chips|biscuit|yaourt|gateau|tarte/.test(n)) return null;
+    for (const [re, g] of PIECE_RE) if (re.test(n)) return g;
+    return null;
+  }
   // Aliments de base intégrés (non emballés : œufs, fruits, légumes, viandes…)
   function baseFood(id) {
     const x = ING[id];
@@ -1878,11 +1889,11 @@
     const ee = edit?.e;
     // g et ml : même calcul (1 ml ≈ 1 g), seule l'unité affichée change
     const MU = u => u === 'g' || u === 'ml';
-    const UNITS = isG ? [['g', 'g'], ['ml', 'ml'], ...(f.serving ? [['portion', 'portion']] : []), ...(f.pieceW ? [['piece', 'pièce']] : []), ['tranche', 'tranche'], ['cas', 'c. à soupe']] : [['portion', 'portion']];
+    const UNITS = isG ? [['g', 'g'], ['ml', 'ml'], ...(f.serving ? [['portion', 'portion']] : []), ['piece', 'pièce'], ['tranche', 'tranche'], ['cas', 'c. à soupe']] : [['portion', 'portion']];
     const fixMass = u => u === 'g' && f.liquid ? 'ml' : u;
     let unit = ee?.u && UNITS.some(u => u[0] === fixMass(ee.u)) ? fixMass(ee.u)
       : isG && f.unit && UNITS.some(u => u[0] === fixMass(f.unit)) ? fixMass(f.unit)
-      : (isG ? (f.pieceW ? 'piece' : f.serving ? 'portion' : (f.liquid ? 'ml' : 'g')) : 'portion');
+      : (isG ? (guessPiece(f) ? 'piece' : f.serving ? 'portion' : (f.liquid ? 'ml' : 'g')) : 'portion');
     const UU = () => MU(unit) ? unit : U(f);
     const pc = () => PIECES[unit];
     const defQty = () => MU(unit) ? (f.serving || 100) : pc() ? (f[pc().last] || 1) : 1;
@@ -1928,10 +1939,12 @@
       $('#pkgCalc').hidden = unit !== 'tranche';
       if (!P) return;
       $('#pieceLbl').textContent = `${P.w} (${UU()})`;
-      $('#piece').value = f[P.key] ?? '';
+      const known = unit === 'piece' ? guessPiece(f) : f[P.key];
+      $('#piece').value = known ?? '';
       $('#piece').placeholder = unit === 'cas' && f.liquid ? '15' : P.ph;
-      $('#pieceHint').textContent = f[P.key]
+      $('#pieceHint').textContent = known
         ? (f[P.key + 'Src'] === 'perso' ? 'Poids que tu as indiqué pour ce produit, modifiable.'
+          : unit === 'piece' && !f.pieceW ? 'Poids moyen d’une pièce (œuf moyen ≈ 60 g), modifiable si les tiens sont plus gros ou plus petits.'
           : unit === 'piece' && f.generic ? 'Poids moyen d’une pièce, modifiable si la tienne est plus grosse ou plus petite.'
           : unit === 'tranche' && f.pkg && f.pkgSlices && !f.servingText?.match(/tranche|slice/i) ? `Calculé depuis le paquet : ${fmt(f.pkg)} ${UU()} ÷ ${f.pkgSlices} tranches.`
           : 'Poids trouvé sur Open Food Facts, modifiable si besoin.')
@@ -1967,7 +1980,7 @@
       if (P && !pieceG()) { $('#piece').focus(); return toast(`Indique le poids d’une ${{ cas: 'cuillère', tranche: 'tranche', piece: 'pièce' }[unit]}`); }
       const extra = { last: Date.now(), unit };
       if (unit === 'ml') extra.liquid = true; else if (unit === 'g') extra.liquid = false;
-      if (P) { extra[P.last] = c.q; if (pieceG() !== f[P.key]) { extra[P.key] = pieceG(); extra[P.key + 'Src'] = 'perso'; } }
+      if (P) { extra[P.last] = c.q; if (pieceG() !== (unit === 'piece' ? guessPiece(f) : f[P.key])) { extra[P.key] = pieceG(); extra[P.key + 'Src'] = 'perso'; } else if (unit === 'piece' && !f.pieceW) extra.pieceW = pieceG(); }
       if (unit === 'tranche') { const n = num($('#pkgN').value), w = num($('#pkgW').value); if (n) extra.pkgSlices = n; if (w) extra.pkg = w; }
       S.foods[f.key] = Object.assign(S.foods[f.key] || {}, f, extra);
       rememberCook(cook); const cl = cookLabel(cook);
