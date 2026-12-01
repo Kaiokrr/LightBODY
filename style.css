@@ -484,3 +484,5 @@ html.kb-open .sheet.tall { height: calc(var(--vvh, 100dvh) - 12px); }
 input.ocr{background:rgba(124,92,255,.14);border-color:#7c5cff}
 .thumbPick{position:relative;cursor:pointer;flex:none}
 .thumbPick .camBadge{position:absolute;right:-6px;bottom:-6px;font-size:14px;background:#7c5cff;border-radius:50%;width:24px;height:24px;display:grid;place-items:center;box-shadow:0 0 0 2px var(--bg,#0d0b14)}
+.warnline{margin:0;padding:10px 12px;border-radius:12px;background:rgba(255,170,60,.12);color:#ffc26b;font-size:14px;line-height:1.4}
+.bilan .stat span{font-size:12.5px}

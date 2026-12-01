@@ -13,6 +13,8 @@ Une web app gratuite pour suivre tes calories et tes protéines, scanner tes pro
 
 <p align="center"><img src="docs/screens.png" alt="Écrans Jour, Calendrier, Conseils et Courses (données d'exemple)" width="100%"></p>
 
+- Objectif au choix : sèche, maintien ou prise de masse, avec bilan IMC + % de gras et qualité des aliments adaptée.
+
 ## Pourquoi
 
 Le poids sur la balance ne dit pas tout. lightBODY part de ton **% de gras** : il calcule le poids que tu devrais atteindre pour le % visé, en gardant ta masse musculaire. Il met en avant le **tour de taille**, l'indicateur le plus fiable pour savoir si tu perds vraiment du gras.

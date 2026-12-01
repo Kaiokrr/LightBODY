@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '39';
+  const APP_VERSION = '40';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -25,7 +25,7 @@
   // ---------- Stockage ----------
   const KEY = 'lightbody.v1', OPKEY = 'lightbody.op';
   const blank = () => ({
-    profile: { sex: 'm', age: null, height: null, activity: 1.375, rate: 0.005, targetBf: 15 },
+    profile: { sex: 'm', age: null, height: null, activity: 1.375, rate: 0.005, targetBf: 15, goal: 'seche', gainRate: 0.0025, targetW: null },
     override: { kcal: null, prot: null },
     measures: [], foods: {}, log: {},
     prices: {},              // ing -> store -> {p, d} (prix perso par paquet)
@@ -125,24 +125,75 @@
     }
     return bf > 2 && bf < 70 ? bf : null;
   }
-  function compute() {
-    const p = S.profile, L = latest();
+  function compute(pp) {
+    const p = pp || S.profile, L = latest();
     const w = L.w ?? null;
     const bf = bodyFat(p.sex, p.height, L.waist, L.neck, L.hip);
     const lbm = w && bf != null ? w * (1 - bf / 100) : null;
     let bmr = null, tdee = null, kcal = null, prot = null, deficit = null;
+    const goal = p.goal || 'seche';
     if (w && p.height && p.age) {
       bmr = 10 * w + 6.25 * p.height - 5 * p.age + (p.sex === 'f' ? -161 : 5);
       tdee = bmr * p.activity;
-      deficit = w * p.rate * 7700 / 7;
+      // deficit > 0 en sèche, 0 en maintien, < 0 (surplus) en prise de masse
+      deficit = goal === 'seche' ? w * p.rate * 7700 / 7 : goal === 'masse' ? -w * (p.gainRate || 0.0025) * 7700 / 7 : 0;
       kcal = Math.round(Math.max(tdee - deficit, bmr, p.sex === 'f' ? 1200 : 1500) / 10) * 10;
     }
-    if (lbm) prot = Math.round(lbm * 2.2 / 5) * 5; else if (w) prot = Math.round(w * 1.8 / 5) * 5;
-    const targetW = lbm && p.targetBf ? lbm / (1 - p.targetBf / 100) : null;
-    const toLose = targetW && w ? w - targetW : null;
-    const weeks = toLose > 0 ? Math.log(targetW / w) / Math.log(1 - p.rate) : null;
+    if (goal === 'masse') { if (lbm) prot = Math.round(lbm * 2.2 / 5) * 5; else if (w) prot = Math.round(w * 1.8 / 5) * 5; }
+    else if (lbm) prot = Math.round(lbm * (goal === 'seche' ? 2.2 : 2) / 5) * 5; else if (w) prot = Math.round(w * 1.8 / 5) * 5;
+    let targetW = null, toLose = null, weeks = null, toGain = null;
+    if (goal === 'masse') {
+      const h = p.height / 100, normalLow = h ? 18.5 * h * h : null;
+      targetW = p.targetW || (w && h ? Math.max(w + 3, 22 * h * h) : null);
+      toGain = targetW && w ? targetW - w : null;
+      weeks = toGain > 0 ? Math.log(targetW / w) / Math.log(1 + (p.gainRate || 0.0025)) : null;
+    } else if (goal === 'seche') {
+      targetW = lbm && p.targetBf ? lbm / (1 - p.targetBf / 100) : null;
+      toLose = targetW && w ? w - targetW : null;
+      weeks = toLose > 0 ? Math.log(targetW / w) / Math.log(1 - p.rate) : null;
+    }
     const K = S.override.kcal || kcal, P = S.override.prot || prot;
-    return { w, bf, lbm, bmr, tdee, deficit, targetW, toLose, weeks, kcalAuto: kcal, protAuto: prot, kcal: K, prot: P, K: K || 2000, P: P || 130, hasTargets: !!K };
+    return { goal, w, bf, lbm, bmr, tdee, deficit, targetW, toLose, toGain, weeks, kcalAuto: kcal, protAuto: prot, kcal: K, prot: P, K: K || 2000, P: P || 130, hasTargets: !!K };
+  }
+
+  // ---------- Bilan corporel (IMC + % de gras) et objectif ----------
+  const GOAL = () => S.profile.goal || 'seche';
+  const GOALS = { seche: 'Sèche', maintien: 'Maintien', masse: 'Prise de masse' };
+  const GOAL_FOR = { seche: 'ta sèche', maintien: 'ton maintien', masse: 'ta prise de masse' };
+  function bilan(C, p) {
+    p = p || S.profile;
+    const w = C.w, h = p.height ? p.height / 100 : null;
+    if (!w || !h) return null;
+    const imc = w / (h * h);
+    const imcC = imc < 16.5 ? ['bad', 'Maigreur sévère'] : imc < 18.5 ? ['warn', 'Maigreur'] : imc < 25 ? ['good', 'Corpulence normale']
+      : imc < 30 ? ['warn', 'Surpoids (enrobé)'] : imc < 35 ? ['bad', 'Obésité modérée'] : imc < 40 ? ['bad', 'Obésité sévère'] : ['bad', 'Obésité morbide'];
+    const f = p.sex === 'f', bf = C.bf;
+    const bfC = bf == null ? null : bf < (f ? 14 : 6) ? ['warn', 'Très sec (minimum vital)'] : bf < (f ? 21 : 14) ? ['good', 'Athlétique']
+      : bf < (f ? 25 : 18) ? ['good', 'En forme'] : bf < (f ? 32 : 25) ? ['warn', 'Moyen'] : ['bad', 'Élevé'];
+    const lowBf = bf != null && bf < (f ? 25 : 18), highBf = bf != null && bf >= (f ? 32 : 25);
+    const notes = [];
+    if (imc >= 25 && lowBf) notes.push('Ton IMC dit surpoids mais ton % de gras est bas : c’est du muscle, pas du gras. Fie-toi au % de gras.');
+    if (imc < 25 && highBf) notes.push('IMC normal mais % de gras élevé : peu de muscle pour ton poids. La muscu + une petite sèche t’aideront plus que perdre du poids.');
+    const reco = imc < 18.5 ? 'masse' : (highBf || (bf == null && imc >= 25)) ? 'seche' : bf != null && bf < (f ? 18 : 10) ? 'masse' : 'maintien';
+    const goal = p.goal || 'seche', warn = [];
+    if (goal === 'seche' && imc < 18.5) warn.push('Tu es déjà en maigreur : une sèche n’est pas conseillée. Passe en maintien ou en prise de masse.');
+    else if (goal === 'seche' && bf != null && bf < (f ? 16 : 8)) warn.push('Ton % de gras est déjà très bas : sécher plus devient risqué (fatigue, hormones). Vise le maintien.');
+    if (goal === 'masse' && (imc >= 30 || (bf != null && bf >= (f ? 32 : 25)))) warn.push('Ton % de gras ou ton IMC est déjà élevé : une prise de masse ajouterait surtout du gras. Commence par une sèche.');
+    else if (goal === 'masse' && ((bf != null && bf >= (f ? 30 : 20)) || (bf == null && imc >= 27))) warn.push(`Tu dépasses ${f ? '30' : '20'} % de gras${bf == null ? ' (estimé par l’IMC)' : ''} : la prise de masse commence à faire trop de gras. Fais une petite sèche de 4–6 semaines puis reprends.`);
+    return { imc, imcC, bf, bfC, normal: [18.5 * h * h, 24.9 * h * h], notes, reco, warn };
+  }
+  function bilanHtml(C, p) {
+    const b = bilan(C, p); if (!b) return '';
+    const tone = { good: 'green', warn: 'orange', bad: 'red' };
+    return `<div class="card bilan"><div class="row"><h3>Ton bilan</h3><span class="muted">poids ${fmt(C.w, 1)} kg</span></div>
+      <div class="grid2">
+        <div class="stat"><b class="${tone[b.imcC[0]]}">${fmt(b.imc, 1)}</b><span>IMC · ${b.imcC[1]}</span></div>
+        <div class="stat"><b class="${b.bfC ? tone[b.bfC[0]] : ''}">${b.bf != null ? fmt(b.bf, 1) + ' %' : '–'}</b><span>${b.bfC ? '% de gras · ' + b.bfC[1] : 'mesure taille + cou pour le % de gras'}</span></div>
+      </div>
+      <p class="hint">Poids « normal » pour ta taille : ${fmt(b.normal[0], 0)} à ${fmt(b.normal[1], 0)} kg (IMC 18,5–25). L’IMC ne voit pas la différence entre muscle et gras.</p>
+      ${b.notes.map(n => `<p class="soft">${n}</p>`).join('')}
+      ${b.warn.map(n => `<p class="warnline">⚠️ ${n}</p>`).join('')}
+      <p class="soft">Objectif conseillé : <b>${GOALS[b.reco]}</b>${b.reco === 'maintien' ? ' (ou prise de masse si tu veux plus de muscle)' : ''}${b.reco === ((p || S.profile).goal || 'seche') ? ' ✓' : ''}</p></div>`;
   }
 
   // ---------- Activité du jour (sport + pas) ----------
@@ -202,27 +253,30 @@
     } else {
       const diff = t.kcal - C.K, pct = diff / C.K;
       if (Math.abs(pct) <= 0.1) {
-        out.push(`<b>Dans la cible</b> : ${fmt(t.kcal)} kcal pour ${fmt(C.K)} (${sgn(diff)}). C'est exactement ce qu'il faut pour perdre du gras régulièrement.`);
+        out.push(`<b>Dans la cible</b> : ${fmt(t.kcal)} kcal pour ${fmt(C.K)} (${sgn(diff)}). ${{ seche: 'C\'est exactement ce qu\'il faut pour perdre du gras régulièrement.', maintien: 'Parfait pour garder ton poids.', masse: 'Pile ce qu\'il faut pour prendre du muscle sans trop de gras.' }[GOAL()]}`);
       } else if (diff > 0) {
         out.push(`<b>${fmt(diff)} kcal au-dessus</b> de ta cible (${fmt(t.kcal)} / ${fmt(C.K)}). ` +
-          (C.deficit && diff > C.deficit
+          (GOAL() === 'masse' ? (pct > 0.25 ? 'Gros surplus : au-delà de ta cible, le surplus part surtout en gras, pas en muscle.' : 'Léger surplus en plus, rien de grave.')
+            : C.deficit > 0 && diff > C.deficit
             ? 'Ça annule ton déficit du jour : pas de perte de gras ce jour-là. Un écart isolé ne change rien sur la semaine, l\'important est de reprendre normalement le lendemain, sans compenser en mangeant trop peu.'
             : 'Tu restes quand même proche de ta maintenance, donc l\'impact est faible.'));
       } else if (t.kcal < C.K * 0.6 && t.n <= 2) {
         out.push(`Seulement <b>${fmt(t.kcal)} kcal</b> avec ${t.n} aliment${t.n > 1 ? 's' : ''} noté${t.n > 1 ? 's' : ''} : journal probablement incomplet. Si c'est vraiment tout ce que tu as mangé, c'est beaucoup trop peu.`);
       } else {
         out.push(`<b>${fmt(-diff)} kcal en dessous</b> de ta cible (${fmt(t.kcal)} / ${fmt(C.K)}). ` +
-          (pct < -0.25 ? 'Un gros déficit ponctuel passe, mais répété il fait fondre du muscle, fatigue et provoque des fringales.' : 'Léger excès de déficit, rien de grave.'));
+          (GOAL() === 'masse' ? 'Pas assez pour ta prise de masse : sans surplus, ton corps n\'a pas de quoi construire du muscle. Ajoute une collation dense (avoine, banane, beurre de cacahuète, fromage blanc).'
+            : GOAL() === 'maintien' ? (pct < -0.25 ? 'Bien en dessous de ta maintenance : tu vas perdre du poids si ça se répète.' : 'Un peu en dessous, rien de grave.')
+            : pct < -0.25 ? 'Un gros déficit ponctuel passe, mais répété il fait fondre du muscle, fatigue et provoque des fringales.' : 'Léger excès de déficit, rien de grave.'));
       }
       const pr = t.prot / C.P;
-      if (pr >= 0.9) out.push(`<b>Protéines au top</b> : ${fmt(t.prot)} g sur ${fmt(C.P)} g. C'est ce qui protège tes muscles pendant la sèche.`);
+      if (pr >= 0.9) out.push(`<b>Protéines au top</b> : ${fmt(t.prot)} g sur ${fmt(C.P)} g. ${GOAL() === 'masse' ? 'C\'est ce qui construit le muscle.' : GOAL() === 'seche' ? 'C\'est ce qui protège tes muscles pendant la sèche.' : 'Tes muscles sont bien nourris.'}`);
       else if (pr >= 0.7) out.push(`Protéines un peu justes : ${fmt(t.prot)} g sur ${fmt(C.P)} g. Il manquait environ ${fmt(C.P - t.prot)} g, soit un skyr ou trois œufs.`);
-      else out.push(`<b>Protéines trop basses</b> : ${fmt(t.prot)} g sur ${fmt(C.P)} g (${fmt(pr * 100)} %). C'est la priorité pour garder ton muscle : vise une source de protéines à chaque repas.`);
+      else out.push(`<b>Protéines trop basses</b> : ${fmt(t.prot)} g sur ${fmt(C.P)} g (${fmt(pr * 100)} %). C'est la priorité pour ${GOAL() === 'masse' ? 'construire' : 'garder'} ton muscle : vise une source de protéines à chaque repas.`);
       const lim = t.es.filter(e => { const v = entryVerdict(e); return v && (v[0] === 'q1' || v[0] === 'q2'); });
       const top = t.es.filter(e => { const v = entryVerdict(e); return v && (v[0] === 'q5' || v[0] === 'q4'); });
       const dq = dayQuality(k);
       if (dq) out.push(`<b>Qualité de ce que tu as mangé : <span class="qtxt ${dq[0]}">${dq[1]}</span></b> (moyenne de tes aliments selon leurs calories).`);
-      if (lim.length) out.push(`<b>À surveiller</b> : ${lim.slice(0, 3).map(e => esc(e.name)).join(', ')}${lim.length > 3 ? '…' : ''} (${fmt(lim.reduce((a, e) => a + e.kcal, 0))} kcal). Peu de protéines pour leurs calories : réduis les quantités ou remplace-les par une option plus protéinée.`);
+      if (lim.length) out.push(`<b>À surveiller</b> : ${lim.slice(0, 3).map(e => esc(e.name)).join(', ')}${lim.length > 3 ? '…' : ''} (${fmt(lim.reduce((a, e) => a + e.kcal, 0))} kcal). ${GOAL() === 'masse' ? 'Plutôt sucré, gras ou transformé : garde-les en petite part et préfère des calories de qualité.' : 'Peu de protéines pour leurs calories : réduis les quantités ou remplace-les par une option plus protéinée.'}`);
       if (top.length && top.length >= t.n / 2) out.push(`Bons choix : ${top.slice(0, 3).map(e => esc(e.name)).join(', ')}${top.length > 3 ? '…' : ''}.`);
       if (t.n >= 2) {
         const big = [...t.es].sort((a, b) => b.kcal - a.kcal)[0];
@@ -267,7 +321,7 @@
     for (let k = mon; k <= to; k = addDays(k, 1)) { const q = dayQuality(k); if (q) { wqs += QSCORE[q[0]]; wqn++; } }
     const wq = wqn ? QLABEL[Math.round(wqs / wqn)] : null;
     let v, text; const actions = [];
-    const expected = C.w ? C.w * S.profile.rate : null;
+    const G = GOAL(), expected = C.w ? C.w * (G === 'masse' ? S.profile.gainRate || 0.0025 : G === 'seche' ? S.profile.rate : 0) : null;
     if (days === 0) {
       v = ['gray', 'En cours'];
       text = 'La semaine vient de commencer : le récap se remplit jour après jour et le bilan complet arrive dimanche soir.';
@@ -277,26 +331,42 @@
       actions.push('Note tes repas au moins 5 jours sur 7, même approximativement.');
     } else {
       const KT = st.avgT ?? C.K, dk = st.avgK - KT;
-      if (dk > KT * 0.08) v = ['red', 'Au-dessus de la cible'];
-      else if (dk < -KT * 0.15) v = ['orange', 'Déficit trop fort'];
-      else if (st.avgP < C.P * 0.8) v = ['orange', 'Protéines à revoir'];
-      else if (dW != null && dW > 0.3) v = ['orange', 'Poids en hausse'];
-      else v = ['green', 'Bonne semaine'];
+      if (G === 'masse') {
+        if (dk < -KT * 0.08) v = ['red', 'Sous la cible'];
+        else if (dk > KT * 0.15) v = ['orange', 'Surplus trop fort'];
+        else if (st.avgP < C.P * 0.8) v = ['orange', 'Protéines à revoir'];
+        else if (dW != null && dW < -0.2) v = ['orange', 'Poids en baisse'];
+        else v = ['green', 'Bonne semaine'];
+      } else {
+        if (dk > KT * 0.08) v = ['red', 'Au-dessus de la cible'];
+        else if (dk < -KT * 0.15) v = ['orange', G === 'seche' ? 'Déficit trop fort' : 'Trop peu mangé'];
+        else if (st.avgP < C.P * 0.8) v = ['orange', 'Protéines à revoir'];
+        else if (dW != null && (G === 'seche' ? dW > 0.3 : Math.abs(dW) > 0.6)) v = ['orange', dW > 0 ? 'Poids en hausse' : 'Poids en baisse'];
+        else v = ['green', 'Bonne semaine'];
+      }
       text = `Moyenne ${fmt(st.avgK)} kcal (${sgn(dk)} vs cible) et ${fmt(st.avgP)} g de protéines. ${st.green} jour${st.green > 1 ? 's' : ''} dans la cible sur ${st.logged} noté${st.logged > 1 ? 's' : ''}.`;
       if (wq) text += ` Qualité des aliments : <span class="qtxt ${wq[0]}">${wq[1]}</span>.`;
       if (wq && QSCORE[wq[0]] <= 2) actions.push('Qualité des aliments faible : remplace les produits sucrés ou gras par des options riches en protéines (onglet Aliments, tri par qualité).');
       if (dW != null) {
         text += ` Poids moyen ${sgn(dW, 1)} kg vs la semaine d'avant`;
-        text += expected ? ` (rythme visé : −${fmt(expected, 1)} kg).` : '.';
+        text += expected ? ` (rythme visé : ${G === 'masse' ? '+' : '−'}${fmt(expected, 1)} kg).` : '.';
       }
       if (dWaist != null) text += ` Tour de taille ${sgn(dWaist, 1)} cm.`;
-      if (dk > KT * 0.08) actions.push(`Reviens vers ${fmt(KT)} kcal : remplace un plat riche (fromage, huile, sauces) par une option protéinée et des légumes.`);
+      if (G === 'masse') {
+        if (dk < -KT * 0.08) actions.push(`Monte vers ${fmt(KT)} kcal : ajoute une collation dense (avoine + lait, banane + beurre de cacahuète, fromage blanc + granola).`);
+        if (dk > KT * 0.15) actions.push('Surplus trop gros : le surplus en trop devient du gras. Reviens vers ta cible.');
+        if (st.avgP < C.P * 0.8) actions.push(`Ajoute ~${fmt(C.P - st.avgP)} g de protéines par jour : skyr, œufs, poulet ou thon.`);
+        if (dW != null && expected && dW > expected * 2.5) actions.push('Tu prends plus vite que prévu : retire 100–150 kcal pour limiter le gras.');
+        if (dW != null && dW <= 0 && dk >= -KT * 0.05 && st.logged >= 5) actions.push('Poids stable malgré la cible respectée : ajoute 150 kcal par jour.');
+        if (!actions.length) actions.push('Continue comme ça et progresse sur tes charges à la muscu. Pèse-toi chaque semaine.');
+      }
+      if (G !== 'masse' && dk > KT * 0.08) actions.push(`Reviens vers ${fmt(KT)} kcal : remplace un plat riche (fromage, huile, sauces) par une option protéinée et des légumes.`);
       if (st.red >= 2) actions.push(`${st.red} jours très au-dessus : repère quand ça arrive (soirée, week-end, resto) et prévois un plat léger ces jours-là.`);
-      if (dk < -KT * 0.15) actions.push(`Remonte d'environ ${fmt(Math.min(-dk, 400) / 10 * 10)} kcal par jour : trop de déficit fait perdre du muscle et finit en craquage.`);
-      if (st.avgP < C.P * 0.8) actions.push(`Ajoute ~${fmt(C.P - st.avgP)} g de protéines par jour : skyr, fromage blanc, œufs ou thon en collation.`);
-      if (dW != null && expected && dW < -expected * 2) actions.push('Tu perds plus vite que prévu : ajoute 100–150 kcal pour préserver ton muscle.');
-      if (dW != null && dW >= 0 && dk <= KT * 0.05 && st.logged >= 5) actions.push('Poids stable malgré une semaine propre : attends une 2e semaine (eau), puis retire 150 kcal ou ajoute 2 000 pas/jour.');
-      if (!actions.length) actions.push('Continue exactement comme ça. Pense à te mesurer (poids + tour de taille) en début de semaine.');
+      if (G !== 'masse' && dk < -KT * 0.15) actions.push(`Remonte d'environ ${fmt(Math.min(-dk, 400) / 10 * 10)} kcal par jour : trop de déficit fait perdre du muscle et finit en craquage.`);
+      if (G !== 'masse' && st.avgP < C.P * 0.8) actions.push(`Ajoute ~${fmt(C.P - st.avgP)} g de protéines par jour : skyr, fromage blanc, œufs ou thon en collation.`);
+      if (G === 'seche' && dW != null && expected && dW < -expected * 2) actions.push('Tu perds plus vite que prévu : ajoute 100–150 kcal pour préserver ton muscle.');
+      if (G === 'seche' && dW != null && dW >= 0 && dk <= KT * 0.05 && st.logged >= 5) actions.push('Poids stable malgré une semaine propre : attends une 2e semaine (eau), puis retire 150 kcal ou ajoute 2 000 pas/jour.');
+      if (G !== 'masse' && !actions.length) actions.push('Continue exactement comme ça. Pense à te mesurer (poids + tour de taille) en début de semaine.');
     }
     if (days > 0 && !S.measures.some(m => m.d >= mon && m.d <= sun)) actions.push('Aucune mesure cette semaine : pèse-toi et mesure ton tour de taille un matin à jeun.');
     return { mon, sun, st, dW, dWaist, v, text, actions: actions.slice(0, 3), done: sun < today, wq };
@@ -330,12 +400,17 @@
   }
 
   // ---------- Analyse d'un aliment : bon ou pas pour la sèche ----------
-  function analyze(f) {
+  function analyze(f, goal) {
     if (!f || f.kcal == null) return null;
+    goal = goal || GOAL();
     const tags = [], liq = !!f.liquid, perG = f.base === 'g', k = f.kcal, pr = f.prot || 0, n = f.nut || {};
     const protPct = k > 0 ? pr * 4 / k : (pr > 0 ? 1 : 0); // part des calories venant des protéines
     let score = 0;
-    if (perG) {
+    if (goal === 'masse') return analyzeMass(f, tags, liq, perG, k, pr, n, protPct);
+    if (perG && goal === 'maintien') {
+      if (k >= (liq ? 70 : 400) && protPct < .15) { tags.push(['warn', 'Très calorique']); score -= 1; }
+      else if (k >= (liq ? 45 : 250)) tags.push(['info', 'Assez calorique']);
+    } else if (perG) {
       if (k <= (liq ? 20 : 40)) { tags.push(['good', 'Faible en calories']); score += 1; }
       else if (k >= (liq ? 70 : 400)) { tags.push(['bad', 'Très calorique']); score -= protPct >= .25 ? 0 : 2; }
       else if (k >= (liq ? 45 : 250)) tags.push(['warn', 'Assez calorique']);
@@ -357,11 +432,47 @@
     // Qualité sur 5 niveaux, par rapport à ce que l'aliment apporte pour ses calories
     const verdict = score >= 2.5 ? ['q5', 'Excellent'] : score >= 1 ? ['q4', 'Bon'] : score >= 0 ? ['q3', 'Moyen'] : score >= -1.5 ? ['q2', 'Faible'] : ['q1', 'Mauvais'];
     const why = {
-      q5: 'Beaucoup de protéines pour ses calories, peu de sucre et de gras : parfait pour perdre du gras en gardant ton muscle.',
-      q4: 'Bon apport pour ses calories : un bon choix pour ta sèche.',
+      q5: goal === 'seche' ? 'Beaucoup de protéines pour ses calories, peu de sucre et de gras : parfait pour perdre du gras en gardant ton muscle.' : 'Beaucoup de protéines pour ses calories, peu de sucre et de gras : excellent choix.',
+      q4: `Bon apport pour ses calories : un bon choix pour ${GOAL_FOR[goal]}.`,
       q3: 'Rien de spécial, ni très intéressant ni à éviter : ça passe si les quantités suivent.',
-      q2: 'Peu de protéines pour ses calories : ça rentre dans une sèche, mais en petite quantité.',
+      q2: goal === 'seche' ? 'Peu de protéines pour ses calories : ça rentre dans une sèche, mais en petite quantité.' : 'Peu de protéines pour ses calories : à manger en petite quantité.',
       q1: 'Beaucoup de calories pour peu de protéines (souvent sucré ou gras) : à garder pour un écart de temps en temps.'
+    }[verdict[0]];
+    return { tags, verdict, why, score };
+  }
+  // Prise de masse : les calories ne sont plus un défaut si elles viennent d'aliments de qualité
+  function analyzeMass(f, tags, liq, perG, k, pr, n, protPct) {
+    let score = 0;
+    const healthyFat = n.fat != null && n.fat > 10 && (n.sat == null || n.sat / n.fat < .3);
+    const fiber = n.fiber != null && n.fiber >= 3;
+    const satBad = n.sat != null && n.sat > 8 && !(n.fat && n.sat / n.fat < .3);
+    const junk = (n.sugar != null && n.sugar > (liq ? 11.25 : 22.5)) || f.nova === 4 || satBad;
+    if (perG) {
+      if (k >= (liq ? 60 : 300) && !junk && (healthyFat || fiber || protPct >= .15)) { tags.push(['good', 'Dense et nutritif']); score += 1.5; }
+      else if (k >= (liq ? 60 : 300)) tags.push(['info', 'Calorique']);
+      else if (k <= (liq ? 20 : 40)) tags.push(['info', 'Peu calorique']);
+    }
+    if (protPct >= .5) { tags.push(['good', 'Très riche en protéines']); score += 2.5; }
+    else if (protPct >= .3 || (perG && pr >= 20)) { tags.push(['good', 'Riche en protéines']); score += 1.5; }
+    else if (protPct >= .12 || (perG && pr >= 8)) { tags.push(['good', 'Source de protéines']); score += 1; }
+    else if (protPct < .05 && k > 30) { tags.push(['warn', 'Pauvre en protéines']); score -= .5; }
+    if (healthyFat) tags.push(['good', 'Bonnes graisses']);
+    if (n.sugar != null && n.sugar > (liq ? 11.25 : 22.5)) { tags.push(['bad', 'Très sucré']); score -= 1.5; }
+    else if (n.sugar != null && n.sugar > (liq ? 5 : 12)) tags.push(['warn', 'Sucré']);
+    if (satBad) { tags.push(['bad', 'Riche en graisses saturées']); score -= 1; }
+    else if (n.sat != null && n.sat > 5) { tags.push(['warn', 'Graisses saturées']); score -= .5; }
+    if (n.fiber != null && n.fiber >= 6) { tags.push(['good', 'Riche en fibres']); score += .5; }
+    else if (fiber) tags.push(['good', 'Source de fibres']);
+    if (n.salt != null && n.salt > 1.5) tags.push(['warn', 'Salé']);
+    if (f.nova === 4) { tags.push(['warn', 'Ultra-transformé']); score -= 1; }
+    if (f.ns) { tags.push([f.ns <= 'b' ? 'good' : f.ns === 'c' ? 'info' : 'warn', `Nutri-Score ${f.ns.toUpperCase()}`]); score += f.ns <= 'b' ? .5 : f.ns >= 'd' ? -.5 : 0; }
+    const verdict = score >= 2.5 ? ['q5', 'Excellent'] : score >= 1 ? ['q4', 'Bon'] : score >= 0 ? ['q3', 'Moyen'] : score >= -1.5 ? ['q2', 'Faible'] : ['q1', 'Mauvais'];
+    const why = {
+      q5: 'Des calories utiles et des protéines : parfait pour prendre du muscle.',
+      q4: 'Bon apport pour ta prise de masse.',
+      q3: 'Correct, sans plus : ça complète bien un repas.',
+      q2: 'Des calories, mais de qualité moyenne (sucre, gras saturés ou ultra-transformé) : en petite part.',
+      q1: 'Malbouffe : des calories vides qui font surtout du gras. À garder pour un écart.'
     }[verdict[0]];
     return { tags, verdict, why, score };
   }
@@ -542,7 +653,13 @@
     const st = windowStats(addDays(today, -7), addDays(today, -1), C);
     if (!C.hasTargets) out.push(['info', 'Complète ton profil', 'Âge, taille et une première mesure de poids, et je peux calculer tes cibles et te conseiller.']);
     if (st.logged < 3) out.push(['info', 'Plus de données = meilleurs conseils', `Seulement ${st.logged} jour${st.logged > 1 ? 's' : ''} noté${st.logged > 1 ? 's' : ''} sur les 7 derniers. Note tes repas au moins 5 jours sur 7.`]);
-    else {
+    else if (GOAL() === 'masse') {
+      const KT = st.avgT ?? C.K, dk = st.avgK - KT;
+      if (dk < -KT * 0.08) out.push(['bad', `${sgn(dk)} kcal par jour en moyenne`, 'Sur 7 jours tu es sous ta cible : sans surplus, pas de prise de muscle. Ajoute une collation dense (avoine, banane, beurre de cacahuète, oléagineux, fromage blanc).']);
+      else if (dk > KT * 0.15) out.push(['warn', `Surplus trop gros (+${fmt(dk)} kcal/j)`, 'Au-delà de ta cible, le surplus part surtout en gras. Reviens vers ta cible.']);
+      else out.push(['good', 'Calories bien gérées', `Moyenne ${fmt(st.avgK)} kcal pour ${fmt(KT)} visées sur les 7 derniers jours.`]);
+      if (st.avgP < C.P * 0.8) out.push(['warn', 'Protéines trop basses', `${fmt(st.avgP)} g/j en moyenne pour ${fmt(C.P)} g. Ajoute une portion de protéines à chaque repas.`]);
+    } else {
       const KT = st.avgT ?? C.K, dk = st.avgK - KT;
       if (dk > KT * 0.08) out.push(['bad', `+${fmt(dk)} kcal par jour en moyenne`, 'Sur 7 jours tu es au-dessus de ta cible, donc pas de vrai déficit. Privilégie les plats riches en protéines et en légumes, et méfie-toi de l\'huile, du fromage et des sauces.']);
       else if (dk < -KT * 0.15) out.push(['warn', `Tu manges trop peu (${sgn(dk)} kcal/j)`, 'Un déficit trop gros fait perdre du muscle et finit souvent en craquage. Remonte vers ta cible.']);
@@ -551,9 +668,16 @@
       if (st.red >= 2) out.push(['warn', `${st.red} grosses journées cette semaine`, 'Regarde dans le calendrier quels jours ça arrive pour anticiper (soirées, week-end).']);
     }
     const yk = addDays(today, -1), ys = status(yk, C);
-    if (ys === 'red' && totals(yk).kcal > dayC(yk, C).K) out.push(['info', 'Hier au-dessus ? Pas de panique', 'Ne compense pas en mangeant très peu aujourd\'hui : reprends ta cible normale, et ajoute 20–30 min de marche si tu veux.']);
+    if (GOAL() !== 'masse' && ys === 'red' && totals(yk).kcal > dayC(yk, C).K) out.push(['info', 'Hier au-dessus ? Pas de panique', 'Ne compense pas en mangeant très peu aujourd\'hui : reprends ta cible normale, et ajoute 20–30 min de marche si tu veux.']);
     const w1 = avgWeight(addDays(today, -6), today), w2 = avgWeight(addDays(today, -13), addDays(today, -7)), w3 = avgWeight(addDays(today, -20), addDays(today, -14));
-    if (w1 != null && w2 != null && C.w) {
+    if (GOAL() === 'masse' && w1 != null && w2 != null && C.w) {
+      const d = w1 - w2, exp = C.w * (S.profile.gainRate || 0.0025);
+      if (d > exp * 2.5) out.push(['warn', 'Prise trop rapide', `${sgn(d, 1)} kg en une semaine : au-delà du rythme visé c'est surtout du gras. Retire 100–150 kcal.`]);
+      else if (d >= exp * 0.4) out.push(['good', 'Pile dans le rythme', `${sgn(d, 1)} kg sur la moyenne de la semaine. Continue.`]);
+      else if (w3 != null && w1 <= w3 + 0.1) out.push(['warn', 'Poids qui ne monte pas', 'Ton poids moyen stagne depuis 2 semaines : ajoute 150 kcal par jour.']);
+    }
+    const bl = bilan(C); if (bl) bl.warn.forEach(t => out.unshift(['warn', 'Attention à ton objectif', t]));
+    if (GOAL() === 'seche' && w1 != null && w2 != null && C.w) {
       const d = w1 - w2, exp = C.w * S.profile.rate;
       if (d < -exp * 2) out.push(['warn', 'Perte trop rapide', `${sgn(d, 1)} kg en une semaine. Au-delà de ~1 % par semaine tu risques de perdre du muscle : ajoute 100–150 kcal.`]);
       else if (d <= -exp * 0.5) out.push(['good', 'Pile dans le rythme', `${sgn(d, 1)} kg sur la moyenne de la semaine. Continue.`]);
@@ -568,7 +692,8 @@
     const act = S.profile.activity;
     if ([0, 2, 4].includes(wd)) return {
       t: 'Séance muscu (40 min)',
-      p: act >= 1.55 ? 'Garde ta séance habituelle et vise des charges stables : en sèche, l\'objectif est de garder ta force.' : 'Full body : squats 4×10, pompes 4×max, rowing haltère ou sac à dos 4×12, fentes 3×10, gainage 3×40 s. La muscu dit à ton corps de garder le muscle.'
+      p: GOAL() === 'masse' ? 'Vise la progression : ajoute un peu de charge ou une répétition chaque semaine. Sans entraînement, le surplus devient du gras.'
+        : act >= 1.55 ? 'Garde ta séance habituelle et vise des charges stables : en sèche, l\'objectif est de garder ta force.' : 'Full body : squats 4×10, pompes 4×max, rowing haltère ou sac à dos 4×12, fentes 3×10, gainage 3×40 s. La muscu dit à ton corps de garder le muscle.'
     };
     if (wd === 6) return { t: 'Repos actif', p: 'Au moins 6 000 pas et 10 min d\'étirements. Le repos fait partie du progrès.' };
     return { t: 'Cardio léger', p: 'Marche active 45 min ou 8 000–10 000 pas. C\'est le moyen le plus simple d\'augmenter ta dépense sans avoir plus faim.' };
@@ -749,7 +874,7 @@
     const a = S.activity[k] || {}, sessions = a.sessions || [], w = C.w || 70;
     const filled = hasActivity(k);
     const isToday = k === todayKey();
-    const brk = C.act ? `<p class="hint">Cible ${fmt(C.K)} = base ${fmt(C.act.base)}${C.act.steps ? ` + pas ${fmt(C.act.steps * SPORT_SHARE)}` : ''}${C.act.sess ? ` + sport ${fmt(C.act.sess * SPORT_SHARE)}` : ''} − déficit ${fmt(C.act.deficit)}. Sport et pas comptés à 75 %.</p>`
+    const brk = C.act ? `<p class="hint">Cible ${fmt(C.K)} = base ${fmt(C.act.base)}${C.act.steps ? ` + pas ${fmt(C.act.steps * SPORT_SHARE)}` : ''}${C.act.sess ? ` + sport ${fmt(C.act.sess * SPORT_SHARE)}` : ''}${C.act.deficit > 0 ? ` − déficit ${fmt(C.act.deficit)}` : C.act.deficit < 0 ? ` + surplus ${fmt(-C.act.deficit)}` : ''}. Sport et pas comptés à 75 %.</p>`
       : S.override.kcal && filled ? '<p class="hint">Tu as fixé tes calories à la main dans le profil : l’activité ne change pas ta cible.</p>' : '';
     if (!filled) return `
       <div class="card act ${isToday ? 'ask' : ''}">
@@ -1119,7 +1244,8 @@
 
   function renderProgress(C) {
     const p = S.profile, m = S.measures.find(x => x.d === todayKey()) || {};
-    const ringPct = C.bf != null && p.targetBf ? clamp((p.targetBf / C.bf), 0, 1) : 0;
+    const G = C.goal;
+    const ringPct = G === 'masse' ? (C.w && C.targetW ? clamp(C.w / C.targetW, 0, 1) : 0) : G === 'maintien' ? (C.w ? 1 : 0) : C.bf != null && p.targetBf ? clamp((p.targetBf / C.bf), 0, 1) : 0;
     const circ = 2 * Math.PI * 42;
     $('#view-progress').innerHTML = `
       <div><div class="title">Progrès</div><div class="subtitle">${S.measures.length ? `Dernière mesure : ${esc(dayLabel([...S.measures].sort((a, b) => b.d.localeCompare(a.d))[0].d).toLowerCase())}` : 'Aucune mesure pour l’instant'}</div></div>
@@ -1128,8 +1254,12 @@
           <div class="ring"><svg viewBox="0 0 100 100" role="img" aria-label="${C.bf != null ? fmt(C.bf, 1) + ' % de gras' : 'pas encore estimé'}"><circle class="t" cx="50" cy="50" r="42"/><circle class="b" cx="50" cy="50" r="42" stroke-dasharray="${circ}" stroke-dashoffset="${circ * (1 - ringPct)}"/></svg>
             <div><strong>${C.bf != null ? fmt(C.bf, 1) : '–'}</strong><span>% de gras</span></div></div>
           <div style="display:flex;flex-direction:column;gap:4px">
-            <span class="soft">Objectif ${fmt(p.targetBf)} %</span>
-            ${C.bf == null ? `<span class="soft">${!p.height ? 'Renseigne ta taille dans le profil, puis ' : ''}ajoute poids, tour de taille et tour de cou${p.sex === 'f' ? ' (+ hanches)' : ''}.</span>`
+            <span class="soft">${GOALS[G]}${G === 'seche' ? ` · objectif ${fmt(p.targetBf)} %` : G === 'masse' && C.targetW ? ` · objectif ${fmt(C.targetW, 1)} kg` : ''}</span>
+            ${G === 'masse' ? (!C.w ? '<span class="soft">Ajoute ton poids ci-dessous.</span>'
+              : C.toGain > 0 ? `<b class="sora" style="font-size:22px;line-height:1.15">+${fmt(C.toGain, 1)} kg à prendre</b><span class="muted">${C.weeks ? `≈ ${fmt(Math.ceil(C.weeks))} semaines au rythme choisi` : ''}</span>`
+              : `<b class="sora green" style="font-size:20px">Objectif atteint 🎉</b><span class="muted">Monte ton poids visé dans le profil, ou passe en maintien.</span>`)
+            : G === 'maintien' ? `<b class="sora" style="font-size:20px;line-height:1.15">Garde ton poids</b><span class="muted">À ±1 kg près, en gardant ou gagnant du muscle.</span>`
+            : C.bf == null ? `<span class="soft">${!p.height ? 'Renseigne ta taille dans le profil, puis ' : ''}ajoute poids, tour de taille et tour de cou${p.sex === 'f' ? ' (+ hanches)' : ''}.</span>`
               : C.toLose > 0 ? `<b class="sora" style="font-size:22px;line-height:1.15">−${fmt(C.toLose, 1)} kg de gras</b><span class="muted">${C.weeks ? `≈ ${fmt(Math.ceil(C.weeks))} semaines au rythme choisi` : ''}</span>`
               : `<b class="sora green" style="font-size:20px">Objectif atteint 🎉</b><span class="muted">Baisse ton % visé dans le profil pour continuer.</span>`}
           </div>
@@ -1139,6 +1269,7 @@
           <div class="stat"><b>${C.lbm ? fmt(C.lbm, 1) : '–'}</b><span>kg maigre</span></div>
           <div class="stat"><b class="green">${C.targetW ? fmt(C.targetW, 1) : '–'}</b><span>kg cible</span></div>
         </div>
+        ${G !== 'seche' && C.bf != null ? `<p class="hint">% de gras : ${fmt(C.bf, 1)} %. ${G === 'masse' ? 'Surveille-le : s’il monte trop, l’appli te le dira.' : ''}</p>` : ''}
         ${C.bf != null ? '<p class="hint">Estimation US Navy (±3–4 points) : regarde surtout la tendance.</p>' : ''}
       </div>
       <form class="card" id="measureForm">
@@ -1165,6 +1296,7 @@
 
   function renderProfile(C) {
     const p = profDraft || S.profile;
+    if (profDraft) C = compute(profDraft);
     const segBtns = (act, cur, opts) => opts.map(([v, l, s]) => `<button type="button" class="${String(cur) === String(v) ? 'on' : ''}" data-act="${act}" data-arg="${v}">${l}${s ? `<small>${s}</small>` : ''}</button>`).join('');
     $('#view-profile').innerHTML = `
       <div><div class="title">Profil</div><div class="subtitle">Tes cibles se recalculent à chaque mesure</div></div>
@@ -1173,19 +1305,23 @@
           <div><div class="sora acc" style="font-size:30px;font-weight:800">${fmt(C.kcal)}</div><div class="soft">kcal / jour${S.override.kcal ? ' (manuel)' : ''}</div></div>
           <div><div class="sora green" style="font-size:30px;font-weight:800">${fmt(C.prot)} g</div><div class="soft">protéines / jour${S.override.prot ? ' (manuel)' : ''}</div></div>
           <div><b style="font-size:17px">${fmt(C.tdee)}</b><div class="soft">maintenance estimée</div></div>
-          <div><b style="font-size:17px">−${fmt(C.deficit)}</b><div class="soft">déficit / jour</div></div></div>
-          <p class="hint">Protéines : ${C.lbm ? '2,2 g par kg de masse maigre' : '1,8 g par kg (ajoute tes mensurations pour affiner)'}, pour garder tes muscles pendant la sèche.</p>`
+          <div><b style="font-size:17px">${C.deficit > 0 ? '−' + fmt(C.deficit) : C.deficit < 0 ? '+' + fmt(-C.deficit) : '0'}</b><div class="soft">${C.deficit > 0 ? 'déficit' : C.deficit < 0 ? 'surplus' : 'écart'} / jour</div></div></div>
+          <p class="hint">${C.goal === 'masse' ? `Protéines : ${C.lbm ? '2,2 g par kg de masse maigre' : '1,8 g par kg'}, pour construire du muscle. Surplus modéré pour limiter le gras.` : C.goal === 'maintien' ? `Protéines : ${C.lbm ? '2 g par kg de masse maigre' : '1,8 g par kg'}. Calories = ta maintenance.` : `Protéines : ${C.lbm ? '2,2 g par kg de masse maigre' : '1,8 g par kg (ajoute tes mensurations pour affiner)'}, pour garder tes muscles pendant la sèche.`}</p>`
         : '<p class="soft">Remplis âge et taille, puis ajoute ton poids dans Progrès pour calculer tes cibles.</p>'}
       </div>
+      ${bilanHtml(C, p)}
       <form class="card" id="profileForm">
         <div class="f"><span class="soft">Sexe</span><div class="seg">${segBtns('psex', p.sex, [['m', 'Homme'], ['f', 'Femme']])}</div></div>
         <div class="grid3">
           <label class="f">Âge<input id="pAge" type="number" inputmode="numeric" value="${p.age ?? ''}"></label>
           <label class="f">Taille (cm)<input id="pHeight" type="number" inputmode="numeric" value="${p.height ?? ''}"></label>
-          <label class="f">% visé<input id="pTargetBf" type="number" inputmode="numeric" value="${p.targetBf ?? ''}"></label>
+          ${(p.goal || 'seche') === 'masse' ? `<label class="f">Poids visé (kg)<input id="pTargetW" type="number" inputmode="decimal" step="0.5" value="${p.targetW ?? ''}" placeholder="${C.w && p.height ? fmt(Math.max(C.w + 3, 22 * (p.height / 100) ** 2), 0) : 'auto'}"></label>`
+            : (p.goal || 'seche') === 'seche' ? `<label class="f">% visé<input id="pTargetBf" type="number" inputmode="numeric" value="${p.targetBf ?? ''}"></label>` : ''}
         </div>
+        <div class="f"><span class="soft">Ton objectif</span><div class="seg">${segBtns('pgoal', p.goal || 'seche', [['seche', 'Sèche', 'perdre du gras'], ['maintien', 'Maintien', 'garder'], ['masse', 'Prise de masse', 'muscle']])}</div></div>
         <div class="f"><span class="soft">Activité</span><div class="seg">${segBtns('pact', p.activity, [[1.2, 'Sédent.'], [1.375, 'Léger'], [1.55, 'Modéré'], [1.725, 'Élevé']])}</div></div>
-        <div class="f"><span class="soft">Rythme de perte</span><div class="seg">${segBtns('prate', p.rate, [[0.0025, 'Doux', '−0,25 %/sem'], [0.005, 'Normal', '−0,5 %/sem'], [0.0075, 'Rapide', '−0,75 %/sem']])}</div></div>
+        ${(p.goal || 'seche') === 'seche' ? `<div class="f"><span class="soft">Rythme de perte</span><div class="seg">${segBtns('prate', p.rate, [[0.0025, 'Doux', '−0,25 %/sem'], [0.005, 'Normal', '−0,5 %/sem'], [0.0075, 'Rapide', '−0,75 %/sem']])}</div></div>`
+          : (p.goal || 'seche') === 'masse' ? `<div class="f"><span class="soft">Rythme de prise</span><div class="seg">${segBtns('pgrate', p.gainRate || 0.0025, [[0.0025, 'Lent', '+0,25 %/sem · peu de gras'], [0.005, 'Normal', '+0,5 %/sem']])}</div></div>` : ''}
         <div class="grid2"><button class="btn ghost" type="button" data-act="discard">Annuler</button><button class="btn primary" type="submit">Enregistrer</button></div>
       </form>
       <form class="card" id="overrideForm">
@@ -1271,6 +1407,8 @@
     psex: v => { draft().sex = v; render(); },
     pact: v => { draft().activity = Number(v); render(); },
     prate: v => { draft().rate = Number(v); render(); },
+    pgrate: v => { draft().gainRate = Number(v); render(); },
+    pgoal: v => { draft().goal = v; render(); },
     export: () => {
       const blob = new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' });
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `lightbody-${todayKey()}.json`;
@@ -1291,7 +1429,9 @@
   let profDraft = null;
   function readProfileForm(target) {
     if (!$('#pAge')) return;
-    Object.assign(target, { age: num($('#pAge').value), height: num($('#pHeight').value), targetBf: num($('#pTargetBf').value) });
+    Object.assign(target, { age: num($('#pAge').value), height: num($('#pHeight').value) });
+    if ($('#pTargetBf')) target.targetBf = num($('#pTargetBf').value);
+    if ($('#pTargetW')) target.targetW = num($('#pTargetW').value);
   }
   function draft() { if (!profDraft) profDraft = { ...S.profile }; readProfileForm(profDraft); return profDraft; }
   document.addEventListener('submit', e => {
@@ -2183,7 +2323,7 @@
       <div class="head" id="foodHead">${f.key in S.foods ? `<label class="thumbPick" title="Photo du produit"><input type="file" accept="image/*" capture="environment" id="foodPic" hidden><span id="foodThumb">${thumb(f, true)}</span>${f.img ? '' : '<span class="camBadge">📷</span>'}</label>` : thumb(f, true)}
         <div style="flex:1"><h3>${esc(f.name)}</h3><p class="soft">${esc(f.brand || '')}${f.brand ? ' · ' : ''}${CAT_NAME[catOf(f)]}</p>${f.key in S.foods && !f.img ? '<p class="hint" id="foodPicHint" style="margin:2px 0 0">Touche l’icône pour ajouter une photo</p>' : ''}</div>
         <button class="star ${f.fav ? 'on' : ''}" id="favBtn" aria-label="Favori">${ico('star', 20, true)}</button></div>
-      ${(() => { const a = analyze(f); return a ? `<div class="verdict ${a.verdict[0]}"><div class="row"><span class="soft">Qualité pour ta sèche</span><span class="qb ${a.verdict[0]}">${a.verdict[1]}</span></div><div class="qscale">${['q1', 'q2', 'q3', 'q4', 'q5'].map(q => `<i class="${q} ${q === a.verdict[0] ? 'on' : ''}"></i>`).join('')}</div><p>${a.why}</p><div class="chips">${tagsHtml(a)}</div></div>` : ''; })()}
+      ${(() => { const a = analyze(f); return a ? `<div class="verdict ${a.verdict[0]}"><div class="row"><span class="soft">Qualité pour ${GOAL_FOR[GOAL()]}</span><span class="qb ${a.verdict[0]}">${a.verdict[1]}</span></div><div class="qscale">${['q1', 'q2', 'q3', 'q4', 'q5'].map(q => `<i class="${q} ${q === a.verdict[0] ? 'on' : ''}"></i>`).join('')}</div><p>${a.why}</p><div class="chips">${tagsHtml(a)}</div></div>` : ''; })()}
       <div class="grid3">
         <div class="stat"><b>${fmt(f.kcal)}</b><span>kcal / ${per(f)}</span></div>
         <div class="stat"><b class="green">${fmt(f.prot, 1)} g</b><span>prot. / ${per(f)}</span></div>
