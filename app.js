@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '45';
+  const APP_VERSION = '46';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -519,9 +519,110 @@
     plats: '<circle cx="12" cy="13" r="7"/><path d="M3 21h18M12 3v3"/>',
     autre: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>'
   };
+
+  // Icônes par type d'aliment (quand le produit n'a pas de photo) : [dessin, couleur]
+  const FOOD_ICON = {
+    poulet: ['<path d="M14.5 3.5a6 6 0 0 1 4.2 10.2c-1.6 1.6-3.7 2-5.6 1.3l-3 3a2.2 2.2 0 1 1-3.1 3.1 2.2 2.2 0 1 1-3.1-3.1l3-3c-.7-1.9-.3-4 1.3-5.6a6 6 0 0 1 6.3-5.9z" fill="currentColor" fill-opacity=".18"/><path d="M12.5 7.5c1-1 2.5-1.2 3.5-.5"/>', '#ffb38a'],
+    steak: ['<path d="M4 11c0-4.5 4-7.5 9-7.5S21 6 21 10.5c0 3-1.5 4.6-4 5.4-2.2.7-3 2.6-5.2 3.7C7.5 21.7 4 17 4 11z" fill="currentColor" fill-opacity=".18"/><circle cx="14" cy="10" r="2.2"/><path d="M8 9c.5-1.5 1.8-2.6 3.5-3"/>', '#ff8fa3'],
+    jambon: ['<path d="M5 6h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z" fill="currentColor" fill-opacity=".18"/><path d="M7 10c2 0 3 1.5 5 1.5S15 10 17 10M7 14c2 0 3 1.5 5 1.5s3-1.5 5-1.5"/>', '#f4a3c3'],
+    poisson: ['<path d="M2.5 12c3-5 9.5-6.5 13.5-3l5-3-1.5 6 1.5 6-5-3c-4 3.5-10.5 2-13.5-3z" fill="currentColor" fill-opacity=".18"/><circle cx="7.5" cy="11" r=".9" fill="currentColor"/><path d="M11 9.5c.8 1.6.8 3.4 0 5"/>', '#7dd3fc'],
+    crevette: ['<path d="M18 6c-5-2-12 1-12 7 0 3 2 5 5 5 2 0 3-1 3-2.5S13 13 11.5 13c-1 0-1.5.5-1.5 1" fill="currentColor" fill-opacity=".14"/><path d="M18 6l3-2M18 6l2.5 1.5M10 18l-2 3M12.5 17.5l.5 3M7 9.5l2.5 2M9.5 7.5l2 2.5M12.5 6.5l1.5 3"/>', '#ffab91'],
+    oeuf: ['<path d="M12 2.8c3.8 0 7 6 7 10.5a7 7 0 0 1-14 0C5 8.8 8.2 2.8 12 2.8z" fill="currentColor" fill-opacity=".12"/><circle cx="12" cy="14" r="3" fill="currentColor" fill-opacity=".55"/>', '#ffd166'],
+    lait: ['<path d="M8 8.5l2-4.5h4l2 4.5V20a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1z" fill="currentColor" fill-opacity=".14"/><path d="M8 8.5h8M10 4l-.5-1.5h5L14 4M8 13h8"/>', '#bfe0ff'],
+    yaourt: ['<path d="M5 9h14l-1.6 10.2a2 2 0 0 1-2 1.8H8.6a2 2 0 0 1-2-1.8z" fill="currentColor" fill-opacity=".16"/><path d="M4 9h16M7 9c0-3 2.3-5 5-5s5 2 5 5M9 14h6"/>', '#c7d2fe'],
+    fromage: ['<path d="M3 17.5 13 6l8 4v7.5z" fill="currentColor" fill-opacity=".2"/><path d="M3 17.5h18M13 6 3 17.5V20h18v-2.5"/><circle cx="12" cy="13.5" r="1.2"/><circle cx="16.5" cy="12" r=".9"/><circle cx="8.5" cy="18.8" r=".7"/>', '#fcd34d'],
+    beurre: ['<path d="M3 13l4-5h12l2 3v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" fill="currentColor" fill-opacity=".2"/><path d="M3 13h16l2-2M19 13v5"/>', '#fde68a'],
+    pain: ['<path d="M5 10.5A3.8 3.8 0 0 1 7 3.5h10a3.8 3.8 0 0 1 2 7V19a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 19z" fill="currentColor" fill-opacity=".18"/><path d="M9 9.5l1.5-1.5M12 11l2-2M14.5 13l1.5-1.5"/>', '#e9c46a'],
+    riz: ['<path d="M3 11.5h18a9 9 0 0 1-18 0z" fill="currentColor" fill-opacity=".16"/><path d="M7 8.5c.6-.8 1.6-1 2.3-.6M11 7.3c.7-.7 1.7-.8 2.4-.3M15 8.5c.5-.7 1.3-.9 2-.6M8 20.5h8"/>', '#f1e4c3'],
+    pates: ['<path d="M3 11.5h18a9 9 0 0 1-18 0z" fill="currentColor" fill-opacity=".16"/><path d="M6 11.5c0-2 1.5-3 3-3s3 1 3 3 1.5 3 3 3M9 11.5c0-1 .8-1.5 1.5-1.5s1.5.5 1.5 1.5M14 6l4-3.5M16 6.5l4-3"/>', '#f6c66b'],
+    cereales: ['<path d="M12 21V9"/><path d="M12 9c0-3 2-5 4-5 0 3-2 5-4 5zM12 9c0-3-2-5-4-5 0 3 2 5 4 5zM12 14c0-3 2-5 4-5 0 3-2 5-4 5zM12 14c0-3-2-5-4-5 0 3 2 5 4 5zM12 19c0-3 2-5 4-5 0 3-2 5-4 5zM12 19c0-3-2-5-4-5 0 3 2 5 4 5z" fill="currentColor" fill-opacity=".2"/>', '#e9c46a'],
+    patate: ['<path d="M6 8c2-4 9-5 12-2s2.5 9-1 12-11 2.5-12-2c-.4-2.6-.3-5.6 1-8z" fill="currentColor" fill-opacity=".2"/><circle cx="10" cy="10" r=".7" fill="currentColor"/><circle cx="15" cy="9.5" r=".7" fill="currentColor"/><circle cx="13" cy="15" r=".7" fill="currentColor"/>', '#d4a373'],
+    legumineuse: ['<path d="M7.5 4.5c3 0 4.5 2.5 3.5 5s-1 3.5 0 5.5-.5 5-3.5 5S3 17 3 12.5 4.5 4.5 7.5 4.5z" fill="currentColor" fill-opacity=".2"/><path d="M16.5 4.5c3 0 4.5 4.5 4.5 8s-1.5 7-4.5 7-4-2.5-3-5 1-3.5 0-5.5.5-4.5 3-4.5z" fill="currentColor" fill-opacity=".2"/>', '#e07a5f'],
+    pomme: ['<path d="M12 7.5c-2-1.6-6.5-1.2-7 3.2S7 20.5 10 20.5c1 0 1.3-.5 2-.5s1 .5 2 .5c3 0 5.5-5.4 5-9.8s-5-4.8-7-3.2z" fill="currentColor" fill-opacity=".2"/><path d="M12 7.5c0-2 1-3.5 3-4.2M12.5 6c-1.5-.3-3-1.5-3-3"/>', '#ff7a7a'],
+    banane: ['<path d="M5 14c4.5 3.5 11.5 1.5 14-8 .3-1 1.3-1.5 1.6-.4 1.4 5-2.6 12.7-9.6 13.4-3.3.3-5.6-1.4-6.9-3.5-.6-1 .2-2 .9-1.5z" fill="currentColor" fill-opacity=".22"/>', '#ffe066'],
+    fraise: ['<path d="M12 7c4 0 7 1.5 7 4.5 0 4.5-4 9.5-7 9.5s-7-5-7-9.5C5 8.5 8 7 12 7z" fill="currentColor" fill-opacity=".2"/><path d="M9 7l-1.5-2.5L10.5 6 12 3.5 13.5 6l3-1.5L15 7"/><circle cx="10" cy="11.5" r=".6" fill="currentColor"/><circle cx="14" cy="11.5" r=".6" fill="currentColor"/><circle cx="12" cy="15" r=".6" fill="currentColor"/>', '#ff6b8b'],
+    agrume: ['<circle cx="12" cy="12" r="8" fill="currentColor" fill-opacity=".18"/><circle cx="12" cy="12" r="5.5"/><path d="M12 6.5v11M6.5 12h11M8.1 8.1l7.8 7.8M15.9 8.1l-7.8 7.8"/>', '#ffc14d'],
+    legume: ['<path d="M8 15.5a3.2 3.2 0 0 1-1.3-6.1 4 4 0 0 1 5.3-3.6 3.8 3.8 0 0 1 5.5 2.6 3.2 3.2 0 0 1-.5 7.1z" fill="currentColor" fill-opacity=".22"/><path d="M12 15.5V21M9.5 21h5M10 15.5l2 2 2-2"/>', '#5fe3b0'],
+    carotte: ['<path d="M15.5 8.5c-3-3-9 4-11 11.5 7.5-2 14.5-8 11-11.5z" fill="currentColor" fill-opacity=".22"/><path d="M15 9l3-3M16 5l-.5-2.5M19 8l2.5.5M9 13.5l1.5 1.5M7 17l1.5 1"/>', '#ff9f45'],
+    tomate: ['<circle cx="12" cy="13" r="7.5" fill="currentColor" fill-opacity=".2"/><path d="M9 6.5l3 1.5 3-1.5M12 8V4.5"/>', '#ff6b6b'],
+    salade: ['<path d="M12 21c-5 0-8-4-8-8 2 1 3 .5 4-1 0 2 1.5 3 4 3s4-1 4-3c1 1.5 2 2 4 1 0 4-3 8-8 8z" fill="currentColor" fill-opacity=".22"/><path d="M12 15V8M12 8c-2-3-1-5 0-6 1 1 2 3 0 6"/>', '#7ee08a'],
+    noix: ['<path d="M12 3c4 0 6.5 4 6.5 9S16 21 12 21s-6.5-4-6.5-9S8 3 12 3z" fill="currentColor" fill-opacity=".2"/><path d="M12 3v18M8.5 8c1.2.6 2.3.8 3.5.8M8 14c1.4.6 2.6.8 4 .8M15.5 8c-1.2.6-2.3.8-3.5.8M16 14c-1.4.6-2.6.8-4 .8"/>', '#d4a373'],
+    pot: ['<path d="M7 7h10v12a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2z" fill="currentColor" fill-opacity=".2"/><path d="M6 4h12v3H6zM10 12h4"/>', '#d4a373'],
+    chocolat: ['<path d="M6 3h12v18H6z" fill="currentColor" fill-opacity=".2"/><path d="M6 9h12M6 15h12M12 3v18"/>', '#b08968'],
+    biscuit: ['<circle cx="12" cy="12" r="8.5" fill="currentColor" fill-opacity=".18"/><circle cx="9" cy="9.5" r="1" fill="currentColor"/><circle cx="14.5" cy="8.5" r="1" fill="currentColor"/><circle cx="14" cy="14.5" r="1" fill="currentColor"/><circle cx="8.5" cy="14.5" r="1" fill="currentColor"/>', '#e6b17e'],
+    gateau: ['<path d="M4 12h16v8H4z" fill="currentColor" fill-opacity=".2"/><path d="M4 15.5c2 1.3 4 1.3 5.3 0 1.4 1.3 4 1.3 5.4 0 1.3 1.3 3.3 1.3 5.3 0M12 12V8M12 8c-1-1-1-2.5 0-4 1 1.5 1 3 0 4M6 12V9.5h12V12"/>', '#f4a3c3'],
+    miel: ['<path d="M6 8h12v11a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2z" fill="currentColor" fill-opacity=".22"/><path d="M7 4h10v4H7zM10 8v3a1 1 0 0 0 2 0v-1"/>', '#fbbf24'],
+    huile: ['<path d="M10 2.5h4V6l2 3v11a1.5 1.5 0 0 1-1.5 1.5h-5A1.5 1.5 0 0 1 8 20V9l2-3z" fill="currentColor" fill-opacity=".2"/><path d="M8 12h8"/>', '#d9e45f'],
+    sauce: ['<path d="M9 9h6l1 2.5V20a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1v-8.5z" fill="currentColor" fill-opacity=".22"/><path d="M10 9V5h4v4M11 2.5h2V5h-2z"/>', '#ff6b6b'],
+    eau: ['<path d="M10 2.5h4v2.5l1.5 2.5V20a1.5 1.5 0 0 1-1.5 1.5h-4A1.5 1.5 0 0 1 8.5 20V7.5L10 5z" fill="currentColor" fill-opacity=".14"/><path d="M8.5 11h7M8.5 16h7"/>', '#7dd3fc'],
+    soda: ['<path d="M7 4.5c0-1 1-1.5 5-1.5s5 .5 5 1.5V19.5c0 1-1 1.5-5 1.5s-5-.5-5-1.5z" fill="currentColor" fill-opacity=".2"/><path d="M7 7.5h10M7 17h10"/>', '#ff7b7b'],
+    jus: ['<path d="M6 7h12l-1.5 13a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1z" fill="currentColor" fill-opacity=".2"/><path d="M6.5 11h11M14 7l2-4.5"/>', '#ffb347'],
+    cafe: ['<path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z" fill="currentColor" fill-opacity=".2"/><path d="M16 10.5h1.5a2.5 2.5 0 0 1 0 5H16M8 3.5c-.5 1 .5 1.5 0 3M12 3.5c-.5 1 .5 1.5 0 3M3 21h14"/>', '#c49a6c'],
+    proteine: ['<path d="M7 7h10l-1 13a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1z" fill="currentColor" fill-opacity=".2"/><path d="M8 3h8v4H8zM7.5 12h9"/>', '#b38bff'],
+    pizza: ['<path d="M3.5 6.5C9 3.5 15 3.5 20.5 6.5L12 21z" fill="currentColor" fill-opacity=".2"/><path d="M5 9.5c4.5-2 9.5-2 14 0"/><circle cx="10" cy="11.5" r="1" fill="currentColor"/><circle cx="14" cy="13" r="1" fill="currentColor"/><circle cx="12" cy="16.5" r=".8" fill="currentColor"/>', '#ffb35c'],
+    burger: ['<path d="M4 10a8 6 0 0 1 16 0z" fill="currentColor" fill-opacity=".2"/><path d="M3.5 13.5h17M4 17h16v1.5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM4 13.5c1.3 1.5 2.7 1.5 4 0 1.3 1.5 2.7 1.5 4 0 1.3 1.5 2.7 1.5 4 0 1.3 1.5 2.7 1.5 4 0"/>', '#ffb35c'],
+    sandwich: ['<path d="M3 15 12 5l9 10z" fill="currentColor" fill-opacity=".2"/><path d="M3 15v3h18v-3M5.5 15c1.5 1 3 1 4.5 0 1.5 1 3 1 4.5 0 1.5 1 3 1 4.5 0"/>', '#e9c46a'],
+    plat: ['<circle cx="12" cy="13" r="7.5" fill="currentColor" fill-opacity=".16"/><circle cx="12" cy="13" r="4"/><path d="M3 21h18"/>', '#ffb35c'],
+    soupe: ['<path d="M3 11h18a9 7 0 0 1-18 0z" fill="currentColor" fill-opacity=".2"/><path d="M8 7.5c-.5-1 .5-1.5 0-3M12 7.5c-.5-1 .5-1.5 0-3M16 7.5c-.5-1 .5-1.5 0-3M8 20.5h8"/>', '#ff9f45'],
+    bonbon: ['<path d="M8 12a4 4 0 1 0 8 0 4 4 0 0 0-8 0z" fill="currentColor" fill-opacity=".25"/><path d="M8 12 4 9v6zM16 12l4-3v6z"/>', '#f4a3c3'],
+    glace: ['<path d="M7 10a5 5 0 0 1 10 0z" fill="currentColor" fill-opacity=".22"/><path d="M7 10h10l-5 11z"/>', '#f9c6d3'],
+    autre: ['<circle cx="12" cy="12" r="8" fill="currentColor" fill-opacity=".14"/><path d="M9 12h6M12 9v6"/>', '#b9aed6']
+  };
+  // Mots du nom → icône (le premier qui correspond gagne)
+  const FOOD_ICON_RULES = [
+    [/\b(whey|proteine en poudre|shaker|isolat)/, 'proteine'],
+    [/\b(pizza)/, 'pizza'], [/\b(burger|hamburger|cheeseburger)/, 'burger'], [/\b(sandwich|croque|panini|wrap|kebab)/, 'sandwich'], [/\b(soupe|veloute|potage|bouillon)/, 'soupe'],
+    [/\b(crevette|gambas|crabe|homard|moule|surimi|calamar|poulpe|saint.jacques)/, 'crevette'],
+    [/\b(thon|saumon|cabillaud|colin|merlu|sardine|maquereau|truite|poisson|lieu|sole|dorade|bar |hareng|anchois|fletan|tilapia|panga)/, 'poisson'],
+    [/\b(jambon|bacon|lardon|saucisson|chorizo|salami|rillette|pate de|knack|saucisse)/, 'jambon'],
+    [/\b(poulet|dinde|volaille|canard|chapon|pintade|aiguillette|nugget|cordon)/, 'poulet'],
+    [/\b(boeuf|steak|bifteck|veau|agneau|mouton|porc|filet mignon|entrecote|bavette|viande|hache|roti|cote )/, 'steak'],
+    [/\b(oeuf|omelette)/, 'oeuf'],
+    [/\b(lait|milk|boisson lactee|lait d.amande|boisson vegetale)/, 'lait'],
+    [/\b(yaourt|yogourt|skyr|fromage blanc|faisselle|petits? suisses?|creme dessert|cottage|quark|kefir)/, 'yaourt'],
+    [/\b(beurre de cacahuetes?|beurre d.amandes?|pate a tartiner|nutella|confiture)/, 'pot'],
+    [/\b(fromage|emmental|comte|mozzarella|mozza|feta|cheddar|camembert|brie|chevre|parmesan|raclette|gruyere|roquefort|babybel|kiri|ricotta|mascarpone|halloumi)/, 'fromage'],
+    [/\b(beurre|margarine)/, 'beurre'],
+    [/\b(huile|vinaigre)/, 'huile'],
+    [/\b(ketchup|mayonnaise|moutarde|sauce|coulis|pesto|vinaigrette|sauce soja|harissa)/, 'sauce'],
+    [/\b(miel|sirop|sucre)/, 'miel'],
+    [/\b(chocolat|cacao|nesquik|ovomaltine|praline)/, 'chocolat'],
+    [/\b(glace|sorbet|esquimau)/, 'glace'],
+    [/\b(bonbon|confiserie|guimauve|haribo|chewing)/, 'bonbon'],
+    [/\b(gateau|brownie|muffin|cake|madeleine|croissant|brioche|viennoiserie|pain au chocolat|crepe|gaufre|donut|beignet|tarte|eclair|flan)/, 'gateau'],
+    [/\b(biscuit|cookie|sable|galette|petit beurre|bn\b|prince|barre)/, 'biscuit'],
+    [/\b(pain|baguette|toast|tortilla|biscotte|pita|bagel|wasa|cracotte|galettes de riz)/, 'pain'],
+    [/\b(pates|spaghetti|tagliatelle|penne|fusilli|macaroni|nouille|lasagne|ravioli|gnocchi|coquillette)/, 'pates'],
+    [/\b(riz|quinoa|semoule|boulgour|couscous|ebly|sarrasin)/, 'riz'],
+    [/\b(avoine|cereale|muesli|granola|flocon|corn flakes|ble |orge|epeautre)/, 'cereales'],
+    [/\b(pommes? de terre|patate|frite|puree|chips|rosti|potatoes)/, 'patate'],
+    [/\b(lentille|pois chiche|haricots? rouges?|haricots? blancs?|feve|soja|tofu|houmous|edamame)/, 'legumineuse'],
+    [/\b(amande|noix|noisette|cacahuete|pistache|cajou|graine|oleagineux|chia|lin)/, 'noix'],
+    [/\b(banane)/, 'banane'], [/\b(fraise|framboise|myrtille|cerise|fruits rouges|mure|cassis|raisin)/, 'fraise'],
+    [/\b(orange|citron|clementine|mandarine|pamplemousse|agrume)/, 'agrume'],
+    [/\b(pomme|poire|peche|abricot|prune|kiwi|mangue|ananas|melon|pasteque|fruit)/, 'pomme'],
+    [/\b(carotte|potiron|courge|butternut|patate douce)/, 'carotte'], [/\b(tomate)/, 'tomate'],
+    [/\b(salade|laitue|epinard|roquette|mache|chou|kale|endive)/, 'salade'],
+    [/\b(brocoli|courgette|haricots? verts?|poivron|concombre|aubergine|champignon|oignon|ail|poireau|legume|asperge|petits? pois|mais|ratatouille|poelee)/, 'legume'],
+    [/\b(cafe|the |infusion|cappuccino|latte|expresso)/, 'cafe'],
+    [/\b(jus|smoothie|nectar)/, 'jus'],
+    [/\b(coca|soda|limonade|ice tea|fanta|sprite|oasis|orangina|pepsi|schweppes|energy|red bull|monster|biere)/, 'soda'],
+    [/\b(eau|water|evian|vittel|cristaline)/, 'eau']
+  ];
+  const CAT_DEFAULT_ICON = { laitier: 'yaourt', viande: 'steak', poisson: 'poisson', oeufs: 'oeuf', feculents: 'cereales', fruitsleg: 'pomme', boissons: 'eau', sucre: 'biscuit', mg: 'huile', plats: 'plat', autre: 'autre' };
+  const iconCache = new Map();
+  function foodIcon(f) {
+    const k = (f.name || '') + '|' + catOf(f);
+    if (iconCache.has(k)) return iconCache.get(k);
+    const n = ' ' + norm(f.name || '') + ' ';
+    let id = (FOOD_ICON_RULES.find(([re]) => re.test(n)) || [])[1];
+    if (!id) id = CAT_DEFAULT_ICON[catOf(f)] || 'autre';
+    if (catOf(f) === 'boissons' && ['pomme', 'agrume', 'fraise'].includes(id)) id = 'jus';
+    iconCache.set(k, FOOD_ICON[id]); return FOOD_ICON[id];
+  }
   const thumb = (f, big) => f.img
     ? `<img class="thumb${big ? ' big' : ''}" src="${esc(f.img)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'thumb ph${big ? ' big' : ''}'}))">`
-    : `<span class="thumb ph${big ? ' big' : ''} c-${catOf(f)}" aria-hidden="true"><svg width="${big ? 28 : 20}" height="${big ? 28 : 20}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${CAT_ICON[catOf(f)] || CAT_ICON.autre}</svg></span>`;
+    : (() => { const [d, c] = foodIcon(f); return `<span class="thumb ph${big ? ' big' : ''}" style="color:${c};background:${c}1f" aria-hidden="true"><svg width="${big ? 32 : 24}" height="${big ? 32 : 24}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${d}</svg></span>`; })();
   // Photo manquante : on la cherche sur Open Food Facts (une fois par produit)
   const imgTried = new Set();
   async function fetchPhoto(f) {
@@ -2392,7 +2493,14 @@
       .then(j => (j.hits || []).map(h => ({ ...h, brands: txt(h.brands), product_name: txt(h.product_name_fr) || txt(h.product_name), generic_name_fr: txt(h.generic_name_fr) })));
     const cgi = fetch(`${OFF}/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page=${page}&page_size=60&lc=fr&sort_by=unique_scans_n&tagtype_0=states&tag_contains_0=contains&tag_0=en:nutrition-facts-completed&fields=${FIELDS}`, { signal })
       .then(r => r.ok ? r.json() : Promise.reject(r.status)).then(j => (j.products || []).map(p => ({ ...p, brands: txt(p.brands), product_name: txt(p.product_name_fr) || txt(p.product_name) })));
-    const res = await Promise.allSettled([sal, cgi]);
+    // même moteur trié par popularité : remonte les produits courants (blanc de poulet, aiguillettes…) au lieu des fiches nommées juste « Poulet »
+    const salPop = fetch(`https://search.openfoodfacts.org/search?q=${encodeURIComponent(q)}&page=${page}&page_size=60&langs=fr,en&sort_by=-unique_scans_n&fields=${FIELDS}`, { signal })
+      .then(r => r.ok ? r.json() : Promise.reject(r.status))
+      .then(j => (j.hits || []).map(h => ({ ...h, brands: txt(h.brands), product_name: txt(h.product_name_fr) || txt(h.product_name), generic_name_fr: txt(h.generic_name_fr) })));
+    // produits vendus en France, les plus scannés d'abord
+    const cgiFr = fetch(`${OFF}/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page=${page}&page_size=60&lc=fr&sort_by=unique_scans_n&tagtype_0=states&tag_contains_0=contains&tag_0=en:nutrition-facts-completed&tagtype_1=countries&tag_contains_1=contains&tag_1=en:france&fields=${FIELDS}`, { signal })
+      .then(r => r.ok ? r.json() : Promise.reject(r.status)).then(j => (j.products || []).map(p => ({ ...p, brands: txt(p.brands), product_name: txt(p.product_name_fr) || txt(p.product_name) })));
+    const res = await Promise.allSettled([cgiFr, salPop, sal, cgi]);
     if (signal.aborted) throw new DOMException('abort', 'AbortError');
     const ok = res.filter(x => x.status === 'fulfilled');
     if (!ok.length) throw new Error('offline');
@@ -2469,6 +2577,7 @@
     loadCiqual().then(() => { if ($('#searchRes')) draw(); }).catch(() => {});
     openSheet(`<h3>Rechercher un aliment</h3>
       <input id="searchInput" type="search" placeholder="ex : œufs, banane, skyr, coca zéro" autocomplete="off" enterkeyhint="search">
+      <div class="chips scrollx" id="srRefine"></div>
       <p class="hint" id="srHint">Les aliments déjà connus sont entourés de vert. Aliments génériques : table Ciqual de l’Anses.</p>
       <ul class="list" id="searchRes"></ul>`);
     $('#sheet').classList.add('tall');
@@ -2523,6 +2632,19 @@
         }
       } else if (!known.length) html = '<li class="empty">Tape le nom d’un aliment : œufs, banane, poulet, pain de mie, coca…</li>';
       el.innerHTML = html;
+      // pastilles pour affiner : les mots qui reviennent souvent avec ce que tu as tapé (blanc, filet, cuisse…)
+      const rf = $('#srRefine');
+      if (rf) {
+        const STOP = new Set(['avec', 'sans', 'pour', 'dans', 'sauce', 'nature', 'cuit', 'cuite', 'cuits', 'crue', 'crus', 'cru', 'frais', 'fraiche', 'aliment', 'moyen', 'preemballe', 'france', 'origine', 'marque', 'type', 'pack', 'format', 'tranches', 'viande', 'peau', 'label', 'rouge', 'crues', 'cuites', 'roti', 'rotie', 'roties', 'rotis', 'grille', 'grillee', 'grilles', 'poele', 'poelee', 'poeles', 'four', 'bouilli', 'bouillie', 'vapeur', 'entier', 'entiere', 'morceaux', 'decongele', 'surgele', 'surgeles', 'appertise', 'egoutte', 'reconstitue', 'deshydrate', 'chair']);
+        const cnt = new Map();
+        if (words.length) for (const f of lastResults) {
+          const toks = new Set(norm(f.name).split(/[^a-z]+/).filter(t => t.length >= 4 && !STOP.has(t) && !words.some(w => t.startsWith(w) || w.startsWith(t))));
+          toks.forEach(t => cnt.set(t, (cnt.get(t) || 0) + 1));
+        }
+        const top = [...cnt].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([t]) => t);
+        rf.innerHTML = top.map(t => `<button type="button" class="chip" data-rf="${esc(t)}">${esc(t[0].toUpperCase() + t.slice(1))}</button>`).join('');
+        rf.hidden = !top.length;
+      }
     };
     const runOFF = () => {
       clearTimeout(timer); if (ctrl) ctrl.abort();
@@ -2546,6 +2668,7 @@
     };
     inp.addEventListener('input', () => { q = inp.value; showEmpty = false; showMoreCq = false; offMore = false; runOFF(); });
     inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } });
+    $('#srRefine').onclick = e => { const b = e.target.closest('[data-rf]'); if (!b) return; inp.value = q = b.dataset.rf + ' ' + q.trim(); showEmpty = false; showMoreCq = false; offMore = false; runOFF(); };
     $('#searchRes').onclick = e => {
       if (e.target.closest('#srEmpty')) { showEmpty = true; draw(); return; }
       if (e.target.closest('#srMoreCq')) { showMoreCq = true; draw(); return; }

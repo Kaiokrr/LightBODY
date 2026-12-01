@@ -606,11 +606,11 @@ input.ocr{background:rgba(124,92,255,.14);border-color:#7c5cff}
 .cal button.out { opacity: .3; background: transparent; }
 .cal button.today:not(.sel) { box-shadow: inset 0 0 0 1px var(--line2); }
 .cal button.s-green, .cal button.s-orange, .cal button.s-red { color: var(--ink); }
-.cal button.s-green { background: rgba(47, 211, 154, .18); border-color: transparent; }
-.cal button.s-orange { background: rgba(255, 159, 46, .18); border-color: transparent; }
-.cal button.s-red { background: rgba(255, 77, 109, .18); border-color: transparent; }
-.cal button.sel { color: #12091f; border: 2px solid rgba(255, 255, 255, .55); }
-.cal button.sel i.vq { box-shadow: none; background: #12091f !important; }
+.cal button.s-green { background: rgba(47, 211, 154, .38); border-color: transparent; }
+.cal button.s-orange { background: rgba(255, 159, 46, .40); border-color: transparent; }
+.cal button.s-red { background: rgba(255, 77, 109, .42); border-color: transparent; }
+.cal button.sel { color: #12091f; border: 2px solid rgba(255, 255, 255, .7); }
+.cal button.sel i.vq { width: 10px; height: 10px; box-shadow: 0 0 0 2px #12091f; }
 .legendbox summary { list-style: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 12px; color: var(--soft); padding: 0 4px; cursor: pointer; }
 .legendbox summary::-webkit-details-marker { display: none; }
 .legendbox summary span { display: inline-flex; align-items: center; gap: 6px; }
