@@ -430,3 +430,11 @@ input[type="time"]::-webkit-calendar-picker-indicator, input[type="date"]::-webk
 .seg.units button { min-height: 38px; }
 
 [hidden] { display: none !important; }
+
+/* Panneaux : défilement fiable (iPhone), même quand on déplie une section */
+.sheet { max-height: 92vh; max-height: 92dvh; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+.sheet > * { flex-shrink: 0; }
+html.sheet-open, html.sheet-open body { overflow: hidden; }
+html.sheet-open body { touch-action: none; }
+html.sheet-open .sheet { touch-action: pan-y; }
+details > summary { touch-action: manipulation; }

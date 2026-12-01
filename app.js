@@ -1279,13 +1279,19 @@
     const prev = onClose; onClose = null; if (prev) prev();
     $('#sheet').innerHTML = html; $('#sheet').scrollTop = 0;
     $('#sheet').classList.add('open'); $('#sheetBg').classList.add('open');
+    document.documentElement.classList.add('sheet-open'); // bloque la page derrière : seul le panneau défile
     onClose = close || null;
   }
   function closeSheet() {
     $('#sheet').classList.remove('open'); $('#sheetBg').classList.remove('open');
+    document.documentElement.classList.remove('sheet-open');
     const f = onClose; onClose = null; if (f) f();
   }
   $('#sheetBg').addEventListener('click', closeSheet);
+  document.addEventListener('toggle', e => {
+    const d = e.target;
+    if (d.tagName === 'DETAILS' && d.open) setTimeout(() => d.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 50);
+  }, true);
   $('#sheet').addEventListener('click', e => { if (e.target.closest('[data-close]')) closeSheet(); });
 
   function addEntry(entry, edit) {
