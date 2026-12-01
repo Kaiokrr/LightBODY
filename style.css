@@ -476,3 +476,9 @@ html.kb-open .sheet.tall { height: calc(var(--vvh, 100dvh) - 12px); }
 /* Calendrier : point de qualité bien visible sur toutes les couleurs de case */
 .cal button i.vq { width: 9px; height: 9px; box-shadow: 0 0 0 2px rgba(11, 8, 20, .85); }
 .cal button.sel { box-shadow: 0 0 0 2px var(--accent) inset; }
+
+/* Photo étiquette / produit dans la fiche */
+.photoRow{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.photoRow .btn{display:flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;font-size:14px;padding:12px 8px}
+.photoRow .hint{grid-column:1/-1;margin:0}
+input.ocr{background:rgba(124,92,255,.14);border-color:#7c5cff}

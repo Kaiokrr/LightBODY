@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '36';
+  const APP_VERSION = '37';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -1656,7 +1656,6 @@
       if (!window.Tesseract) await loadScript('vendor/tesseract/tesseract.min.js');
       const base = new URL('vendor/tesseract/', location.href).href;
       const w = await Tesseract.createWorker('eng', 1, { workerPath: base + 'worker.min.js', corePath: base, langPath: base, gzip: true, workerBlobURL: false });
-      await w.setParameters({ tessedit_char_whitelist: '0123456789 ', tessedit_pageseg_mode: '6' });
       return w;
     })();
     ocrP.catch(() => { ocrP = null; });
@@ -1681,6 +1680,7 @@
   }
   async function ocrCode(canvas) {
     const w = await getOcr();
+    await w.setParameters({ tessedit_char_whitelist: '0123456789 ', tessedit_pageseg_mode: '6' });
     // essai sur l'image entière, puis contraste renforcé
     const { data } = await w.recognize(canvas);
     let code = codeFromText(data.text || '');
@@ -1690,6 +1690,69 @@
     g.putImageData(img, 0, 0);
     const r2 = await w.recognize(canvas);
     return codeFromText(r2.data.text || '');
+  }
+
+  // ——— Photo d'étiquette nutritionnelle → valeurs pour 100 g ———
+  function loadImg(file) {
+    return new Promise((res, rej) => { const u = URL.createObjectURL(file), i = new Image(); i.onload = () => { res(i); URL.revokeObjectURL(u); }; i.onerror = rej; i.src = u; });
+  }
+  function parseLabel(raw) {
+    const lines = raw.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+      .replace(/(\d)\s*[,.]\s*(\d)/g, '$1.$2').replace(/[|]/g, ' ').split(/\n/).map(l => l.trim()).filter(Boolean);
+    const all = lines.join('\n');
+    // 1er nombre (colonne 100 g). L'OCR lit souvent l'unité « g » comme 9/4/q : « 9,4 g » → « 9,44 », « 72 g » → « 729 »
+    const firstNum = l => {
+      const m = l.match(/(\d+)(?:\.(\d+))?\s*(m?g\b)?/); if (!m) return null;
+      let [, a, b = '', unit] = m;
+      if (!unit) {
+        if (b) { if (/[94]$/.test(b)) b = b.slice(0, -1); if (b.length > 2) b = b.slice(0, 1); }
+        else if (a.length > 1 && /[94]$/.test(a)) a = a.slice(0, -1);
+        if (!b && a.length > 1 && a[0] === '0') { b = a.slice(1); a = '0'; }
+      }
+      const v = parseFloat(a + (b ? '.' + b : ''));
+      return unit === 'mg' ? v / 1000 : v;
+    };
+    const after = (re, bad) => {
+      for (const l of lines) { const m = l.match(re); if (!m || (bad && bad.test(l))) continue;
+        const v = firstNum(l.slice(m.index + m[0].length)); if (v != null) return v; }
+      return null;
+    };
+    const out = {};
+    let m = all.match(/(\d+(?:\.\d+)?)\s*kcal/) || all.match(/kcal\D{0,6}(\d+(?:\.\d+)?)/);
+    if (m) out.kcal = Math.round(parseFloat(m[1]));
+    else if ((m = all.match(/(\d+(?:\.\d+)?)\s*kj/) || all.match(/kj\D{0,6}(\d+(?:\.\d+)?)/))) out.kcal = Math.round(parseFloat(m[1]) / 4.184);
+    out.prot = after(/prot\w*/);
+    out.sugar = after(/sucres?/);
+    out.fat = after(/(mati\w{0,4}res?\s*gras\w*|lipides|graisses)/, /satur/);
+    out.sat = after(/satur\w*/);
+    out.fiber = after(/fibres?\w*/);
+    out.salt = after(/\bsel\b/);
+    if (out.salt == null) { const na = after(/sodium/); if (na != null) out.salt = Math.round(na * 2.5 * 100) / 100; }
+    // garde-fous : valeurs pour 100 g plausibles
+    if (out.kcal != null && (out.kcal < 0 || out.kcal > 950)) delete out.kcal;
+    for (const k of ['prot', 'sugar', 'fat', 'sat', 'fiber', 'salt']) if (out[k] == null || out[k] > 100) delete out[k];
+    return out;
+  }
+  async function ocrLabel(file) {
+    const im = await loadImg(file), c = toCanvas(im, 1600);
+    const g = c.getContext('2d'), d = g.getImageData(0, 0, c.width, c.height), p = d.data;
+    for (let i = 0; i < p.length; i += 4) { const v = p[i] * .3 + p[i + 1] * .59 + p[i + 2] * .11; p[i] = p[i + 1] = p[i + 2] = v; }
+    g.putImageData(d, 0, 0);
+    const w = await getOcr();
+    await w.setParameters({ tessedit_char_whitelist: '', tessedit_pageseg_mode: '6' });
+    let r = parseLabel((await w.recognize(c)).data.text || '');
+    if (Object.keys(r).length < 3) {
+      await w.setParameters({ tessedit_pageseg_mode: '11' });
+      const r2 = parseLabel((await w.recognize(c)).data.text || '');
+      r = Object.assign(r2, r);
+    }
+    return r;
+  }
+  async function productThumb(file) {
+    const im = await loadImg(file), w = im.naturalWidth, h = im.naturalHeight, s = Math.min(w, h), c = document.createElement('canvas');
+    c.width = c.height = 200;
+    c.getContext('2d').drawImage(im, (w - s) / 2, (h - s) / 2, s, s, 0, 0, 200, 200);
+    return c.toDataURL('image/jpeg', .72);
   }
 
   let cam = null; // { stream, raf, timer, stopped }
@@ -2009,6 +2072,11 @@
     const withCode = !!code;
     openSheet(`<h3>${edit ? 'Modifier l’aliment' : withCode ? 'Nouveau produit' : 'Ajout manuel'}</h3><p class="soft">${esc(msg || 'Pour un plat maison, un resto… ou pour créer un aliment.')}</p>
       <form id="manForm" class="grid2" style="gap:12px">
+        <div class="photoRow full">
+          <label class="btn ghost"><input type="file" accept="image/*" capture="environment" id="manLabelPic" hidden>📷 Photo de l’étiquette</label>
+          <label class="btn ghost"><input type="file" accept="image/*" capture="environment" id="manProdPic" hidden><span id="manProdTxt">${img ? '🖼 Changer la photo' : '🖼 Photo du produit'}</span></label>
+          <p class="hint full" id="manOcrMsg">Tableau nutritionnel bien à plat et net : je remplis les valeurs pour 100 g.</p>
+        </div>
         <label class="f full">Nom<input id="manName" required value="${esc(name || '')}" placeholder="ex : Poulet riz"></label>
         <label class="f">Valeurs pour<select id="manBase"><option value="g" ${withCode ? 'selected' : ''}>100 g</option><option value="ml">100 ml (boisson)</option><option value="portion" ${withCode ? '' : 'selected'}>1 portion</option></select></label>
         <label class="f" id="manServWrap"><span id="manServLbl">Portion (g)</span><input id="manServ" type="number" inputmode="decimal" placeholder="optionnel"></label>
@@ -2031,6 +2099,26 @@
         ${edit ? '<button class="btn ghost" type="button" id="manCancel">Annuler</button><button class="btn primary" type="submit">Enregistrer</button>' : '<button class="btn primary full" type="submit">Continuer</button>'}
       </form>`);
     $('#manCancel')?.addEventListener('click', () => openFood(edit, back));
+    $('#manProdPic').addEventListener('change', async e => {
+      const file = e.target.files[0]; if (!file) return;
+      try { img = await productThumb(file); $('#manProdTxt').textContent = '✓ Photo ajoutée'; } catch { toast('Photo illisible'); }
+    });
+    $('#manLabelPic').addEventListener('change', async e => {
+      const file = e.target.files[0]; if (!file) return;
+      const msgEl = $('#manOcrMsg'); msgEl.textContent = 'Lecture de l’étiquette… (quelques secondes)';
+      try {
+        const r = await ocrLabel(file);
+        const set = (id, v) => { if (v != null) { const el = $(id); el.value = v; el.classList.add('ocr'); } };
+        set('#manKcal', r.kcal); set('#manProt', r.prot); set('#nSugar', r.sugar); set('#nFat', r.fat); set('#nSat', r.sat); set('#nFiber', r.fiber); set('#nSalt', r.salt);
+        const n = Object.keys(r).length;
+        if (!n) { msgEl.textContent = 'Rien lu 😕 Reprends la photo plus près, bien éclairée, sans reflet.'; return; }
+        if ($('#manBase').value === 'portion') { $('#manBase').value = liquid ? 'ml' : 'g'; sync(); }
+        if (['sugar', 'fat', 'sat', 'fiber', 'salt'].some(k => r[k] != null)) $('#manMore').open = true;
+        msgEl.textContent = `${n} valeur${n > 1 ? 's' : ''} lue${n > 1 ? 's' : ''} (surlignées). Vérifie avant de valider.`;
+        toast('Vérifie les valeurs');
+      } catch (err) { msgEl.textContent = 'Lecture impossible : ' + (err?.message || 'erreur'); }
+      e.target.value = '';
+    });
     let ns = edit?.ns || '', nova = edit?.nova ? String(edit.nova) : '';
     const paintNs = () => {
       $('#manNs').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.ns === ns));
