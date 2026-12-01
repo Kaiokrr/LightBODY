@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '41';
+  const APP_VERSION = '42';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -129,7 +129,7 @@
   }
   function compute(pp) {
     const p = pp || S.profile, L = latest();
-    const w = L.w ?? null;
+    const w = (pp && pp._w != null ? pp._w : L.w) ?? null;
     const bf = bodyFat(p.sex, p.height, L.waist, L.neck, L.hip);
     const lbm = w && bf != null ? w * (1 - bf / 100) : null;
     let bmr = null, tdee = null, kcal = null, prot = null, deficit = null;
@@ -190,7 +190,7 @@
     return `<div class="card bilan"><div class="row"><h3>Ton bilan</h3><span class="muted">poids ${fmt(C.w, 1)} kg</span></div>
       <div class="grid2">
         <div class="stat"><b class="${tone[b.imcC[0]]}">${fmt(b.imc, 1)}</b><span>IMC · ${b.imcC[1]}</span></div>
-        <div class="stat"><b class="${b.bfC ? tone[b.bfC[0]] : ''}">${b.bf != null ? fmt(b.bf, 1) + ' %' : '–'}</b><span>${b.bfC ? '% de gras · ' + b.bfC[1] : 'mesure taille + cou pour le % de gras'}</span></div>
+        <div class="stat"><b class="${b.bfC ? tone[b.bfC[0]] : ''}">${b.bf != null ? fmt(b.bf, 1) + ' %' : '–'}</b><span>${b.bfC ? '% de gras · ' + b.bfC[1] : ((p || S.profile).goal || 'seche') === 'seche' ? 'mesure taille + cou (Progrès) pour le % de gras' : '% de gras : optionnel'}</span></div>
       </div>
       <p class="hint">Poids « normal » pour ta taille : ${fmt(b.normal[0], 0)} à ${fmt(b.normal[1], 0)} kg (IMC 18,5–25). L’IMC ne voit pas la différence entre muscle et gras.</p>
       ${b.notes.map(n => `<p class="soft">${n}</p>`).join('')}
@@ -1456,7 +1456,7 @@
           <div><b style="font-size:17px">${fmt(C.tdee)}</b><div class="soft">maintenance estimée</div></div>
           <div><b style="font-size:17px">${C.deficit > 0 ? '−' + fmt(C.deficit) : C.deficit < 0 ? '+' + fmt(-C.deficit) : '0'}</b><div class="soft">${C.deficit > 0 ? 'déficit' : C.deficit < 0 ? 'surplus' : 'écart'} / jour</div></div></div>
           <p class="hint">${C.goal === 'masse' ? `Protéines : ${C.lbm ? '2,2 g par kg de masse maigre' : '1,8 g par kg'}, pour construire du muscle. Surplus modéré pour limiter le gras.` : C.goal === 'maintien' ? `Protéines : ${C.lbm ? '2 g par kg de masse maigre' : '1,8 g par kg'}. Calories = ta maintenance.` : `Protéines : ${C.lbm ? '2,2 g par kg de masse maigre' : '1,8 g par kg (ajoute tes mensurations pour affiner)'}, pour garder tes muscles pendant la sèche.`}</p>`
-        : '<p class="soft">Remplis âge et taille, puis ajoute ton poids dans Progrès pour calculer tes cibles.</p>'}
+        : '<p class="soft">Remplis âge, taille et poids juste en dessous pour voir ton bilan et calculer tes cibles.</p>'}
       </div>
       ${bilanHtml(C, p)}
       <form class="card" id="profileForm">
@@ -1464,10 +1464,14 @@
         <div class="grid3">
           <label class="f">Âge<input id="pAge" type="number" inputmode="numeric" value="${p.age ?? ''}"></label>
           <label class="f">Taille (cm)<input id="pHeight" type="number" inputmode="numeric" value="${p.height ?? ''}"></label>
-          ${(p.goal || 'seche') === 'masse' ? `<label class="f">Poids visé (kg)<input id="pTargetW" type="number" inputmode="decimal" step="0.5" value="${p.targetW ?? ''}" placeholder="${C.w && p.height ? fmt(Math.max(C.w + 3, 22 * (p.height / 100) ** 2), 0) : 'auto'}"></label>`
-            : (p.goal || 'seche') === 'seche' ? `<label class="f">% visé<input id="pTargetBf" type="number" inputmode="numeric" value="${p.targetBf ?? ''}"></label>` : ''}
+          <label class="f">Poids (kg)<input id="pWeight" type="number" inputmode="decimal" step="0.1" value="${p._w ?? latest().w ?? ''}"></label>
         </div>
         <div class="f"><span class="soft">Ton objectif</span><div class="seg">${segBtns('pgoal', p.goal || 'seche', [['seche', 'Sèche', 'perdre du gras'], ['maintien', 'Maintien', 'garder'], ['masse', 'Prise de masse', 'muscle']])}</div></div>
+        <div class="grid2">
+          ${(p.goal || 'seche') === 'masse' ? `<label class="f">Poids visé (kg)<input id="pTargetW" type="number" inputmode="decimal" step="0.5" value="${p.targetW ?? ''}" placeholder="${C.w && p.height ? fmt(Math.max(C.w + 3, 22 * (p.height / 100) ** 2), 0) : 'auto'}"></label>`
+            : (p.goal || 'seche') === 'seche' ? `<label class="f">% de gras visé<input id="pTargetBf" type="number" inputmode="numeric" value="${p.targetBf ?? ''}"></label>` : ''}
+        </div>
+        ${(p.goal || 'seche') !== 'seche' ? '<p class="hint">Pas besoin du % de gras pour ton objectif : poids, taille, âge et activité suffisent. Les mensurations (Progrès) restent utiles pour surveiller le gras.</p>' : '<p class="hint">En sèche, ajoute tour de taille et tour de cou dans Progrès : le % de gras affine tes protéines et ton poids cible.</p>'}
         <div class="f"><span class="soft">Activité</span><div class="seg">${segBtns('pact', p.activity, [[1.2, 'Sédent.'], [1.375, 'Léger'], [1.55, 'Modéré'], [1.725, 'Élevé']])}</div></div>
         ${(p.goal || 'seche') === 'seche' ? `<div class="f"><span class="soft">Rythme de perte</span><div class="seg">${segBtns('prate', p.rate, [[0.0025, 'Doux', '−0,25 %/sem'], [0.005, 'Normal', '−0,5 %/sem'], [0.0075, 'Rapide', '−0,75 %/sem']])}</div></div>`
           : (p.goal || 'seche') === 'masse' ? `<div class="f"><span class="soft">Rythme de prise</span><div class="seg">${segBtns('pgrate', p.gainRate || 0.0025, [[0.0025, 'Lent', '+0,25 %/sem · peu de gras'], [0.005, 'Normal', '+0,5 %/sem']])}</div></div>` : ''}
@@ -1585,6 +1589,7 @@
   function readProfileForm(target) {
     if (!$('#pAge')) return;
     Object.assign(target, { age: num($('#pAge').value), height: num($('#pHeight').value) });
+    if ($('#pWeight')) target._w = num($('#pWeight').value);
     if ($('#pTargetBf')) target.targetBf = num($('#pTargetBf').value);
     if ($('#pTargetW')) target.targetW = num($('#pTargetW').value);
   }
@@ -1592,7 +1597,11 @@
   document.addEventListener('submit', e => {
     const id = e.target.id; e.preventDefault();
     if (id === 'shopForm') { readShopForm(); buildPlan(); save(); render(); toast('Menu créé'); }
-    if (id === 'profileForm') { S.profile = { ...draft() }; profDraft = null; save(); render(); toastUndo('Profil enregistré'); }
+    if (id === 'profileForm') {
+      const d = { ...draft() }, w = d._w; delete d._w;
+      if (w != null && w !== latest().w) { let m = S.measures.find(x => x.d === todayKey()); if (!m) { m = { d: todayKey() }; S.measures.push(m); } m.w = w; }
+      S.profile = d; profDraft = null; save(); render(); toastUndo('Profil enregistré');
+    }
     if (id === 'overrideForm') { S.override = { kcal: num($('#oKcal').value), prot: num($('#oProt').value) }; save(); render(); toastUndo('Objectifs mis à jour'); }
     if (id === 'measureForm') {
       const vals = { w: num($('#mWeight').value), waist: num($('#mWaist').value), neck: num($('#mNeck').value), hip: $('#mHip') ? num($('#mHip').value) : null };
@@ -1601,6 +1610,10 @@
       for (const [k, v] of Object.entries(vals)) if (v != null) m[k] = v;
       save(); render(); toastUndo('Mesure enregistrée');
     }
+  });
+  document.addEventListener('change', e => {
+    if (!['pAge', 'pHeight', 'pWeight'].includes(e.target.id)) return;
+    setTimeout(() => { const id = document.activeElement?.id; draft(); render(); if (id) $('#' + id)?.focus(); }, 0);
   });
   document.addEventListener('change', async e => {
     if (['tWake', 'tSleep', 'tTrain'].includes(e.target.id)) {
