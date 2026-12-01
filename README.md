@@ -73,4 +73,5 @@ Les estimations (% de gras ±3 à 4 points, dépense énergétique, prix estimé
 - [barcode-detector](https://github.com/Sec-ant/barcode-detector) et [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) (MIT)
 - [Tesseract.js](https://github.com/naptha/tesseract.js) (Apache-2.0)
 - Données produits : [Open Food Facts](https://world.openfoodfacts.org) (ODbL)
+- Aliments génériques : [table Ciqual 2025 de l'Anses](https://ciqual.anses.fr/) (Licence Ouverte Etalab) — « Anses. 2025. Table de composition nutritionnelle des aliments Ciqual »
 - Prix : [Open Prices](https://prices.openfoodfacts.org) (ODbL)

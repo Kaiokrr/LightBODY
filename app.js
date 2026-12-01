@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '33';
+  const APP_VERSION = '34';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -1853,13 +1853,33 @@
     if (t.startsWith(words[0])) sc += 2;
     return sc;
   }
+  // Table Ciqual (Anses) : ~3 300 aliments génériques, chargée seulement à la première recherche
+  let ciqualP = null;
+  function loadCiqual() {
+    if (window.LB_CIQUAL) return Promise.resolve(window.LB_CIQUAL);
+    if (!ciqualP) ciqualP = new Promise((ok, ko) => {
+      const sc = document.createElement('script'); sc.src = 'ciqual.js?v=' + APP_VERSION;
+      sc.onload = () => ok(window.LB_CIQUAL || []); sc.onerror = () => { ciqualP = null; ko(); };
+      document.head.appendChild(sc);
+    });
+    return ciqualP;
+  }
+  let ciqualIdx = null; // noms normalisés, préparés une fois
+  function ciqualFood(row) {
+    const [code, name, cat, kcal, prot, sugar, fat, sat, fiber, salt, liquid] = row;
+    const f = { key: 'cq:' + code, name, brand: '', base: 'g', kcal, prot, cat, liquid: !!liquid, generic: true, src: 'ciqual',
+      nut: { sugar, fat, sat, fiber, salt } };
+    const pw = guessPiece(f); if (pw) f.pieceW = pw;
+    return f;
+  }
   let lastResults = [];
   // Recherche unique en temps réel : déjà connus (entourés de vert) + aliments de base + Open Food Facts
   function openSearch() {
-    let q = '', ctrl = null, timer = null, offList = [], offState = 'idle', showEmpty = false;
+    let q = '', ctrl = null, timer = null, offList = [], offState = 'idle', showEmpty = false, showMoreCq = false;
+    loadCiqual().then(() => { if ($('#searchRes')) draw(); }).catch(() => {});
     openSheet(`<h3>Rechercher un aliment</h3>
       <input id="searchInput" type="search" placeholder="ex : œufs, banane, skyr, coca zéro" autocomplete="off" enterkeyhint="search">
-      <p class="hint" id="srHint">Les aliments déjà connus sont entourés de vert.</p>
+      <p class="hint" id="srHint">Les aliments déjà connus sont entourés de vert. Aliments génériques : table Ciqual de l’Anses.</p>
       <ul class="list" id="searchRes"></ul>`);
     $('#sheet').classList.add('tall');
     const inp = $('#searchInput');
@@ -1868,7 +1888,7 @@
     const rel = (f, words) => Math.max(relevance(f.name, words), relevance((f.name || '') + ' ' + (f.brand || ''), words) - 1);
     const matches = (f, words) => rel(f, words) > 0;
     const item = (f, i) => { const a = analyze(f), known = !!S.foods[f.key]; return `<li><button class="item ${known ? 'known' : ''}" data-res="${i}">${thumb(f)}
-        <div class="info"><div class="name">${esc(f.name)}</div><div class="sub">${esc([f.brand, f.generic ? 'aliment de base' : ''].filter(Boolean).join(' · '))}${f.brand || f.generic ? ' · ' : ''}${f.kcal == null ? 'valeurs manquantes · à compléter' : `${fmt(f.kcal)} kcal · ${fmt(f.prot, 1)} g prot. / ${per(f)}`}</div>
+        <div class="info"><div class="name">${esc(f.name)}</div><div class="sub">${esc([f.brand, f.generic ? (f.src === 'ciqual' ? 'Ciqual' : 'aliment de base') : ''].filter(Boolean).join(' · '))}${f.brand || f.generic ? ' · ' : ''}${f.kcal == null ? 'valeurs manquantes · à compléter' : `${fmt(f.kcal)} kcal · ${fmt(f.prot, 1)} g prot. / ${per(f)}`}</div>
         ${known ? `<span class="knowntag">${ico('check', 12)}Déjà connu</span>` : ''}</div>
         ${a ? `<span class="qb ${a.verdict[0]}">${a.verdict[1]}</span>` : ''}</button></li>`; };
     const draw = () => {
@@ -1887,6 +1907,22 @@
         const bases = Object.keys(ING).map(id => S.foods['base:' + id] || baseFood(id)).filter(f => !seen.has(f.key) && matches(f, words)).sort((a, b) => rel(b, words) - rel(a, words));
         bases.forEach(f => seen.add(f.key));
         if (bases.length) html += '<li class="rayon">Aliments de base</li>' + bases.map(push).join('');
+        // 2 bis) table Ciqual (cru, cuit, plats, fruits, boissons…)
+        if (window.LB_CIQUAL) {
+          if (!ciqualIdx) ciqualIdx = window.LB_CIQUAL.map(r => norm(r[1]));
+          const hits = [];
+          for (let i = 0; i < ciqualIdx.length; i++) {
+            const r = relevance(window.LB_CIQUAL[i][1], words);
+            if (r > 0) hits.push([r, i]);
+          }
+          hits.sort((a, b) => b[0] - a[0] || window.LB_CIQUAL[a[1]][1].length - window.LB_CIQUAL[b[1]][1].length);
+          const cq = hits.slice(0, showMoreCq ? 60 : 12).map(([, i]) => S.foods['cq:' + window.LB_CIQUAL[i][0]] || ciqualFood(window.LB_CIQUAL[i])).filter(f => !seen.has(f.key));
+          cq.forEach(f => seen.add(f.key));
+          if (cq.length) {
+            html += '<li class="rayon">Aliments (table Ciqual · Anses)</li>' + cq.map(push).join('');
+            if (!showMoreCq && hits.length > 12) html += `<li><button class="btn sm ghost" id="srMoreCq" style="width:100%">Voir plus d’aliments Ciqual (${hits.length - 12})</button></li>`;
+          }
+        } else html += '<li class="empty">Chargement de la table Ciqual…</li>';
         // 3) Open Food Facts
         if (norm(q).trim().length >= 2) {
           // produits complets qui contiennent le nom tapé d'abord ; ceux sans valeurs sont cachés derrière un bouton
@@ -1926,10 +1962,11 @@
         worker(); worker(); worker();
       }, 350);
     };
-    inp.addEventListener('input', () => { q = inp.value; showEmpty = false; runOFF(); });
+    inp.addEventListener('input', () => { q = inp.value; showEmpty = false; showMoreCq = false; runOFF(); });
     inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } });
     $('#searchRes').onclick = e => {
       if (e.target.closest('#srEmpty')) { showEmpty = true; draw(); return; }
+      if (e.target.closest('#srMoreCq')) { showMoreCq = true; draw(); return; }
       const i = e.target.closest('[data-res]')?.dataset.res; if (i == null) return;
       if (ctrl) ctrl.abort();
       const f = lastResults[i];
