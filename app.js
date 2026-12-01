@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '48';
+  const APP_VERSION = '49';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -151,6 +151,8 @@
     }
     if (goal === 'masse') { if (lbm) prot = Math.round(lbm * 2.2 / 5) * 5; else if (w) prot = Math.round(w * 1.8 / 5) * 5; }
     else if (lbm) prot = Math.round(lbm * (goal === 'seche' ? 2.2 : 2) / 5) * 5; else if (w) prot = Math.round(w * 1.8 / 5) * 5;
+    // « Modéré » : 1,6 g par kg de poids, le seuil au-delà duquel la plupart des études ne voient plus de gain
+    if (p.protLevel === 'modere' && w) prot = Math.round(w * 1.6 / 5) * 5;
     let targetW = null, toLose = null, weeks = null, toGain = null;
     if (goal === 'masse') {
       const h = p.height / 100, normalLow = h ? 18.5 * h * h : null;
@@ -1634,7 +1636,7 @@
           <div><b style="font-size:17px">${fmt(C.tdee)}</b><div class="soft">maintenance estimée</div></div>
           <div><b style="font-size:17px">${C.deficit > 0 ? '−' + fmt(C.deficit) : C.deficit < 0 ? '+' + fmt(-C.deficit) : '0'}</b><div class="soft">${C.deficit > 0 ? 'déficit' : C.deficit < 0 ? 'surplus' : 'écart'} / jour</div></div></div>
           ${C.goal === 'seche' && !C.lbm ? '<p class="warnline">📏 En sèche, ton % de gras sert à calculer tes calories et tes protéines. Ajoute tour de taille et tour de cou dans Progrès : en attendant, c’est une estimation selon ton poids.</p>' : ''}
-          <p class="hint">${C.lbm ? 'Calories calculées avec ta masse maigre (% de gras). ' : C.goal !== 'seche' ? 'Calories calculées avec poids, taille et âge (ajoute ton % de gras pour affiner). ' : ''}${C.goal === 'masse' ? `Protéines : ${C.lbm ? '2,2 g par kg de masse maigre' : '1,8 g par kg'}, pour construire du muscle. Surplus modéré pour limiter le gras.` : C.goal === 'maintien' ? `Protéines : ${C.lbm ? '2 g par kg de masse maigre' : '1,8 g par kg'}. Calories = ta maintenance.` : `Protéines : ${C.lbm ? '2,2 g par kg de masse maigre' : '1,8 g par kg (ajoute tes mensurations pour affiner)'}, pour garder tes muscles pendant la sèche.`}</p>`
+          <p class="hint">${C.lbm ? 'Calories calculées avec ta masse maigre (% de gras). ' : C.goal !== 'seche' ? 'Calories calculées avec poids, taille et âge (ajoute ton % de gras pour affiner). ' : ''}${p.protLevel === 'modere' ? `Protéines : 1,6 g par kg de poids (modéré), assez pour la plupart des gens qui font de la muscu.${C.goal === 'maintien' ? ' Calories = ta maintenance.' : ''}` : C.goal === 'masse' ? `Protéines : ${C.lbm ? '2,2 g par kg de masse maigre' : '1,8 g par kg'}, pour construire du muscle. Surplus modéré pour limiter le gras.` : C.goal === 'maintien' ? `Protéines : ${C.lbm ? '2 g par kg de masse maigre' : '1,8 g par kg'}. Calories = ta maintenance.` : `Protéines : ${C.lbm ? '2,2 g par kg de masse maigre' : '1,8 g par kg (ajoute tes mensurations pour affiner)'}, pour garder tes muscles pendant la sèche.`}</p>`
         : '<p class="soft">Remplis âge, taille et poids juste en dessous pour voir ton bilan et calculer tes cibles.</p>'}
       </div>
       ${bilanHtml(C, p)}
@@ -1654,6 +1656,7 @@
         <div class="f"><span class="soft">Activité</span><div class="seg">${segBtns('pact', p.activity, [[1.2, 'Sédent.'], [1.375, 'Léger'], [1.55, 'Modéré'], [1.725, 'Élevé']])}</div></div>
         ${(p.goal || 'seche') === 'seche' ? `<div class="f"><span class="soft">Rythme de perte</span><div class="seg">${segBtns('prate', p.rate, [[0.0025, 'Doux', '−0,25 %/sem'], [0.005, 'Normal', '−0,5 %/sem'], [0.0075, 'Rapide', '−0,75 %/sem']])}</div></div>`
           : (p.goal || 'seche') === 'masse' ? `<div class="f"><span class="soft">Rythme de prise</span><div class="seg">${segBtns('pgrate', p.gainRate || 0.0025, [[0.0025, 'Lent', '+0,25 %/sem · peu de gras'], [0.005, 'Normal', '+0,5 %/sem']])}</div></div>` : ''}
+        <div class="f"><span class="soft">Protéines</span><div class="seg">${segBtns('pprot', p.protLevel || 'standard', [['standard', 'Standard', C.lbm ? '2,2 g/kg maigre' : '1,8 g/kg'], ['modere', 'Modéré', '1,6 g/kg de poids']])}</div></div>
         <div class="grid2"><button class="btn ghost" type="button" data-act="discard">Annuler</button><button class="btn primary" type="submit">Enregistrer</button></div>
       </form>
       <details class="shopset" ${S.override.kcal || S.override.prot ? 'open' : ''}><summary><span class="info"><b>Objectifs manuels</b><span class="sub">${S.override.kcal || S.override.prot ? `fixés : ${[S.override.kcal ? fmt(S.override.kcal) + ' kcal' : '', S.override.prot ? fmt(S.override.prot) + ' g' : ''].filter(Boolean).join(' · ')}` : 'calcul automatique'}</span></span><span class="l">Modifier</span></summary>
@@ -1748,6 +1751,7 @@
     prate: v => { draft().rate = Number(v); render(); },
     pgrate: v => { draft().gainRate = Number(v); render(); },
     pgoal: v => { draft().goal = v; render(); },
+    pprot: v => { draft().protLevel = v; render(); },
     pcap: k => openPhotoCam(k),
     gfood: i => openFood(foodExtra[+i]),
     stockmenu: () => openSheet(`<h3>Stocker des produits</h3><p class="soft">Enregistre tes courses sans les ajouter au journal : valeurs, photo et prix sont gardés pour plus tard.</p>
