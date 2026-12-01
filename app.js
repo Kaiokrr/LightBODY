@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '53';
+  const APP_VERSION = '54';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -250,10 +250,12 @@
     const ratio = t.kcal / C.K, pr = t.prot / C.P;
     if (k === todayKey() && ratio < 0.9) return null; // journée en cours
     if (t.kcal < C.K * 0.6 && t.n <= 2) return 'orange'; // journal sans doute incomplet
-    // calories : ±10 % = bon, ±25 % = moyen ; protéines : ≥ 90 % = bon, ≥ 70 % = moyen. La pire des deux décide.
+    // calories : ±10 % = bon, ±25 % = moyen ; protéines : ≥ 90 % (ou le minimum) = bon, ≥ 70 % = moyen.
+    // Les deux bons = vert ; un des deux bon = orange au pire ; aucun des deux bon = le pire décide.
     const kLvl = Math.abs(ratio - 1) <= 0.1 ? 0 : Math.abs(ratio - 1) <= 0.25 ? 1 : 2;
     const pLvl = pr >= 0.9 || t.prot >= C.Pmin ? 0 : pr >= 0.7 ? 1 : 2;
-    return ['green', 'orange', 'red'][Math.max(kLvl, pLvl)];
+    const lvl = Math.min(kLvl, pLvl) === 0 ? Math.min(Math.max(kLvl, pLvl), 1) : Math.max(kLvl, pLvl);
+    return ['green', 'orange', 'red'][lvl];
   }
   const STATUS_LABEL = { green: 'Calories et protéines OK', orange: 'Un peu à côté', red: 'Loin de la cible' };
 
@@ -1137,7 +1139,7 @@
       <div class="card calcard">
         <div class="cal">${['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(x => `<div class="dow">${x}</div>`).join('')}${cells.join('')}</div>
         <details class="legendbox"><summary><span><i style="background:#2fd39a"></i>Cible tenue</span><span><i style="background:#ff9f2e"></i>Un peu à côté</span><span><i style="background:#ff4d6d"></i>Loin</span><span class="more">Légende</span></summary>
-          <div class="legend"><b>Case = calories et protéines du jour. Point = qualité des aliments :</b>${[['q5', 'Excellent'], ['q4', 'Bon'], ['q3', 'Moyen'], ['q2', 'Faible'], ['q1', 'Mauvais']].map(([c, l]) => `<span><i class="vq ${c}"></i>${l}</span>`).join('')}</div></details>
+          <div class="legend"><b>Vert = calories et protéines OK. Orange = l’un des deux OK, ou les deux un peu à côté. Rouge = aucun des deux OK et au moins un loin. Point = qualité des aliments :</b>${[['q5', 'Excellent'], ['q4', 'Bon'], ['q3', 'Moyen'], ['q2', 'Faible'], ['q1', 'Mauvais']].map(([c, l]) => `<span><i class="vq ${c}"></i>${l}</span>`).join('')}</div></details>
       </div>
       <div class="card">
         <div class="row"><h3 style="text-transform:capitalize">${esc(longDay(calSel))}</h3>${s ? `<span class="badge ${s}">${STATUS_LABEL[s]}</span>` : `<span class="badge gray">${t.n ? 'En cours' : 'Rien noté'}</span>`}</div>
