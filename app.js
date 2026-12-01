@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '51';
+  const APP_VERSION = '52';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -2187,12 +2187,23 @@
     const queue = () => { try { return JSON.parse(localStorage.getItem(FB_Q) || '[]'); } catch { return []; } };
     const setQueue = q => { try { localStorage.setItem(FB_Q, JSON.stringify(q.slice(-200))); } catch {} };
     async function send(op) { return req('PUT', op.path, op.body); }
+    let flushing = null, again = false;
     async function flush() {
       if (!navigator.onLine) return;
-      let q = queue(); if (!q.length) return;
-      const left = [];
-      for (const op of q) { try { op.path = op.path.replace('{uid}', (await token()).uid); await send(op); } catch (e) { if (!/db 4/.test(e.message)) left.push(op); } }
-      setQueue(left);
+      if (flushing) { again = true; return flushing; }
+      flushing = (async () => {
+        do {
+          again = false;
+          const q = queue(); if (!q.length) break;
+          const failed = [];
+          for (const op of q) { try { const u = (await token()).uid; await send({ ...op, path: op.path.replace('{uid}', u) }); } catch (e) { if (!/db 4/.test(e.message)) failed.push(op); } }
+          // garde ce qui a échoué + ce qui a été ajouté pendant l'envoi
+          const sentPaths = new Set(q.filter(o => !failed.includes(o)).map(o => o.path + JSON.stringify(o.body)));
+          setQueue(queue().filter(o => !sentPaths.has(o.path + JSON.stringify(o.body))));
+          if (failed.length) break;
+        } while (again);
+      })();
+      try { await flushing; } finally { flushing = null; }
     }
     function push(op) { const q = queue().filter(x => x.path !== op.path); q.push(op); setQueue(q); flush().catch(() => {}); }
     window.addEventListener('online', () => flush().catch(() => {}));
@@ -2204,8 +2215,13 @@
       // Envoie la version de ce téléphone d'un produit (n'écrase jamais celle des autres)
       shareProduct(f) {
         if (!on() || !f || !okCode(f.code) || f.kcal == null || !f.name) return;
+        const body = this.payload(f);
+        push({ path: `products/${f.code}/v/{uid}`, body: { ...body, t: { '.sv': 'timestamp' } } });
+        (S.cloudSync = S.cloudSync || {})[f.key] = hashStr(JSON.stringify(body));
+      },
+      payload(f) {
         const nut = {}; for (const k of ['sugar', 'fat', 'sat', 'fiber', 'salt']) if (n(f.nut?.[k]) != null) nut[k] = n(f.nut[k]);
-        const body = { name: String(f.name).slice(0, 120), kcal: n(f.kcal), prot: n(f.prot) ?? 0, base: f.base === 'portion' ? 'portion' : 'g', liquid: !!f.liquid, t: { '.sv': 'timestamp' } };
+        const body = { name: String(f.name).slice(0, 120), kcal: n(f.kcal), prot: n(f.prot) ?? 0, base: f.base === 'portion' ? 'portion' : 'g', liquid: !!f.liquid };
         if (f.brand) body.brand = String(f.brand).slice(0, 80);
         if (Object.keys(nut).length) body.nut = nut;
         if (f.ns && /^[a-e]$/.test(f.ns)) body.ns = f.ns;
@@ -2213,11 +2229,27 @@
         if (f.cat) body.cat = String(f.cat).slice(0, 20);
         for (const k of ['serving', 'pieceW', 'slice', 'tsp', 'pkg', 'pkgSlices', 'pkgPieces']) if (n(f[k]) != null && f[k] > 0) body[k] = n(f[k]);
         if (typeof f.img === 'string' && f.img.startsWith('data:image/') && f.img.length < 60000) body.img = f.img;
-        push({ path: `products/${f.code}/v/{uid}`, body });
+        return body;
       },
-      sharePrice(code, store, price) {
-        if (!on() || !okCode(code) || !(price > 0) || !store) return;
-        push({ path: `prices/${code}/{uid}/${slug(store)}`, body: { store: String(store).slice(0, 40), price: n(price), d: todayKey(), t: { '.sv': 'timestamp' } } });
+      // À l'ouverture : publie les produits à code-barres (et leurs prix) nouveaux ou modifiés depuis le dernier envoi
+      syncAll() {
+        if (!on() || !navigator.onLine) return 0;
+        const done = S.cloudSync = S.cloudSync || {}; let sent = 0;
+        for (const f of Object.values(S.foods)) {
+          if (sent >= 40) break;
+          if (!okCode(f.code) || f.kcal == null || !f.name || f.kcal > 3000 || (f.prot || 0) > 300) continue;
+          const h = hashStr(JSON.stringify(this.payload(f)));
+          if (done[f.key] !== h) { this.shareProduct(f); sent++; }
+          for (const pr of f.prices || []) {
+            const pk = f.key + '|' + norm(pr.store), ph = hashStr(pr.price + '|' + pr.d);
+            if (done[pk] !== ph) { this.sharePrice(f.code, pr.store, pr.price, pr.d); done[pk] = ph; }
+          }
+        }
+        save(); return sent;
+      },
+      sharePrice(code, store, price, d) {
+        if (!on() || !okCode(code) || !(price > 0) || price > 500 || !store) return;
+        push({ path: `prices/${code}/{uid}/${slug(store)}`, body: { store: String(store).slice(0, 40), price: n(price), d: /^\d{4}-\d\d-\d\d$/.test(d || '') ? d : todayKey(), t: { '.sv': 'timestamp' } } });
       },
       report(code) { if (okCode(code)) push({ path: `reports/${code}/{uid}`, body: true }); },
       // Meilleure version d'un produit : celle que le plus de gens ont entrée à l'identique
@@ -2250,6 +2282,8 @@
       }
     };
   })();
+  function hashStr(t) { let h = 5381; for (let i = 0; i < t.length; i++) h = (h * 33 ^ t.charCodeAt(i)) >>> 0; return h.toString(36); }
+  setTimeout(() => { try { cloud.syncAll(); } catch {} }, 5000);
   // Produit de la base lightBODY → fiche aliment de l'appli
   function fromCloud(code, c) {
     return { key: 'off:' + code, code, name: c.name, brand: c.brand || '', base: c.base || 'g', liquid: !!c.liquid, kcal: c.kcal, prot: c.prot ?? 0,
