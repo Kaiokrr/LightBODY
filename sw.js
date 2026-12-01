@@ -1,6 +1,6 @@
 // Cache de l'app pour qu'elle s'ouvre hors ligne. Open Food Facts n'est jamais mis en cache.
-const CACHE = 'lightbody-v34';
-const FILES = ['./', 'index.html', 'style.css?v=34', 'app.js?v=34', 'data.js?v=34', 'ciqual.js?v=34', 'vendor/barcode-detector.js', 'vendor/zxing_reader.wasm', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-180.png'];
+const CACHE = 'lightbody-v35';
+const FILES = ['./', 'index.html', 'style.css?v=35', 'app.js?v=35', 'data.js?v=35', 'ciqual.js?v=35', 'vendor/barcode-detector.js', 'vendor/zxing_reader.wasm', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-180.png'];
 
 self.addEventListener('install', e => {
   // un fichier manquant ne doit pas bloquer l'installation

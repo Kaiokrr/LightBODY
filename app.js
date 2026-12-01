@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '34';
+  const APP_VERSION = '35';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -1583,9 +1583,9 @@
     const n = p.nutriments || {};
     let kcal = n['energy-kcal_100g'];
     if (kcal == null && n.energy_100g != null) kcal = n.energy_100g / 4.184;
-    const name = p.product_name_fr || p.product_name || p.generic_name_fr;
+    const name = txt(p.product_name_fr) || txt(p.product_name) || txt(p.generic_name_fr);
     if (!name) return null;
-    return { key: 'off:' + p.code, code: p.code, name: name.trim(), brand: (p.brands || '').split(',')[0].trim(), base: 'g',
+    return { key: 'off:' + p.code, code: p.code, name: name.trim(), brand: txt(p.brands).split(',')[0].trim(), base: 'g',
       kcal: kcal != null ? r0(kcal) : null, prot: n.proteins_100g != null ? r1(n.proteins_100g) : null, serving: num(p.serving_quantity) || null, img: p.image_front_small_url || null, liquid: isDrink(p), tbsp: pieceFromServing(p, RE_TBSP, 2, 40), slice: pieceFromServing(p, RE_SLICE, 5, 120) || sliceFromPackage(p), pkg: num(p.product_quantity) || null, pkgSlices: slicesInPackage(p), servingText: (p.serving_size || '').trim() || null,
       nut: { sugar: num(n.sugars_100g), fat: num(n.fat_100g), sat: num(n['saturated-fat_100g']), fiber: num(n.fiber_100g), salt: num(n.salt_100g) },
       ns: /^[a-e]$/.test(p.nutriscore_grade || '') ? p.nutriscore_grade : null, nova: num(p.nova_group), cat: catFromTags(p.categories_tags) };
@@ -1826,21 +1826,27 @@
     return { key: 'base:' + id, name: x.name, brand: '', base: 'g', kcal: x.kcal, prot: x.prot, liquid: LIQUID.includes(id),
       cat: BASE_CAT_FIX[id] || BASE_CAT[x.rayon] || 'autre', pieceW: PIECE_G[id] || null, generic: true };
   }
-  async function searchOFF(q, signal) {
-    // Les deux moteurs d'Open Food Facts en parallèle, résultats fusionnés (plus de produits trouvés)
-    const sal = fetch(`https://search.openfoodfacts.org/search?q=${encodeURIComponent(q)}&page_size=50&langs=fr,en&fields=${FIELDS}`, { signal })
+  // Texte d'un champ Open Food Facts qui peut être une chaîne, une liste ou un objet par langue
+  const txt = v => v == null ? '' : typeof v === 'string' ? v : Array.isArray(v) ? v.map(txt).filter(Boolean).join(', ')
+    : (v.fr || v.main || v.en || Object.values(v).find(x => typeof x === 'string') || '');
+  async function searchOFF(q, signal, page = 1) {
+    // Les deux moteurs d'Open Food Facts en parallèle. Le moteur principal garde son ordre (le plus pertinent),
+    // l'ancien complète avec des produits au tableau nutritionnel rempli.
+    const sal = fetch(`https://search.openfoodfacts.org/search?q=${encodeURIComponent(q)}&page=${page}&page_size=60&langs=fr,en&fields=${FIELDS}`, { signal })
       .then(r => r.ok ? r.json() : Promise.reject(r.status))
-      .then(j => (j.hits || []).map(h => ({ ...h, brands: Array.isArray(h.brands) ? h.brands.join(', ') : h.brands, product_name: h.product_name_fr || h.product_name })));
-    // seulement les produits dont le tableau nutritionnel est rempli
-    const cgi = fetch(`${OFF}/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=50&lc=fr&tagtype_0=states&tag_contains_0=contains&tag_0=en:nutrition-facts-completed&fields=${FIELDS}`, { signal })
-      .then(r => r.ok ? r.json() : Promise.reject(r.status)).then(j => j.products || []);
+      .then(j => (j.hits || []).map(h => ({ ...h, brands: txt(h.brands), product_name: txt(h.product_name_fr) || txt(h.product_name), generic_name_fr: txt(h.generic_name_fr) })));
+    const cgi = fetch(`${OFF}/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page=${page}&page_size=60&lc=fr&sort_by=unique_scans_n&tagtype_0=states&tag_contains_0=contains&tag_0=en:nutrition-facts-completed&fields=${FIELDS}`, { signal })
+      .then(r => r.ok ? r.json() : Promise.reject(r.status)).then(j => (j.products || []).map(p => ({ ...p, brands: txt(p.brands), product_name: txt(p.product_name_fr) || txt(p.product_name) })));
     const res = await Promise.allSettled([sal, cgi]);
     if (signal.aborted) throw new DOMException('abort', 'AbortError');
     const ok = res.filter(x => x.status === 'fulfilled');
     if (!ok.length) throw new Error('offline');
-    const out = [], seen = new Set();
-    for (const x of ok) for (const p of x.value) if (p.code && !seen.has(p.code)) { seen.add(p.code); out.push(p); }
-    return out;
+    // alterne les deux sources pour ne rien perdre, sans doublons de code
+    const lists = ok.map(x => x.value), out = [], seen = new Set();
+    for (let i = 0; i < Math.max(...lists.map(l => l.length)); i++) for (const l of lists) {
+      const p = l[i]; if (p && p.code && !seen.has(p.code)) { seen.add(p.code); out.push(p); }
+    }
+    return { items: out, more: lists.some(l => l.length >= 60) };
   }
   // Pertinence d'un nom par rapport aux mots tapés : 0 = ne contient pas tous les mots
   function relevance(text, words) {
@@ -1872,10 +1878,22 @@
     const pw = guessPiece(f); if (pw) f.pieceW = pw;
     return f;
   }
+  // Fusionne les fiches en double (même nom + même marque) en gardant la plus complète
+  function dedupeOff(list, prev = []) {
+    const byName = new Map(prev.map(f => [norm(f.name + '|' + f.brand), f]));
+    const keys = new Set(prev.map(f => f.key)), out = [...prev];
+    for (const f of list) {
+      if (keys.has(f.key)) continue;
+      const k = norm(f.name + '|' + f.brand), old = byName.get(k);
+      if (old) { if (old.kcal == null && f.kcal != null) out[out.indexOf(old)] = f, byName.set(k, f); continue; }
+      byName.set(k, f); keys.add(f.key); out.push(f);
+    }
+    return out;
+  }
   let lastResults = [];
   // Recherche unique en temps réel : déjà connus (entourés de vert) + aliments de base + Open Food Facts
   function openSearch() {
-    let q = '', ctrl = null, timer = null, offList = [], offState = 'idle', showEmpty = false, showMoreCq = false;
+    let q = '', ctrl = null, timer = null, offList = [], offState = 'idle', showEmpty = false, showMoreCq = false, offPage = 1, offMore = false, offLoadingMore = false;
     loadCiqual().then(() => { if ($('#searchRes')) draw(); }).catch(() => {});
     openSheet(`<h3>Rechercher un aliment</h3>
       <input id="searchInput" type="search" placeholder="ex : œufs, banane, skyr, coca zéro" autocomplete="off" enterkeyhint="search">
@@ -1928,15 +1946,17 @@
           // produits complets qui contiennent le nom tapé d'abord ; ceux sans valeurs sont cachés derrière un bouton
           const all = offList.filter(f => !seen.has(f.key)).map(f => S.foods[f.key] || f);
           const full = all.filter(f => f.kcal != null), empty = all.filter(f => f.kcal == null);
-          const off = full.map((f, i) => ({ f, r: rel(f, words), i })).filter(x => x.r > 0 || full.length < 8)
-            .sort((a, b) => b.r - a.r || a.i - b.i).map(x => x.f);
+          // ordre du moteur conservé ; ceux qui ne contiennent pas le mot tapé passent à la fin
+          const off = full.map((f, i) => ({ f, r: rel(f, words) > 0 ? 1 : 0, i })).sort((a, b) => b.r - a.r || a.i - b.i).map(x => x.f);
           if (showEmpty) off.push(...empty);
           html += '<li class="rayon">Produits (Open Food Facts)</li>';
           if (offState === 'loading' && !off.length) html += '<li class="empty"><div class="spinner" style="margin:0 auto"></div></li>';
           else if (offState === 'error') html += '<li class="empty">Recherche en ligne impossible (pas de connexion ?). Tu peux ajouter l’aliment avec « Manuel ».</li>';
           else if (offState === 'done' && !off.length) html += '<li class="empty">Aucun autre produit trouvé. Essaie un autre mot ou une marque.</li>';
           else html += off.map(push).join('');
+          if (offState === 'done' && offMore) html += `<li><button class="btn sm" id="srMoreOff" style="width:100%" ${offLoadingMore ? 'disabled' : ''}>${offLoadingMore ? 'Chargement…' : 'Charger plus de produits'}</button></li>`;
           if (offState === 'done' && !showEmpty && empty.length) html += `<li><button class="btn sm ghost" id="srEmpty" style="width:100%">Voir aussi ${empty.length} produit${empty.length > 1 ? 's' : ''} sans valeurs (à compléter)</button></li>`;
+          if (offState === 'done') html += `<li class="hint" style="text-align:center">${full.length} produit${full.length > 1 ? 's' : ''} Open Food Facts affiché${full.length > 1 ? 's' : ''}</li>`;
         }
       } else if (!known.length) html = '<li class="empty">Tape le nom d’un aliment : œufs, banane, poulet, pain de mie, coca…</li>';
       el.innerHTML = html;
@@ -1949,9 +1969,8 @@
       timer = setTimeout(async () => {
         ctrl = new AbortController();
         try {
-          const prods = await searchOFF(nq, ctrl.signal);
-          const seen = new Set();
-          offList = prods.map(p => fromOff(p) || null).filter(f => f && !seen.has(f.key) && seen.add(f.key)).slice(0, 60);
+          const res = await searchOFF(nq, ctrl.signal, 1);
+          offPage = 1; offMore = res.more; offList = dedupeOff(res.items.map(p => fromOff(p)).filter(Boolean));
           offState = 'done';
         } catch (e) { if (e?.name === 'AbortError') return; offState = 'error'; }
         if ($('#searchRes')) draw();
@@ -1962,11 +1981,19 @@
         worker(); worker(); worker();
       }, 350);
     };
-    inp.addEventListener('input', () => { q = inp.value; showEmpty = false; showMoreCq = false; runOFF(); });
+    inp.addEventListener('input', () => { q = inp.value; showEmpty = false; showMoreCq = false; offMore = false; runOFF(); });
     inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } });
     $('#searchRes').onclick = e => {
       if (e.target.closest('#srEmpty')) { showEmpty = true; draw(); return; }
       if (e.target.closest('#srMoreCq')) { showMoreCq = true; draw(); return; }
+      if (e.target.closest('#srMoreOff')) {
+        if (offLoadingMore) return; offLoadingMore = true; draw();
+        const c2 = new AbortController(); ctrl = c2;
+        searchOFF(q.trim(), c2.signal, offPage + 1).then(res => {
+          offPage++; offMore = res.more; offList = dedupeOff(res.items.map(p => fromOff(p)).filter(Boolean), offList);
+        }).catch(() => {}).finally(() => { offLoadingMore = false; if ($('#searchRes')) draw(); });
+        return;
+      }
       const i = e.target.closest('[data-res]')?.dataset.res; if (i == null) return;
       if (ctrl) ctrl.abort();
       const f = lastResults[i];
