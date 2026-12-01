@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '52';
+  const APP_VERSION = '53';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -1408,11 +1408,13 @@
   function foodsMoreHtml(words) {
     const seen = new Set(Object.keys(S.foods));
     const { bases, cq } = genericMatches(words, seen);
-    foodExtra = [...bases, ...cq];
+    const lb = cloud.search(words).filter(f => !seen.has(f.key));
+    foodExtra = [...lb, ...bases, ...cq];
+    if (!cloud.indexReady) cloud.loadIndex().then(l => { if (l.length && view === 'foods') renderFoods(); }).catch(() => {});
     const LIM = 25, shown = foodExtraAll ? foodExtra : foodExtra.slice(0, LIM);
     const q = esc(words.join(' '));
     return `<div class="list"><div class="rayon">Pas encore enregistrés · ${foodExtra.length}${window.LB_CIQUAL ? '' : ' (chargement…)'}</div>
-      ${shown.map((f, i) => { const a = analyze(f); return `<button class="item" data-act="gfood" data-arg="${i}">${thumb(f)}<div class="info"><div class="name">${esc(f.name)}</div><div class="sub">${f.src === 'ciqual' ? 'Ciqual · ' : 'aliment de base · '}${fmt(f.kcal)} kcal · ${fmt(f.prot, 1)} g prot. / ${per(f)}</div></div>${a ? `<span class="qb ${a.verdict[0]}">${a.verdict[1]}</span>` : ''}</button>`; }).join('')}
+      ${shown.map((f, i) => { const a = analyze(f); return `<button class="item" data-act="gfood" data-arg="${i}">${thumb(f)}<div class="info"><div class="name">${esc(f.name)}</div><div class="sub">${f.viaCloud ? `lightBODY${f.brand ? ' · ' + esc(f.brand) : ''} · ` : f.src === 'ciqual' ? 'Ciqual · ' : 'aliment de base · '}${fmt(f.kcal)} kcal · ${fmt(f.prot, 1)} g prot. / ${per(f)}</div></div>${a ? `<span class="qb ${a.verdict[0]}">${a.verdict[1]}</span>` : ''}</button>`; }).join('')}
       ${!foodExtraAll && foodExtra.length > LIM ? `<button class="btn sm" data-act="gfoodall">Voir les ${foodExtra.length - LIM} autres déclinaisons</button>` : ''}
       <button class="btn" data-act="gsearch" data-arg="${q}">${ico('search')}Chercher « ${q} » dans les produits du commerce</button></div>`;
   }
@@ -1758,7 +1760,7 @@
     pgoal: v => { draft().goal = v; render(); },
     pprot: v => { draft().protLevel = v; render(); },
     pcap: k => openPhotoCam(k),
-    gfood: i => openFood(foodExtra[+i]),
+    gfood: i => foodExtra[+i].viaCloud ? lookup(foodExtra[+i].code) : openFood(foodExtra[+i]),
     stockmenu: () => openSheet(`<h3>Stocker des produits</h3><p class="soft">Enregistre tes courses sans les ajouter au journal : valeurs, photo et prix sont gardés pour plus tard.</p>
       <button class="cta" data-act="scanstock">${ico('scan', 22)}Scanner un produit</button>
       <div class="grid2"><button class="btn" data-act="searchstock">${ico('search')}Rechercher</button><button class="btn" data-act="manualstock">${ico('plus')}Manuel</button></div>`),
@@ -2153,6 +2155,7 @@
   const FB_LS = 'lightbody.fb', FB_Q = 'lightbody.fbq';
   const cloud = (() => {
     let sess = null, pending = null;
+    const idx = { list: null, at: 0, p: null };
     try { sess = JSON.parse(localStorage.getItem(FB_LS) || 'null'); } catch {}
     const keep = () => { try { localStorage.setItem(FB_LS, JSON.stringify(sess)); } catch {} };
     async function token() {
@@ -2217,7 +2220,11 @@
         if (!on() || !f || !okCode(f.code) || f.kcal == null || !f.name) return;
         const body = this.payload(f);
         push({ path: `products/${f.code}/v/{uid}`, body: { ...body, t: { '.sv': 'timestamp' } } });
-        (S.cloudSync = S.cloudSync || {})[f.key] = hashStr(JSON.stringify(body));
+        // entrée légère de l'index de recherche (nom, marque, kcal, protéines)
+        const ix = { n: body.name, k: body.kcal, p: body.prot, g: body.base, l: body.liquid };
+        if (body.brand) ix.b = body.brand;
+        push({ path: `index/${f.code}/{uid}`, body: ix });
+        (S.cloudSync = S.cloudSync || {})[f.key] = 'v2' + hashStr(JSON.stringify(body));
       },
       payload(f) {
         const nut = {}; for (const k of ['sugar', 'fat', 'sat', 'fiber', 'salt']) if (n(f.nut?.[k]) != null) nut[k] = n(f.nut[k]);
@@ -2238,7 +2245,7 @@
         for (const f of Object.values(S.foods)) {
           if (sent >= 40) break;
           if (!okCode(f.code) || f.kcal == null || !f.name || f.kcal > 3000 || (f.prot || 0) > 300) continue;
-          const h = hashStr(JSON.stringify(this.payload(f)));
+          const h = 'v2' + hashStr(JSON.stringify(this.payload(f)));
           if (done[f.key] !== h) { this.shareProduct(f); sent++; }
           for (const pr of f.prices || []) {
             const pk = f.key + '|' + norm(pr.store), ph = hashStr(pr.price + '|' + pr.d);
@@ -2268,6 +2275,33 @@
         for (const x of vs) for (const k of ['img', 'pieceW', 'slice', 'tsp', 'pkg', 'pkgSlices', 'pkgPieces', 'serving', 'nut', 'ns', 'nova', 'cat']) if (merged[k] == null && x[k] != null) merged[k] = x[k];
         return { ...merged, confirmations: best.length, contributors: vs.length };
       },
+      // Index de recherche de toute la base (gardé 10 min en mémoire et sur le téléphone)
+      async loadIndex(force) {
+        const now = Date.now();
+        if (!force && idx.list && now - idx.at < 600e3) return idx.list;
+        if (!idx.list) { try { const c = JSON.parse(localStorage.getItem('lightbody.fbidx') || 'null'); if (c) { idx.list = c.list; idx.at = c.at; if (now - c.at < 600e3) return idx.list; } } catch {} }
+        if (!navigator.onLine) return idx.list || [];
+        if (idx.p) return idx.p;
+        idx.p = req('GET', 'index').then(all => {
+          const list = [];
+          for (const [code, us] of Object.entries(all || {})) {
+            const vs = Object.values(us || {}).filter(v => v && v.n && v.k != null); if (!vs.length) continue;
+            const g = new Map(); for (const v of vs) { const k = Math.round(v.k) + '|' + Math.round(v.p || 0); g.set(k, [...(g.get(k) || []), v]); }
+            const best = [...g.values()].sort((a, b) => b.length - a.length)[0], v = best[0];
+            list.push({ code, n: v.n, b: v.b || '', k: v.k, p: v.p || 0, g: v.g || 'g', l: !!v.l, c: best.length, s: norm(v.n + ' ' + (v.b || '')) });
+          }
+          idx.list = list; idx.at = Date.now();
+          try { localStorage.setItem('lightbody.fbidx', JSON.stringify({ list, at: idx.at })); } catch {}
+          return list;
+        }).catch(() => { idx.list = idx.list || []; idx.at = Date.now() - 540e3; return idx.list; }).finally(() => { idx.p = null; });
+        return idx.p;
+      },
+      search(words) {
+        if (!idx.list || !words.length) return [];
+        return idx.list.filter(x => words.every(w => x.s.split(/[^a-z0-9]+/).some(t => t.startsWith(w))))
+          .map(x => ({ key: 'off:' + x.code, code: x.code, name: x.n, brand: x.b, kcal: x.k, prot: x.p, base: x.g, liquid: x.l, cloud: { n: x.c }, viaCloud: true }));
+      },
+      get indexReady() { return !!idx.list; },
       // Dernier prix vu dans chaque magasin par la communauté
       async prices(code) {
         if (!okCode(code) || !navigator.onLine) return [];
@@ -2777,6 +2811,10 @@
             if (!showMoreCq && cqAll.length > LIM) html += `<li><button class="btn sm" id="srMoreCq" style="width:100%">Voir les ${cqAll.length - LIM} autres déclinaisons</button></li>`;
           }
         } else html += '<li class="empty">Chargement de la table Ciqual…</li>';
+        // 2 bis) base lightBODY (produits complétés par les utilisateurs)
+        const lb = cloud.search(words).filter(f => !seen.has(f.key)).sort((a, b) => rel(b, words) - rel(a, words) || b.cloud.n - a.cloud.n).slice(0, 30);
+        lb.forEach(f => seen.add(f.key));
+        if (lb.length) html += `<li class="rayon">Base lightBODY · ${lb.length}</li>` + lb.map(push).join('');
         // 3) Open Food Facts
         if (norm(q).trim().length >= 2) {
           // produits complets qui contiennent le nom tapé d'abord ; ceux sans valeurs sont cachés derrière un bouton
@@ -2847,10 +2885,12 @@
       const i = e.target.closest('[data-res]')?.dataset.res; if (i == null) return;
       if (ctrl) ctrl.abort();
       const f = lastResults[i];
+      if (f.viaCloud) return lookup(f.code);
       if (f.kcal == null) manualForm({ code: f.code, name: f.name, brand: f.brand, img: f.img, liquid: f.liquid, msg: 'Ce produit n’a pas ses valeurs sur Open Food Facts. Recopie l’étiquette, il sera mémorisé :' });
       else openFood(f);
     };
     draw();
+    cloud.loadIndex().then(() => { if ($('#searchRes')) draw(); }).catch(() => {});
   }
 
   function manualForm({ code, name, brand, img, msg, liquid, edit, back }) {
