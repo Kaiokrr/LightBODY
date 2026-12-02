@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '57';
+  const APP_VERSION = '58';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -1423,7 +1423,7 @@
         <span class="sub">${[sh.levels.map(l => LEVELS.find(x => x[0] === l)?.[1]).join(' + '), sh.halal ? 'halal' : porkOk() ? 'avec porc' : 'sans porc', (sh.ban || []).length ? `${sh.ban.length} exclu${sh.ban.length > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')}</span></span><span class="l">Réglages</span></summary>
       <form class="card" id="shopForm">
         <div class="grid2">
-          <label class="f">Budget (€)<input id="sBudget" type="number" inputmode="decimal" min="0" step="1" value="${esc(sh.budget ?? '')}" placeholder="ex : 50"></label>
+          <label class="f">Budget (€)<input id="sBudget" type="number" inputmode="decimal" min="0" step="any" value="${esc(sh.budget ?? '')}" placeholder="ex : 50"></label>
           <label class="f">Durée (jours)<input id="sDays" type="number" inputmode="numeric" min="1" max="60" step="1" value="${esc(sh.days)}" placeholder="ex : 10"></label>
         </div>
         <div class="f"><span class="soft">Repas par jour</span>
@@ -1742,11 +1742,11 @@
         <div class="grid3">
           <label class="f">Âge<input id="pAge" type="number" inputmode="numeric" value="${p.age ?? ''}"></label>
           <label class="f">Taille (cm)<input id="pHeight" type="number" inputmode="numeric" value="${p.height ?? ''}"></label>
-          <label class="f">Poids (kg)<input id="pWeight" type="number" inputmode="decimal" step="0.1" value="${p._w ?? latest().w ?? ''}"></label>
+          <label class="f">Poids (kg)<input id="pWeight" type="number" inputmode="decimal" step="any" value="${p._w ?? latest().w ?? ''}"></label>
         </div>
         <div class="f"><span class="soft">Ton objectif</span><div class="seg">${segBtns('pgoal', p.goal || 'seche', [['seche', 'Sèche', 'perdre du gras'], ['maintien', 'Maintien', 'garder'], ['masse', 'Prise de masse', 'muscle']])}</div></div>
         <div class="grid2">
-          ${(p.goal || 'seche') === 'masse' ? `<label class="f">Poids visé (kg)<input id="pTargetW" type="number" inputmode="decimal" step="0.5" value="${p.targetW ?? ''}" placeholder="${C.w && p.height ? fmt(Math.max(C.w + 3, 22 * (p.height / 100) ** 2), 0) : 'auto'}"></label>`
+          ${(p.goal || 'seche') === 'masse' ? `<label class="f">Poids visé (kg)<input id="pTargetW" type="number" inputmode="decimal" step="any" value="${p.targetW ?? ''}" placeholder="${C.w && p.height ? fmt(Math.max(C.w + 3, 22 * (p.height / 100) ** 2), 0) : 'auto'}"></label>`
             : (p.goal || 'seche') === 'seche' ? `<label class="f">% de gras visé<input id="pTargetBf" type="number" inputmode="numeric" value="${p.targetBf ?? ''}"></label>` : ''}
         </div>
         ${(p.goal || 'seche') !== 'seche' ? '<p class="hint">Pas besoin du % de gras pour ton objectif : poids, taille, âge et activité suffisent. Les mensurations (Progrès) restent utiles pour surveiller le gras.</p>' : '<p class="hint">En sèche, ajoute tour de taille et tour de cou dans Progrès : le % de gras affine tes protéines et ton poids cible.</p>'}
@@ -2009,10 +2009,10 @@
     openSheet(`
       <div><h3>Mesure du ${esc(longDay(k))}</h3><p class="soft">Laisse vide ce que tu n’as pas mesuré.</p></div>
       <form id="mEdit" class="grid2" style="gap:12px">
-        <label class="f">Poids (kg)<input id="xW" type="number" step="0.1" inputmode="decimal" value="${m.w ?? ''}"></label>
-        <label class="f">Tour de taille (cm)<input id="xWaist" type="number" step="0.5" inputmode="decimal" value="${m.waist ?? ''}"></label>
-        <label class="f">Tour de cou (cm)<input id="xNeck" type="number" step="0.5" inputmode="decimal" value="${m.neck ?? ''}" placeholder="${latest().neck != null ? fmt(latest().neck, 1) : ''}"></label>
-        ${f ? `<label class="f">Tour de hanches (cm)<input id="xHip" type="number" step="0.5" inputmode="decimal" value="${m.hip ?? ''}"></label>` : '<span></span>'}
+        <label class="f">Poids (kg)<input id="xW" type="number" step="any" inputmode="decimal" value="${m.w ?? ''}"></label>
+        <label class="f">Tour de taille (cm)<input id="xWaist" type="number" step="any" inputmode="decimal" value="${m.waist ?? ''}"></label>
+        <label class="f">Tour de cou (cm)<input id="xNeck" type="number" step="any" inputmode="decimal" value="${m.neck ?? ''}" placeholder="${latest().neck != null ? fmt(latest().neck, 1) : ''}"></label>
+        ${f ? `<label class="f">Tour de hanches (cm)<input id="xHip" type="number" step="any" inputmode="decimal" value="${m.hip ?? ''}"></label>` : '<span></span>'}
         <button class="btn primary full" type="submit">Enregistrer</button>
       </form>
       <p class="hint">Le matin, à jeun. Tour de taille : au nombril, ventre relâché. Tour de cou : juste sous la pomme d’Adam.${f ? ' Hanches : à l’endroit le plus large.' : ''}</p>
@@ -2035,7 +2035,7 @@
       <form id="entryForm" class="grid2" style="gap:12px">
         <label class="f full">Nom<input id="eName" value="${esc(e.name)}"></label>
         <label class="f">Calories (kcal)<input id="eKcal" type="number" inputmode="decimal" value="${e.kcal}"></label>
-        <label class="f">Protéines (g)<input id="eProt" type="number" inputmode="decimal" step="0.1" value="${e.prot}"></label>
+        <label class="f">Protéines (g)<input id="eProt" type="number" inputmode="decimal" step="any" value="${e.prot}"></label>
         <label class="f">Heure<input id="eTime" type="time" value="${esc(e.time || nowHM())}"></label>
         <label class="f">Jour<input id="eDay" type="date" value="${k}" max="${todayKey()}"></label>
         <button class="btn primary full" type="submit">Enregistrer</button>
@@ -3001,7 +3001,7 @@
         <label class="f">Valeurs pour<select id="manBase"><option value="g" ${withCode ? 'selected' : ''}>100 g</option><option value="ml">100 ml (boisson)</option><option value="portion" ${withCode ? '' : 'selected'}>1 portion</option></select></label>
         <label class="f" id="manServWrap"><span id="manServLbl">Portion (g)</span><input id="manServ" type="number" inputmode="decimal" placeholder="optionnel"></label>
         <label class="f">Calories (kcal)<input id="manKcal" type="number" inputmode="decimal" required></label>
-        <label class="f">Protéines (g)<input id="manProt" type="number" inputmode="decimal" step="0.1" required></label>
+        <label class="f">Protéines (g)<input id="manProt" type="number" inputmode="decimal" step="any" required></label>
         <label class="f full">Catégorie<select id="manCat"><option value="">Automatique</option>${CATS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
         <details class="more full" id="manMore">
           <summary>Plus de détails (optionnel) : Nutri-Score, sucres, gras…</summary>
@@ -3009,10 +3009,10 @@
           <div class="f"><span class="soft">Nutri-Score</span><div class="seg ns" id="manNs">${['', 'a', 'b', 'c', 'd', 'e'].map(v => `<button type="button" data-ns="${v}" class="${v ? 'n-' + v : ''}">${v ? v.toUpperCase() : '?'}</button>`).join('')}</div></div>
           <div class="f"><span class="soft">Transformation (NOVA)</span><div class="seg" id="manNova">${[['', '?'], ['1', '1 brut'], ['2', '2'], ['3', '3'], ['4', '4 ultra']].map(([v, l]) => `<button type="button" data-nova="${v}">${l}</button>`).join('')}</div></div>
           <div class="grid2" style="gap:12px">
-            <label class="f">Sucres (g)<input id="nSugar" type="number" inputmode="decimal" step="0.1"></label>
-            <label class="f">Matières grasses (g)<input id="nFat" type="number" inputmode="decimal" step="0.1"></label>
-            <label class="f">dont saturées (g)<input id="nSat" type="number" inputmode="decimal" step="0.1"></label>
-            <label class="f">Fibres (g)<input id="nFiber" type="number" inputmode="decimal" step="0.1"></label>
+            <label class="f">Sucres (g)<input id="nSugar" type="number" inputmode="decimal" step="any"></label>
+            <label class="f">Matières grasses (g)<input id="nFat" type="number" inputmode="decimal" step="any"></label>
+            <label class="f">dont saturées (g)<input id="nSat" type="number" inputmode="decimal" step="any"></label>
+            <label class="f">Fibres (g)<input id="nFiber" type="number" inputmode="decimal" step="any"></label>
             <label class="f">Sel (g)<input id="nSalt" type="number" inputmode="decimal" step="0.01"></label>
           </div>
         </details>
@@ -3114,7 +3114,7 @@
       ${f.servingText ? `<p class="hint" style="margin-top:-6px">Portion du fabricant : ${esc(f.servingText)}</p>` : ''}
       <div class="seg units" style="grid-template-columns: repeat(${UNITS.length <= 4 ? UNITS.length : 3}, minmax(0, 1fr))">${UNITS.map(([v, l]) => `<button type="button" data-u="${v}" class="${unit === v ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div class="qty"><label class="f"><span id="qtyLbl"></span><span class="stepq"><button type="button" class="sqbtn" id="qMinus" aria-label="Moins">−</button><input id="qty" type="number" inputmode="decimal" step="any" value="${ee?.q ?? defQty()}"><button type="button" class="sqbtn" id="qPlus" aria-label="Plus">+</button></span></label>
-        <label class="f" id="pieceWrap" hidden><span id="pieceLbl"></span><input id="piece" type="number" inputmode="decimal" step="0.5"></label></div>
+        <label class="f" id="pieceWrap" hidden><span id="pieceLbl"></span><input id="piece" type="number" inputmode="decimal" step="any"></label></div>
       <p class="hint" id="pieceHint" hidden></p>
       <div class="pkg" id="pkgCalc" hidden>
         <span class="soft">Ou calcule depuis le paquet :</span>
