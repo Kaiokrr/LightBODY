@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '58';
+  const APP_VERSION = '59';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -2176,6 +2176,7 @@
       ${list.map((x, i) => `<div class="mprow ${i === 0 && list.length > 1 ? 'best' : ''}"><div><b>${esc(x.store)}</b><span class="muted"> · ${esc(shortDate(x.d))}</span>
           ${pkg ? `<div class="muted" style="font-size:12px">${eur(x.price / pkg * 1000)}/${f.liquid ? 'L' : 'kg'}</div>` : ''}</div>
         <div style="text-align:right"><b>${eur(x.price)}</b><div style="font-size:12px" class="${i === 0 ? 'green' : 'muted'}">${list.length < 2 ? '' : i === 0 ? 'le moins cher' : '+' + fmt((x.price / min - 1) * 100) + ' %'}</div></div>
+        <button class="iconbtn" type="button" data-mpedit="${esc(x.store)}" aria-label="Modifier ce prix">${ico('edit', 16)}</button>
         <button class="iconbtn" type="button" data-mpdel="${esc(x.store)}" aria-label="Supprimer">${ico('trash', 16)}</button></div>`).join('')}
       <form id="mpForm" class="mpform" hidden>
         <label class="btn ghost sm"><input type="file" accept="image/*" capture="environment" id="mpPic" hidden>📷 Photo de l’étiquette prix</label>
@@ -2193,9 +2194,16 @@
     const redraw = () => { box.innerHTML = myPricesHtml(f); wire(); const sm = $('#mpSum'), l = [...(f.prices || [])].sort((a, b) => a.price - b.price); if (sm) sm.innerHTML = l.length ? `<span class="green">${l.length > 1 ? 'dès ' : ''}${eur(l[0].price)} · ${esc(l[0].store)}</span>` : 'ajouter'; };
     const persist = mut => { S.foods[f.key] = Object.assign(S.foods[f.key] || {}, f); mut(S.foods[f.key]); f = S.foods[f.key]; setF(f); save(); };
     const wire = () => {
-      $('#mpAdd').onclick = () => { $('#mpForm').hidden = false; $('#mpAdd').hidden = true; $('#mpForm').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
+      let editing = null; // magasin du prix en cours de modification
+      const openForm = () => { $('#mpForm').hidden = false; $('#mpAdd').hidden = true; $('#mpForm').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
+      $('#mpAdd').onclick = () => { editing = null; $('#mpForm [type=submit]').textContent = 'Enregistrer'; openForm(); };
+      box.querySelectorAll('[data-mpedit]').forEach(b => b.onclick = () => {
+        const x = (f.prices || []).find(p => p.store === b.dataset.mpedit); if (!x) return;
+        editing = x.store; $('#mpStore').value = x.store; $('#mpPrice').value = x.price; $('#mpMsg').textContent = `Modifie le prix ou le nom du magasin (${x.store}).`;
+        $('#mpForm [type=submit]').textContent = 'Mettre à jour'; openForm(); $('#mpPrice').focus();
+      });
       $('#mpCancel').onclick = () => { $('#mpForm').hidden = true; $('#mpAdd').hidden = false; };
-      box.querySelectorAll('[data-mpdel]').forEach(b => b.onclick = () => { const st = b.dataset.mpdel; persist(x => x.prices = (x.prices || []).filter(p => p.store !== st)); redraw(); render(); toast('Prix supprimé'); });
+      box.querySelectorAll('[data-mpdel]').forEach(b => b.onclick = () => { const st = b.dataset.mpdel; persist(x => x.prices = (x.prices || []).filter(p => p.store !== st)); cloud.deletePrice(f.code, st); redraw(); render(); toast('Prix supprimé'); });
       $('#mpPic').onchange = async e => {
         const file = e.target.files[0]; if (!file) return;
         $('#mpMsg').textContent = 'Lecture du prix…';
@@ -2209,9 +2217,11 @@
         const store = $('#mpStore').value.trim(), price = num($('#mpPrice').value), pkg = $('#mpPkg') ? num($('#mpPkg').value) : null;
         if (!store || !price || price <= 0) return toast('Magasin et prix ?');
         const name = knownStores().find(n => norm(n) === norm(store)) || store;
-        persist(x => { x.prices = (x.prices || []).filter(p => norm(p.store) !== norm(name)); x.prices.push({ store: name, price, d: todayKey() }); if (pkg) x.pkg = pkg; });
+        const old = editing; editing = null;
+        persist(x => { x.prices = (x.prices || []).filter(p => norm(p.store) !== norm(name) && p.store !== old); x.prices.push({ store: name, price, d: todayKey() }); if (pkg) x.pkg = pkg; });
+        if (old && norm(old) !== norm(name)) cloud.deletePrice(f.code, old);
         cloud.sharePrice(f.code, name, price); if (pkg) cloud.shareProduct(f);
-        S.lastStore = name; save(); redraw(); render(); toast(`Prix ${name} enregistré`);
+        S.lastStore = name; save(); redraw(); render(); toast(old ? `Prix ${name} mis à jour` : `Prix ${name} enregistré`);
       };
     };
     wire();
@@ -2283,7 +2293,7 @@
     // File d'attente hors ligne
     const queue = () => { try { return JSON.parse(localStorage.getItem(FB_Q) || '[]'); } catch { return []; } };
     const setQueue = q => { try { localStorage.setItem(FB_Q, JSON.stringify(q.slice(-200))); } catch {} };
-    async function send(op) { return req('PUT', op.path, op.body); }
+    async function send(op) { return op.del ? req('DELETE', op.path) : req('PUT', op.path, op.body); }
     let flushing = null, again = false;
     async function flush() {
       if (!navigator.onLine) return;
@@ -2353,6 +2363,7 @@
         push({ path: `prices/${code}/{uid}/${slug(store)}`, body: { store: String(store).slice(0, 40), price: n(price), d: /^\d{4}-\d\d-\d\d$/.test(d || '') ? d : todayKey(), t: { '.sv': 'timestamp' } } });
       },
       report(code) { if (okCode(code)) push({ path: `reports/${code}/{uid}`, body: true }); },
+      deletePrice(code, store) { if (on() && okCode(code) && store) push({ path: `prices/${code}/{uid}/${slug(store)}`, body: null, del: true }); },
       // Meilleure version d'un produit : celle que le plus de gens ont entrée à l'identique
       async product(code) {
         if (!okCode(code) || !navigator.onLine) return null;
