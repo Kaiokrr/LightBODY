@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '55';
+  const APP_VERSION = '56';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -996,10 +996,19 @@
     const w = m.offsetWidth; m.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px'; m.style.bottom = (window.innerHeight - nav.top + 8) + 'px';
     btn.setAttribute('aria-expanded', 'true');
   }
+  // Petite cascade d'apparition (cartes qui montent l'une après l'autre)
+  function stagger(root, cls) {
+    if (!root || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    [...root.children].forEach((c, i) => c.style.setProperty('--i', Math.min(i, 10)));
+    root.classList.remove(cls); void root.offsetWidth; root.classList.add(cls);
+    clearTimeout(root._enterT); root._enterT = setTimeout(() => root.classList.remove(cls), 900);
+  }
   function go(v) {
+    const same = v === view;
     view = v; profDraft = null; closeNavMenu(); drawNav();
     document.querySelectorAll('.view').forEach(x => x.classList.toggle('active', x.id === 'view-' + v));
-    render(); window.scrollTo(0, 0);
+    render(); window.scrollTo({ top: 0, behavior: same ? 'smooth' : 'instant' });
+    if (!same) stagger($('#view-' + v), 'enter');
   }
   drawNav();
   document.addEventListener('click', e => {
@@ -1784,7 +1793,7 @@
     reroll: () => { readShopForm(); S.shop.seed++; buildPlan(); render(); toast('Nouveau menu'); },
     store: id => { S.shop.store = id; save(); render(); },
     price: a => { const [id, st] = a.split('|'); openPrice(id, st); },
-    shopgot: id => { const g = S.shop.got = S.shop.got || {}; g[id] ? delete g[id] : g[id] = 1; save(); render(); },
+    shopgot: id => { const g = S.shop.got = S.shop.got || {}; g[id] ? delete g[id] : g[id] = 1; save(); render(); document.querySelector(`[data-act=shopgot][data-arg="${id}"]`)?.classList.add('pop'); },
     xgot: i => { const x = S.shop.extra[+i]; x.got = !x.got; save(); render(); },
     xdel: i => { S.shop.extra.splice(+i, 1); save(); render(); toastUndo('Article retiré'); },
     shopreset: () => { S.shop.got = {}; (S.shop.extra || []).forEach(x => x.got = false); save(); render(); },
@@ -1857,6 +1866,7 @@
       save(); render(); toastUndo('Mesure enregistrée');
     }
   });
+  document.addEventListener('change', e => { if (e.target.type === 'checkbox') e.target.classList.add('ticked'); }, true);
   document.addEventListener('change', e => {
     if (e.target.id === 'shareToggle') { S.share = e.target.checked; save(); toast(S.share ? 'Partage activé, merci !' : 'Partage désactivé'); return; }
     if (['sHalal', 'sPork'].includes(e.target.id)) { readShopForm(); if (S.shop.plan) buildPlan(); save(); render(); toast(S.shop.halal ? 'Viande halal, sans porc' : S.shop.pork ? 'Porc inclus' : 'Sans porc'); return; }
@@ -1885,6 +1895,7 @@
   function openSheet(html, close) {
     const prev = onClose; onClose = null; if (prev) prev();
     $('#sheetBody').innerHTML = html; $('#sheet').scrollTop = 0; $('#sheet').classList.remove('tall');
+    stagger($('#sheetBody'), 'enter');
     $('#sheet').classList.add('open'); $('#sheetBg').classList.add('open');
     document.documentElement.classList.add('sheet-open'); // bloque la page derrière : seul le panneau défile
     onClose = close || null;
@@ -3207,6 +3218,7 @@
 
   // ---------- Démarrage ----------
   if (!S.profile.age && !S.measures.length) setTimeout(() => go('profile'), 0);
+  requestAnimationFrame(() => stagger($('#view-' + view), 'enter'));
   let lastToday = todayKey();
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && todayKey() !== lastToday) { if (day === lastToday) day = todayKey(); lastToday = todayKey(); render(); }

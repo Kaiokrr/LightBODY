@@ -735,3 +735,73 @@ input.ocr{background:rgba(124,92,255,.14);border-color:#7c5cff}
 .navmenu button.on { background: var(--pill); color: #d2b8ff; }
 .navmenu button.on svg { color: #d2b8ff; }
 @keyframes navpop { from { opacity: 0; transform: translateY(6px); } }
+
+/* ================= Mouvement façon iOS ================= */
+:root { --spring: cubic-bezier(.32, .72, 0, 1); --out: cubic-bezier(.22, 1, .36, 1); }
+* { -webkit-tap-highlight-color: transparent; }
+
+/* Cases à cocher rondes (halal, porc, partage…) */
+input[type=checkbox] {
+  -webkit-appearance: none; appearance: none; flex: none; width: 24px; height: 24px; min-height: 0; margin: 0; padding: 0;
+  border-radius: 50%; border: 2px solid rgba(255, 255, 255, .32); background: transparent no-repeat center / 14px;
+  cursor: pointer; transition: background-color .22s var(--out), border-color .22s var(--out), transform .3s var(--spring);
+}
+input[type=checkbox]:checked {
+  background-color: var(--accent); border-color: var(--accent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2312091f' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");
+}
+input[type=checkbox].ticked:checked { animation: tick .38s var(--spring); }
+input[type=checkbox]:active { transform: scale(.86); }
+input[type=checkbox]:disabled { opacity: .4; }
+input[type=checkbox]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@keyframes tick { 0% { transform: scale(.7); } 60% { transform: scale(1.12); } 100% { transform: scale(1); } }
+.toggle { cursor: pointer; }
+.chk { border-radius: 50%; transition: background-color .22s var(--out), border-color .22s var(--out), transform .3s var(--spring); }
+.chk.pop { animation: tick .38s var(--spring); }
+.shopline .item { transition: opacity .3s var(--out); }
+
+/* Appui : léger enfoncement, retour élastique */
+button, .btn, .item, .frow, .qk, .cta, .chip, .sqbtn, .cal button, .tabs button, .opt summary, .actbox summary, .shopset summary, .pslot, .prow, label.btn {
+  transition: transform .35s var(--spring), background-color .2s var(--out), opacity .2s var(--out), box-shadow .2s var(--out);
+}
+button:active, .btn:active, .item:active, .frow:active, .qk:active, .cta:active, .chip:active, .sqbtn:active, .pslot:active, .prow:active, label.btn:active,
+.opt summary:active, .actbox summary:active, .shopset summary:active { transform: scale(.97); transition-duration: .08s; }
+.cta:active, .addbig:active { transform: scale(.98); }
+.cal button:active { transform: scale(.92); }
+.cal button.sel { transition: transform .45s var(--spring), box-shadow .3s var(--out); }
+
+/* Changement d'onglet : la page glisse et les cartes montent en cascade */
+.view.active { animation: viewIn .42s var(--out); }
+@keyframes viewIn { from { opacity: 0; transform: translateY(12px); } }
+.view.enter > *, .sheet-body.enter > * { animation: rise .55s var(--out) both; animation-delay: calc(var(--i, 0) * 38ms); }
+@keyframes rise { from { opacity: 0; transform: translateY(16px) scale(.985); } }
+.view.enter .track i { animation: growX .9s var(--out) both; animation-delay: .15s; transform-origin: left center; }
+@keyframes growX { from { transform: scaleX(0); } }
+.view.enter .ring.big2 .b { animation: ringIn 1s var(--out) both; animation-delay: .12s; }
+@keyframes ringIn { from { stroke-dashoffset: 301.6; } }
+.track i { transition: width .7s var(--out); }
+
+/* Panneau du bas : ressort iOS + fond flouté */
+.sheet { transition: transform .5s var(--spring), bottom .25s var(--out); will-change: transform; }
+.sheet-bg { transition: opacity .35s var(--out), backdrop-filter .35s var(--out), -webkit-backdrop-filter .35s var(--out); }
+.sheet-bg.open { backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+
+/* Barre du bas */
+.tabs button svg { transition: background-color .3s var(--out), transform .4s var(--spring); }
+.tabs button.active svg { animation: tabPop .45s var(--spring); }
+@keyframes tabPop { 0% { transform: scale(.82); } 60% { transform: scale(1.08); } 100% { transform: scale(1); } }
+.navmenu { transform-origin: bottom center; animation: menuIn .32s var(--spring); }
+@keyframes menuIn { from { opacity: 0; transform: translateY(10px) scale(.9); } }
+.navmenu button { animation: rise .35s var(--out) both; }
+.navmenu button:nth-child(2) { animation-delay: .03s; } .navmenu button:nth-child(3) { animation-delay: .06s; }
+
+/* Menus dépliables : le contenu glisse en douceur */
+details[open] > :not(summary) { animation: rise .35s var(--out); }
+.actbox summary::after, .opt summary::after, .verdict2 summary::after, details.day summary::after { transition: transform .35s var(--spring); }
+
+/* Messages en bas */
+.toast { transition: opacity .3s var(--out), transform .45s var(--spring); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition-duration: .01ms !important; }
+}
