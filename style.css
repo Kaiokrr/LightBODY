@@ -802,6 +802,31 @@ details[open] > :not(summary) { animation: rise .35s var(--out); }
 /* Messages en bas */
 .toast { transition: opacity .3s var(--out), transform .45s var(--spring); }
 
+
+/* Encore plus de mouvement */
+.view.slide-l > * { animation: slideL .42s var(--out) both; }
+.view.slide-r > * { animation: slideR .42s var(--out) both; }
+@keyframes slideL { from { opacity: 0; transform: translateX(28px); } }
+@keyframes slideR { from { opacity: 0; transform: translateX(-28px); } }
+.cal.slide-l { animation: slideL .38s var(--out); }
+.cal.slide-r { animation: slideR .38s var(--out); }
+.item.justadded { animation: addedIn .7s var(--spring); }
+.item.justadded::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: rgba(179, 139, 255, .22); animation: flash 1.4s var(--out) forwards; pointer-events: none; }
+.item { position: relative; }
+@keyframes addedIn { 0% { opacity: 0; transform: translateY(-10px) scale(.96); } 100% { opacity: 1; transform: none; } }
+@keyframes flash { to { opacity: 0; } }
+.top { transition: background-color .3s var(--out), box-shadow .3s var(--out); background: rgba(11, 8, 20, .55); }
+.top.scrolled { background: rgba(11, 8, 20, .82); box-shadow: 0 1px 0 rgba(255, 255, 255, .06), 0 10px 30px rgba(0, 0, 0, .25); }
+.ring .b { transition: stroke-dashoffset .8s var(--out); }
+.toast.show { animation: toastIn .5s var(--spring); }
+@keyframes toastIn { from { transform: translate(-50%, 24px) scale(.96); opacity: 0; } }
+.spinner { animation: spin .8s linear infinite; }
+.empty { animation: rise .4s var(--out) both; }
+.qb, .badge { transition: background-color .3s var(--out), color .3s var(--out); }
+.searchbox { transition: box-shadow .25s var(--out); }
+.fgroup .frow, #searchRes li { animation: rise .4s var(--out) both; }
+#searchRes li:nth-child(n+2) { animation-delay: .02s; } #searchRes li:nth-child(n+4) { animation-delay: .05s; } #searchRes li:nth-child(n+7) { animation-delay: .08s; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition-duration: .01ms !important; }
 }

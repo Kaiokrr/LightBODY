@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '56';
+  const APP_VERSION = '57';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -407,7 +407,7 @@
     return groups.map(g => `
       <div class="mealcard"><div class="meal-h"><b>${g.label}</b><span>${fmt(g.kcal)} kcal · ${fmt(g.prot)} g</span></div>
       <ul class="list">${g.es.map(e => `
-        <li class="item ${compact ? 'compact' : ''}">
+        <li class="item ${compact ? 'compact' : ''} ${e.id === justAdded ? 'justadded' : ''}">
           <span class="time">${esc(e.time || '–')}</span>
           <button class="info linkish" data-act="entry" data-arg="${esc(k)}|${esc(e.id)}"><div class="name">${(() => { const v = entryVerdict(e); return v ? `<i class="vdot ${v[0]}" title="${v[1]}"></i>` : ''; })()}${esc(e.name)}</div><div class="sub">${esc(e.qtyLabel || '')}</div></button>
           <div class="val">${fmt(e.kcal)} kcal<small>${fmt(e.prot, 1)} g prot.</small></div>
@@ -1017,8 +1017,23 @@
     if (!e.target.closest('.navmenu')) closeNavMenu();
   });
   $('#btnProfile').addEventListener('click', () => go('profile'));
-  $('#prevDay').addEventListener('click', () => { day = addDays(day, -1); render(); });
-  $('#nextDay').addEventListener('click', () => { if (day < todayKey()) { day = addDays(day, 1); render(); } });
+  const slideDay = dir => { const v = $('#view-today'); v.classList.remove('slide-l', 'slide-r'); void v.offsetWidth; v.classList.add(dir); setTimeout(() => v.classList.remove(dir), 500); };
+  $('#prevDay').addEventListener('click', () => { day = addDays(day, -1); render(); slideDay('slide-r'); });
+  $('#nextDay').addEventListener('click', () => { if (day < todayKey()) { day = addDays(day, 1); render(); slideDay('slide-l'); } });
+  // Glisser à gauche / à droite sur l'écran Jour pour changer de jour
+  (() => {
+    let x0 = null, y0 = null;
+    document.addEventListener('touchstart', e => { if (view !== 'today' || document.documentElement.classList.contains('sheet-open')) { x0 = null; return; } const t = e.touches[0]; x0 = t.clientX; y0 = t.clientY; }, { passive: true });
+    document.addEventListener('touchend', e => {
+      if (x0 == null) return; const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0; x0 = null;
+      if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * .6 || e.target.closest('input, .scrollx, .quick, .fsels')) return;
+      if (dx > 0) $('#prevDay').click(); else $('#nextDay').click();
+    }, { passive: true });
+  })();
+  // En-tête qui se floute au défilement
+  addEventListener('scroll', () => document.querySelector('.top')?.classList.toggle('scrolled', scrollY > 8), { passive: true });
+  // Retour haptique léger (Android ; ignoré sur iPhone)
+  document.addEventListener('click', e => { if (navigator.vibrate && e.target.closest('.cta, .btn.primary, .addbig, .chk, nav.tabs button, .navmenu button, input[type=checkbox]')) try { navigator.vibrate(8); } catch {} }, true);
   function dayLabel(k) {
     if (k === todayKey()) return "Aujourd'hui";
     if (k === addDays(todayKey(), -1)) return 'Hier';
@@ -1026,7 +1041,37 @@
   }
 
   // ---------- Rendu ----------
+  // Transitions d'une valeur à l'autre (anneau, barres, chiffres) même quand l'écran est redessiné
+  let justAdded = null;
+  const morphPrev = new Map();
+  function morph() {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const root = $('#view-' + view); if (!root) return;
+    root.querySelectorAll('[data-m]').forEach(el => {
+      const k = view + ':' + el.dataset.m, ring = el.tagName === 'circle';
+      const now = ring ? el.getAttribute('stroke-dashoffset') : el.style.width, prev = morphPrev.get(k);
+      morphPrev.set(k, now);
+      if (prev == null || prev === now) return;
+      el.style.transition = 'none';
+      if (ring) el.style.strokeDashoffset = prev; else el.style.width = prev;
+      void el.getBoundingClientRect();
+      el.style.transition = '';
+      requestAnimationFrame(() => { if (ring) el.style.strokeDashoffset = now; else el.style.width = now; });
+    });
+    root.querySelectorAll('[data-count]').forEach(el => {
+      const k = view + ':count:' + (el.dataset.m || 'n'), to = Number(el.dataset.count), from = morphPrev.get(k);
+      morphPrev.set(k, to);
+      if (from == null || from === to || !isFinite(to)) return;
+      const t0 = performance.now(), d = 650;
+      const step = t => { const p = Math.min(1, (t - t0) / d), e = 1 - Math.pow(1 - p, 3); el.textContent = fmt(from + (to - from) * e); if (p < 1) requestAnimationFrame(step); };
+      requestAnimationFrame(step);
+    });
+    if (justAdded) setTimeout(() => { justAdded = null; }, 50);
+  }
   function render() {
+    try { renderInner(); } finally { morph(); }
+  }
+  function renderInner() {
     $('#daynav').hidden = view !== 'today';
     $('#dayLabel').textContent = dayLabel(day);
     $('#nextDay').disabled = day >= todayKey();
@@ -1131,11 +1176,11 @@
     $('#view-today').innerHTML = `
       <div class="card hero">
         <div class="herorow">
-          <div class="ring big2 ${left < 0 ? 'over' : ''}"><svg viewBox="0 0 112 112" aria-hidden="true"><circle class="t" cx="56" cy="56" r="48"/><circle class="b" cx="56" cy="56" r="48" stroke-dasharray="301.6" stroke-dashoffset="${301.6 * (1 - kp / 100)}"/></svg>
-            <div><strong class="num">${fmt(Math.abs(left))}</strong><span>${left >= 0 ? 'kcal restantes' : 'kcal en trop'}</span></div></div>
+          <div class="ring big2 ${left < 0 ? 'over' : ''}"><svg viewBox="0 0 112 112" aria-hidden="true"><circle class="t" cx="56" cy="56" r="48"/><circle class="b" data-m="ring" cx="56" cy="56" r="48" stroke-dasharray="301.6" stroke-dashoffset="${301.6 * (1 - kp / 100)}"/></svg>
+            <div><strong class="num" data-count="${Math.round(Math.abs(left))}">${fmt(Math.abs(left))}</strong><span>${left >= 0 ? 'kcal restantes' : 'kcal en trop'}</span></div></div>
           <div class="herobars">
-            <div class="bar"><div class="row"><span class="soft">Calories</span><b class="num">${fmt(t.kcal)} <span class="muted">/ ${fmt(C.K)}</span></b></div><div class="track"><i class="${t.kcal > C.K ? 'over' : ''}" style="width:${kp}%"></i></div></div>
-            <div class="bar"><div class="row"><span class="soft">Protéines</span><b class="num">${fmt(t.prot)} <span class="muted">/ ${fmt(C.P)} g</span></b></div><div class="track prot ${t.prot >= C.Pmin ? 'okmin' : ''}"><i style="width:${pp}%"></i>${C.Pmin < C.P ? `<b class="minmark" style="left:${C.Pmin / C.P * 100}%" title="Minimum ${fmt(C.Pmin)} g"></b>` : ''}</div>
+            <div class="bar"><div class="row"><span class="soft">Calories</span><b class="num">${fmt(t.kcal)} <span class="muted">/ ${fmt(C.K)}</span></b></div><div class="track"><i data-m="kbar" class="${t.kcal > C.K ? 'over' : ''}" style="width:${kp}%"></i></div></div>
+            <div class="bar"><div class="row"><span class="soft">Protéines</span><b class="num">${fmt(t.prot)} <span class="muted">/ ${fmt(C.P)} g</span></b></div><div class="track prot ${t.prot >= C.Pmin ? 'okmin' : ''}"><i data-m="pbar" style="width:${pp}%"></i>${C.Pmin < C.P ? `<b class="minmark" style="left:${C.Pmin / C.P * 100}%" title="Minimum ${fmt(C.Pmin)} g"></b>` : ''}</div>
               ${C.Pmin < C.P ? `<span class="minlbl">min ${fmt(C.Pmin)} g${t.prot >= C.Pmin ? ' ✓' : ''}</span>` : ''}</div>
           </div>
         </div>
@@ -1784,7 +1829,7 @@
     recipe: a => { const [id, f] = a.split('|'); openRecipe(id, num(f) || 1); },
     gocal: k => { calSel = k; calMonth = new Date(parseKey(k).getFullYear(), parseKey(k).getMonth(), 1); go('calendar'); },
     calday: k => { calSel = k; render(); },
-    calmonth: n => { calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + Number(n), 1); render(); },
+    calmonth: n => { calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + Number(n), 1); render(); const c = $('.cal'); c?.classList.add(Number(n) < 0 ? 'slide-r' : 'slide-l'); },
     openday: k => { day = k; go('today'); },
     level: v => { S.coachLevel = v; coachOffset = 0; save(); render(); },
     moreideas: () => { coachOffset++; render(); },
@@ -1954,7 +1999,8 @@
       return;
     }
     const time = nowHM();
-    (S.log[day] = S.log[day] || []).push(Object.assign({ id: uid(), time, at: Date.now() }, entry));
+    const nid = uid(); justAdded = nid;
+    (S.log[day] = S.log[day] || []).push(Object.assign({ id: nid, time, at: Date.now() }, entry));
     save(); closeSheet(); render();
     toastUndo(`${entry.name} à ${time.replace(':', 'h')} · ${fmt(entry.kcal)} kcal · ${fmt(entry.prot, 1)} g prot.`);
   }
