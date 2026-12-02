@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '54';
+  const APP_VERSION = '55';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -14,8 +14,6 @@
     const main = document.querySelector('main');
     if (main && !document.getElementById('view-foods')) main.insertAdjacentHTML('beforeend', '<section class="view" id="view-foods"></section>');
     if (main && !document.getElementById('view-photos')) main.insertAdjacentHTML('beforeend', '<section class="view" id="view-photos"></section>');
-    const nav = document.querySelector('nav.tabs');
-    if (nav && !nav.querySelector('[data-view=photos]')) nav.insertAdjacentHTML('beforeend', '<button data-view="photos"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></svg>Photos</button>');
   })();
   const D = window.LB_DATA;
   const ING = D.ingredients, RECIPES = D.recipes, STORES = D.stores;
@@ -965,13 +963,50 @@
   let day = todayKey(), view = 'today';
   let calMonth = (() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); })();
   let calSel = todayKey();
+  // Barre du bas : 4 onglets, dont 2 menus (Suivi : agenda, progrès, photos ; Plan : conseils, courses)
+  const NAV_ICON = {
+    today: '<path d="M7 3v8a2 2 0 0 0 4 0V3M9 11v10M17 21V3c-2 1-3 4-3 7h3"/>',
+    foods: '<path d="M12 7c-1.5-2-5-2-6.5.5S5 14 7 17.5 11 21 12 20c1 1 3 .9 5-2.5s2-7.5.5-10S13.5 5 12 7z"/><path d="M12 7c0-2 1-3.5 3-4"/>',
+    calendar: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+    progress: '<path d="M3 5l6 6 4-4 8 8M21 9v6h-6"/>',
+    photos: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/>',
+    coach: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/>',
+    shop: '<path d="M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 8H6"/><circle cx="10" cy="20.5" r="1"/><circle cx="17" cy="20.5" r="1"/>',
+    suivi: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+    plan: '<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>'
+  };
+  const NAV = [['today', 'Jour'], { id: 'suivi', label: 'Suivi', items: [['calendar', 'Agenda'], ['progress', 'Progrès'], ['photos', 'Photos']] }, ['foods', 'Aliments'], { id: 'plan', label: 'Plan', items: [['coach', 'Conseils'], ['shop', 'Courses']] }];
+  const navSvg = (k, sz = 22) => `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_ICON[k]}</svg>`;
+  function drawNav() {
+    const nav = document.querySelector('nav.tabs'); if (!nav) return;
+    nav.innerHTML = NAV.map(n => {
+      if (Array.isArray(n)) return `<button type="button" data-view="${n[0]}" class="${view === n[0] ? 'active' : ''}">${navSvg(n[0])}${n[1]}</button>`;
+      const cur = n.items.find(([v]) => v === view);
+      return `<button type="button" data-group="${n.id}" class="${cur ? 'active' : ''}" aria-haspopup="menu" aria-expanded="false">${navSvg(cur ? cur[0] : n.id)}<span>${cur ? cur[1] : n.label}<i class="caret">▴</i></span></button>`;
+    }).join('');
+  }
+  function closeNavMenu() { document.querySelector('.navmenu')?.remove(); document.querySelectorAll('nav.tabs [aria-expanded=true]').forEach(b => b.setAttribute('aria-expanded', 'false')); }
+  function openNavMenu(btn) {
+    const g = NAV.find(n => n.id === btn.dataset.group); if (!g) return;
+    const open = document.querySelector('.navmenu'); closeNavMenu(); if (open && open.dataset.group === g.id) return;
+    const r = btn.getBoundingClientRect(), nav = document.querySelector('nav.tabs').getBoundingClientRect();
+    const m = document.createElement('div'); m.className = 'navmenu'; m.dataset.group = g.id; m.setAttribute('role', 'menu');
+    m.innerHTML = g.items.map(([v, l]) => `<button type="button" role="menuitem" data-view="${v}" class="${view === v ? 'on' : ''}">${navSvg(v, 20)}${l}</button>`).join('');
+    document.body.appendChild(m);
+    const w = m.offsetWidth; m.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px'; m.style.bottom = (window.innerHeight - nav.top + 8) + 'px';
+    btn.setAttribute('aria-expanded', 'true');
+  }
   function go(v) {
-    view = v; profDraft = null;
-    document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('active', x.dataset.view === v));
+    view = v; profDraft = null; closeNavMenu(); drawNav();
     document.querySelectorAll('.view').forEach(x => x.classList.toggle('active', x.id === 'view-' + v));
     render(); window.scrollTo(0, 0);
   }
-  document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => go(b.dataset.view)));
+  drawNav();
+  document.addEventListener('click', e => {
+    const item = e.target.closest('.navmenu [data-view]'); if (item) return go(item.dataset.view);
+    const b = e.target.closest('nav.tabs button'); if (b) return b.dataset.group ? openNavMenu(b) : go(b.dataset.view);
+    if (!e.target.closest('.navmenu')) closeNavMenu();
+  });
   $('#btnProfile').addEventListener('click', () => go('profile'));
   $('#prevDay').addEventListener('click', () => { day = addDays(day, -1); render(); });
   $('#nextDay').addEventListener('click', () => { if (day < todayKey()) { day = addDays(day, 1); render(); } });
