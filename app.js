@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '59';
+  const APP_VERSION = '60';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -106,6 +106,7 @@
     star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', cal: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>',
     trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+    book: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5M8 7h7"/>',
     flame: '<path d="M12 3c1 3 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3 0-6 1-8.5z"/>', edit: '<path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/>',
     share: '<path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>', tag: '<path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="8" cy="8" r="1.5"/>'
   };
@@ -1477,7 +1478,7 @@
     const catTotal = Object.values(cCount).reduce((a, b) => a + b, 0);
     $('#view-foods').innerHTML = `
       <div class="vhead"><div><div class="title">Aliments</div><div class="subtitle">${all.length} enregistré${all.length > 1 ? 's' : ''}</div></div>
-        <button class="btn primary sm" data-act="stockmenu">${ico('scan', 18)}Stocker</button></div>
+        <div style="display:flex;gap:8px"><button class="btn sm" data-act="homerecipes">${ico('book', 18)}Recettes</button><button class="btn primary sm" data-act="stockmenu">${ico('scan', 18)}Stocker</button></div></div>
       <label class="searchbox">${ico('search', 18)}<input id="foodSearch" type="search" placeholder="Chercher dans tous les aliments" value="${esc(foodQuery)}" autocomplete="off" aria-label="Rechercher un aliment"></label>
       <div class="fsels">
         ${sel('foodsort', foodSort, [['recent', 'Récents'], ['az', 'A → Z'], ['prot', 'Protéines']], 'Trier')}
@@ -1508,6 +1509,133 @@
       ${shown.map((f, i) => { const a = analyze(f); return `<button class="item" data-act="gfood" data-arg="${i}">${thumb(f)}<div class="info"><div class="name">${esc(f.name)}</div><div class="sub">${f.viaCloud ? `lightBODY${f.brand ? ' · ' + esc(f.brand) : ''} · ` : f.src === 'ciqual' ? 'Ciqual · ' : 'aliment de base · '}${fmt(f.kcal)} kcal · ${fmt(f.prot, 1)} g prot. / ${per(f)}</div></div>${a ? `<span class="qb ${a.verdict[0]}">${a.verdict[1]}</span>` : ''}</button>`; }).join('')}
       ${!foodExtraAll && foodExtra.length > LIM ? `<button class="btn sm" data-act="gfoodall">Voir les ${foodExtra.length - LIM} autres déclinaisons</button>` : ''}
       <button class="btn" data-act="gsearch" data-arg="${q}">${ico('search')}Chercher « ${q} » dans les produits du commerce</button></div>`;
+  }
+
+
+  // ---------- Recettes maison (cookies, gaufres…) : ingrédients → valeurs par pièce et pour 100 g ----------
+  // Référence d'ingrédient : b:<aliment de base>, c:<code Ciqual>, ou la clé d'un aliment enregistré
+  const HOME_PRESETS = [
+    { name: 'Cookies aux pépites de chocolat', pieces: 16, cooked: 660, items: [['c:9440', 220], ['c:16400', 115], ['c:31017', 100], ['c:31016', 50], ['b:oeufs', 60], ['c:31005', 150], ['c:11046', 5], ['c:11017', 2]] },
+    { name: 'Gaufres maison', pieces: 8, items: [['c:9440', 250], ['b:lait', 500], ['b:oeufs', 120], ['c:16400', 80], ['c:31016', 30], ['c:11046', 10], ['c:11017', 2]] },
+    { name: 'Crêpes', pieces: 12, items: [['c:9440', 250], ['b:lait', 500], ['b:oeufs', 180], ['c:16400', 30], ['c:31016', 25], ['c:11017', 2]] },
+    { name: 'Pancakes', pieces: 10, items: [['c:9440', 200], ['b:lait', 250], ['b:oeufs', 120], ['c:31016', 30], ['c:11046', 10], ['c:16400', 30]] },
+    { name: 'Pancakes protéinés (avoine, banane, skyr)', pieces: 6, items: [['b:avoine', 80], ['b:oeufs', 120], ['b:banane', 120], ['b:skyr', 150], ['c:11046', 5]] },
+    { name: 'Brownie', pieces: 12, items: [['c:31005', 200], ['c:16400', 150], ['c:31016', 150], ['b:oeufs', 180], ['c:9440', 80]] },
+    { name: 'Banana bread', pieces: 10, items: [['c:13005', 350], ['c:9440', 220], ['c:31017', 100], ['c:16400', 80], ['b:oeufs', 120], ['c:11046', 8]] },
+    { name: 'Gâteau au yaourt', pieces: 8, items: [['c:19546', 125], ['c:31016', 200], ['c:9440', 210], ['c:17001', 50], ['b:oeufs', 180], ['c:11046', 11]] },
+    { name: 'Muffins aux myrtilles', pieces: 12, items: [['c:9440', 250], ['c:31016', 120], ['b:oeufs', 120], ['b:lait', 200], ['c:17001', 80], ['c:13028', 150], ['c:11046', 10]] },
+    { name: 'Quiche au thon', pieces: 6, items: [['c:23414', 230], ['b:thon', 140], ['b:oeufs', 180], ['b:creme', 200], ['b:lait', 100], ['b:emmental', 60]] }
+  ];
+  function ingFood(ref) {
+    if (!ref) return null;
+    if (ref.startsWith('b:')) return ING[ref.slice(2)] ? (S.foods['base:' + ref.slice(2)] || baseFood(ref.slice(2))) : null;
+    if (ref.startsWith('c:')) { const r = (window.LB_CIQUAL || []).find(x => String(x[0]) === ref.slice(2)); return r ? (S.foods['cq:' + r[0]] || ciqualFood(r)) : null; }
+    return S.foods[ref] || null;
+  }
+  const ingItem = (f, g) => ({ ref: f.key.startsWith('base:') ? 'b:' + f.key.slice(5) : f.key.startsWith('cq:') ? 'c:' + f.key.slice(3) : f.key,
+    name: f.name, g, k: f.base === 'g' ? f.kcal : null, p: f.base === 'g' ? f.prot || 0 : null, n: f.nut || {}, pw: f.pieceW || null, liquid: !!f.liquid });
+  function recipeTotals(r) {
+    let kcal = 0, prot = 0, raw = 0; const nut = { sugar: 0, fat: 0, sat: 0, fiber: 0, salt: 0 }, known = { sugar: true, fat: true, sat: true, fiber: true, salt: true };
+    for (const it of r.items) {
+      const g = num(it.g) || 0; raw += g;
+      kcal += (it.k || 0) * g / 100; prot += (it.p || 0) * g / 100;
+      for (const k in nut) { if (it.n?.[k] == null) known[k] = false; else nut[k] += it.n[k] * g / 100; }
+    }
+    const weight = num(r.cooked) || raw, pieces = num(r.pieces) || 0;
+    const per100 = weight ? 100 / weight : 0;
+    const n100 = {}; for (const k in nut) if (known[k]) n100[k] = Math.round(nut[k] * per100 * 10) / 10;
+    return { kcal, prot, raw, weight, pieces, k100: kcal * per100, p100: prot * per100, n100, pieceW: pieces ? weight / pieces : null };
+  }
+  function homeFood(r) {
+    const t = recipeTotals(r);
+    return { key: 'home:' + r.id, name: r.name, brand: 'Recette maison', base: 'g', kcal: Math.round(t.k100), prot: Math.round(t.p100 * 10) / 10, nut: t.n100,
+      pieceW: t.pieceW ? Math.round(t.pieceW * 10) / 10 : null, pieceWSrc: 'perso', unit: t.pieceW ? 'piece' : 'g', cat: (t.n100.sugar || 0) > 15 ? 'sucre' : 'plats', home: true, recipeId: r.id };
+  }
+  function openHomeList() {
+    const list = Object.values(S.homeRecipes || {}).sort((a, b) => (b.t || 0) - (a.t || 0));
+    openSheet(`<h3>Recettes maison</h3><p class="soft">Liste les ingrédients une fois : l’appli calcule les calories par pièce et la recette devient un aliment comme les autres.</p>
+      <div class="grid2"><button class="btn primary" data-hr="new">${ico('plus')}Nouvelle recette</button><button class="btn" data-hr="catalog">${ico('book', 18)}Catalogue</button></div>
+      ${list.length ? `<div class="fgroup">${list.map(r => { const t = recipeTotals(r); return `<button class="frow" data-hr="edit:${r.id}">${thumb(homeFood(r))}<span class="info"><span class="name">${esc(r.name)}</span><span class="sub">${t.pieces ? `${fmt(t.kcal / t.pieces)} kcal · ${fmt(t.prot / t.pieces, 1)} g prot. / pièce` : `${fmt(t.k100)} kcal / 100 g`}</span></span><span class="side"><span class="k">${r.items.length} ingr.</span></span></button>`; }).join('')}</div>` : '<div class="empty">Aucune recette pour l’instant. Pars du catalogue (cookies, gaufres, crêpes…) et ajuste les quantités.</div>'}`);
+    $('#sheetBody').onclick = e => { const b = e.target.closest('[data-hr]'); if (!b) return; const a = b.dataset.hr;
+      if (a === 'new') openRecipeEditor({ id: uid(), name: '', items: [], pieces: '', cooked: '' }, true);
+      else if (a === 'catalog') openHomeCatalog();
+      else if (a.startsWith('edit:')) openRecipeEditor(JSON.parse(JSON.stringify(S.homeRecipes[a.slice(5)])), false); };
+  }
+  async function openHomeCatalog() {
+    openSheet('<h3>Catalogue</h3><p class="soft">Chargement des ingrédients…</p>');
+    try { await loadCiqual(); } catch {}
+    const rows = HOME_PRESETS.map((p, i) => { const r = { items: p.items.map(([ref, g]) => { const f = ingFood(ref); return f ? ingItem(f, g) : null; }).filter(Boolean), pieces: p.pieces, cooked: p.cooked || '' }; const t = recipeTotals(r); return { p, i, t }; });
+    openSheet(`<h3>Catalogue de recettes maison</h3><p class="soft">Des recettes classiques déjà remplies. Choisis-en une puis ajuste à ta recette : quantités, ingrédients, nombre de pièces.</p>
+      <div class="fgroup">${rows.map(({ p, i, t }) => `<button class="frow" data-preset="${i}">${thumb({ name: p.name, cat: 'sucre' })}<span class="info"><span class="name">${esc(p.name)}</span><span class="sub">${p.pieces} pièces · ≈ ${fmt(t.kcal / p.pieces)} kcal · ${fmt(t.prot / p.pieces, 1)} g prot. chacune</span></span><span class="side"><span class="k">›</span></span></button>`).join('')}</div>`);
+    $('#sheetBody').onclick = e => { const b = e.target.closest('[data-preset]'); if (!b) return; const p = HOME_PRESETS[+b.dataset.preset];
+      openRecipeEditor({ id: uid(), name: p.name, pieces: p.pieces, cooked: p.cooked || '', items: p.items.map(([ref, g]) => { const f = ingFood(ref); return f ? ingItem(f, g) : null; }).filter(Boolean) }, true); };
+  }
+  function openRecipeEditor(r, isNew) {
+    let q = '';
+    const drawItems = () => {
+      $('#reItems').innerHTML = r.items.length ? r.items.map((it, i) => `<div class="reitem"><span class="info"><span class="name">${esc(it.name)}</span><span class="sub"><span class="ik">${it.k != null ? `${fmt((it.k || 0) * (num(it.g) || 0) / 100)} kcal` : 'valeurs par portion : non comptées'}</span>${it.pw ? ` · 1 pièce = ${fmt(it.pw)} g` : ''}</span></span>
+          <label class="reg"><input type="number" inputmode="decimal" step="any" min="0" value="${it.g}" data-g="${i}" aria-label="Quantité de ${esc(it.name)} en grammes"><span>${it.liquid ? 'ml' : 'g'}</span></label>
+          <button type="button" class="iconbtn" data-rm="${i}" aria-label="Retirer ${esc(it.name)}">${ico('trash', 16)}</button></div>`).join('') : '<p class="hint">Ajoute les ingrédients ci-dessous.</p>';
+    };
+    const drawTotals = () => {
+      const t = recipeTotals(r), hf = homeFood(r), a = r.items.length && t.weight ? analyze(hf) : null;
+      $('#reTotal').innerHTML = r.items.length ? `
+        <div class="grid3"><div class="stat"><b>${t.pieces ? fmt(t.kcal / t.pieces) : fmt(t.k100)}</b><span>kcal ${t.pieces ? '/ pièce' : '/ 100 g'}</span></div>
+          <div class="stat"><b class="green">${t.pieces ? fmt(t.prot / t.pieces, 1) : fmt(t.p100, 1)} g</b><span>prot. ${t.pieces ? '/ pièce' : '/ 100 g'}</span></div>
+          <div class="stat"><b>${t.pieceW ? fmt(t.pieceW) + ' g' : fmt(t.weight) + ' g'}</b><span>${t.pieceW ? '1 pièce' : 'au total'}</span></div></div>
+        <p class="hint">Toute la recette : ${fmt(t.kcal)} kcal · ${fmt(t.prot)} g prot. · ${fmt(t.k100)} kcal / 100 g${a ? ` · qualité <span class="qtxt ${a.verdict[0]}">${a.verdict[1]}</span>` : ''}</p>` : '';
+    };
+    const draw = () => { drawItems(); drawTotals(); };
+    const drawSearch = () => {
+      const words = norm(q).split(/\s+/).filter(Boolean), box = $('#reRes');
+      if (!words.length) { box.innerHTML = ''; return; }
+      const known = Object.values(S.foods).filter(f => !f.home && f.base === 'g' && relevance(f.name + ' ' + (f.brand || ''), words) > 0);
+      const seen = new Set(known.map(f => f.key));
+      const { bases, cq } = genericMatches(words, seen);
+      const res = [...known.slice(0, 8), ...bases, ...cq.slice(0, 25)];
+      box.innerHTML = res.length ? res.map((f, i) => `<button type="button" class="frow" data-add="${i}">${thumb(f)}<span class="info"><span class="name">${esc(f.name)}</span><span class="sub">${f.key.startsWith('cq:') ? 'Ciqual · ' : f.generic ? 'aliment de base · ' : 'mes aliments · '}${fmt(f.kcal)} kcal / 100 g</span></span><span class="side"><span class="k">${ico('plus', 16)}</span></span></button>`).join('')
+        : `<p class="hint">${window.LB_CIQUAL ? 'Rien trouvé. Essaie un autre mot (ex : « farine », « beurre », « chocolat »).' : 'Chargement de la table d’aliments…'}</p>`;
+      box._res = res;
+    };
+    openSheet(`<h3>${isNew ? 'Nouvelle recette' : 'Modifier la recette'}</h3>
+      <label class="f">Nom<input id="reName" value="${esc(r.name)}" placeholder="ex : Cookies pépites chocolat" autocomplete="off"></label>
+      <div class="sec" style="padding:4px 0 0"><h2 style="font-size:15px">Ingrédients</h2><span>quantités pour toute la recette</span></div>
+      <div class="fgroup reitems" id="reItems"></div>
+      <label class="searchbox">${ico('search', 18)}<input id="reSearch" type="search" placeholder="Ajouter un ingrédient (farine, beurre, œuf…)" autocomplete="off"></label>
+      <div class="fgroup" id="reRes"></div>
+      <div class="grid2"><label class="f">Nombre de pièces<input id="rePieces" type="number" inputmode="numeric" min="0" step="any" value="${r.pieces ?? ''}" placeholder="ex : 16"></label>
+        <label class="f">Poids cuit (g) <span class="muted">optionnel</span><input id="reCooked" type="number" inputmode="decimal" min="0" step="any" value="${r.cooked ?? ''}" placeholder="plus précis"></label></div>
+      <p class="hint">Le poids cuit (toute la fournée pesée après cuisson) rend le calcul pour 100 g plus juste, car la cuisson fait perdre de l’eau. Sans lui, l’appli prend le poids des ingrédients crus.</p>
+      <div id="reTotal"></div>
+      <div class="sheetfoot">${isNew ? '' : `<button class="btn danger" type="button" id="reDel" aria-label="Supprimer la recette">${ico('trash')}</button>`}
+        <button class="btn" type="button" id="reSave" style="flex:1">Enregistrer</button>
+        <button class="btn primary" type="button" id="reEat" style="flex:1.3">Enregistrer et manger</button></div>`);
+    $('#sheet').classList.add('tall');
+    if (!window.LB_CIQUAL) loadCiqual().then(() => { if ($('#reRes')) drawSearch(); }).catch(() => {});
+    draw();
+    $('#reName').oninput = e => { r.name = e.target.value; };
+    $('#rePieces').oninput = e => { r.pieces = e.target.value; drawTotals(); };
+    $('#reCooked').oninput = e => { r.cooked = e.target.value; drawTotals(); };
+    $('#reSearch').oninput = e => { q = e.target.value; drawSearch(); };
+    $('#reItems').oninput = e => { const i = e.target.dataset.g; if (i == null) return; r.items[+i].g = e.target.value;
+      const sub = e.target.closest('.reitem').querySelector('.sub'), it = r.items[+i];
+      if (it.k != null) sub.querySelector('.ik').textContent = `${fmt((it.k || 0) * (num(it.g) || 0) / 100)} kcal`;
+      drawTotals(); };
+    $('#reItems').onclick = e => { const b = e.target.closest('[data-rm]'); if (!b) return; r.items.splice(+b.dataset.rm, 1); draw(); };
+    $('#reRes').onclick = e => { const b = e.target.closest('[data-add]'); if (!b) return; const f = $('#reRes')._res[+b.dataset.add];
+      r.items.push(ingItem(f, f.pieceW || 100)); q = ''; $('#reSearch').value = ''; drawSearch(); draw(); toast(`${f.name} ajouté`); };
+    const saveR = () => {
+      r.name = $('#reName').value.trim();
+      if (!r.name) { toast('Donne un nom à la recette'); $('#reName').focus(); return null; }
+      if (!r.items.length) { toast('Ajoute au moins un ingrédient'); return null; }
+      r.items = r.items.filter(it => num(it.g) > 0); r.t = Date.now();
+      (S.homeRecipes = S.homeRecipes || {})[r.id] = r;
+      const hf = homeFood(r); S.foods[hf.key] = Object.assign(S.foods[hf.key] || {}, hf, { last: Date.now() });
+      save(); render(); return S.foods[hf.key];
+    };
+    $('#reSave').onclick = () => { if (saveR()) { closeSheet(); toast('Recette enregistrée'); } };
+    $('#reEat').onclick = () => { const f = saveR(); if (f) openFood(f); };
+    $('#reDel')?.addEventListener('click', () => { delete S.homeRecipes[r.id]; delete S.foods['home:' + r.id]; save(); render(); closeSheet(); toastUndo('Recette supprimée'); });
   }
 
   // ---------- Photos d'évolution (face + côté), stockées dans IndexedDB : elles restent sur le téléphone ----------
@@ -1852,6 +1980,7 @@
     pprot: v => { draft().protLevel = v; render(); },
     pcap: k => openPhotoCam(k),
     gfood: i => foodExtra[+i].viaCloud ? lookup(foodExtra[+i].code) : openFood(foodExtra[+i]),
+    homerecipes: () => openHomeList(),
     stockmenu: () => openSheet(`<h3>Stocker des produits</h3><p class="soft">Enregistre tes courses sans les ajouter au journal : valeurs, photo et prix sont gardés pour plus tard.</p>
       <button class="cta" data-act="scanstock">${ico('scan', 22)}Scanner un produit</button>
       <div class="grid2"><button class="btn" data-act="searchstock">${ico('search')}Rechercher</button><button class="btn" data-act="manualstock">${ico('plus')}Manuel</button></div>`),
@@ -3138,7 +3267,7 @@
           ${cloud.okCode(f.code) ? '<div class="cprices" id="cloudPrices"></div>' : ''}
           ${f.code ? '<div class="prices" id="realPrices"><b style="font-size:14px">Prix vus en magasin</b><span class="muted">Recherche…</span></div>' : ''}</details>
         <details class="opt"><summary>${ico('flame', 18)}<span class="l">Cuisson</span><span class="v" id="cookSum"></span></summary><div id="cookBox"></div></details>
-        <button class="opt optbtn" type="button" id="editFood">${ico('edit', 18)}<span class="l">Modifier les valeurs</span><span class="v">›</span></button>
+        <button class="opt optbtn" type="button" id="editFood">${ico('edit', 18)}<span class="l">${f.recipeId ? 'Modifier la recette' : 'Modifier les valeurs'}</span><span class="v">›</span></button>
       </div>
       <div class="sheetfoot">
         ${edit ? `<button class="btn danger" id="delEntry" aria-label="Retirer du journal">${ico('trash')}</button>` : f.key in S.foods ? `<button class="btn danger" id="forget" aria-label="Oublier cet aliment">${ico('trash')}</button>` : ''}
@@ -3210,7 +3339,7 @@
     };
     $('#pkgN').addEventListener('input', fromPkg); $('#pkgW').addEventListener('input', fromPkg);
     syncUnit(); if (ee?.pg && pc()) $('#piece').value = ee.pg; upd();
-    $('#editFood').addEventListener('click', () => manualForm({ edit: f, back: edit }));
+    $('#editFood').addEventListener('click', () => f.recipeId && S.homeRecipes?.[f.recipeId] ? openRecipeEditor(JSON.parse(JSON.stringify(S.homeRecipes[f.recipeId])), false) : manualForm({ edit: f, back: edit }));
     $('#foodPic')?.addEventListener('change', async e => {
       const file = e.target.files[0]; if (!file) return;
       try {

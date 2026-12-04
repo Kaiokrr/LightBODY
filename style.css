@@ -830,3 +830,15 @@ details[open] > :not(summary) { animation: rise .35s var(--out); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition-duration: .01ms !important; }
 }
+
+/* Recettes maison */
+.reitems { gap: 0; }
+.reitem { display: flex; align-items: center; gap: 10px; padding: 8px 10px; }
+.reitem .info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.reitem .name { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reitem .sub { font-size: 12px; color: var(--muted); }
+.reg { display: flex; align-items: center; gap: 4px; background: var(--well); border-radius: 12px; padding: 0 10px 0 4px; }
+.reg input { width: 64px; min-height: 40px; border: 0; background: none; text-align: right; font-weight: 700; padding: 6px; }
+.reg span { color: var(--muted); font-size: 13px; }
+#reRes:empty { display: none; }
+#reRes { max-height: 320px; overflow-y: auto; }
