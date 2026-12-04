@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '60';
+  const APP_VERSION = '61';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -1447,51 +1447,77 @@
     if (plan) loadRealPrices(Object.keys(planNeeds(plan)));
   }
 
-  let foodQuery = '', foodSort = 'recent', foodBy = 'cat', foodCat = 'tous', foodQual = 'tous';
+  let foodQuery = '', foodSort = 'recent', foodCat = 'tous', foodQual = 'tous';
+  let foodView = (() => { try { return localStorage.getItem('lightbody.foodview') || 'grid'; } catch { return 'grid'; } })();
   const QLEVELS = [['q5', 'Excellent'], ['q4', 'Bon'], ['q3', 'Moyen'], ['q2', 'Faible'], ['q1', 'Mauvais']];
+  const catColor = c => (FOOD_ICON[CAT_DEFAULT_ICON[c]] || FOOD_ICON.autre || ['', '#b9a6ff'])[1];
   function renderFoods() {
     const q = foodQuery.trim().toLowerCase();
     const all = Object.values(S.foods);
     const qOf = f => analyze(f)?.verdict[0] || 'q3';
-    const useCat = true, useQual = true;
     const qw = norm(q).split(/\s+/).filter(Boolean);
-    const base = all.filter(f => !qw.length || relevance(f.name + ' ' + (f.brand || ''), qw) > 0);
-    // compteurs (en tenant compte de l'autre filtre quand les deux sont actifs)
-    const cCount = {}, qCount = {};
-    for (const f of base) {
-      if (!useQual || foodQual === 'tous' || qOf(f) === foodQual) cCount[catOf(f)] = (cCount[catOf(f)] || 0) + 1;
-      if (!useCat || foodCat === 'tous' || catOf(f) === foodCat) qCount[qOf(f)] = (qCount[qOf(f)] || 0) + 1;
-    }
-    let list = base.filter(f => (!useCat || foodCat === 'tous' || catOf(f) === foodCat) && (!useQual || foodQual === 'tous' || qOf(f) === foodQual));
-    const sorters = { recent: (a, b) => (b.last || 0) - (a.last || 0), az: (a, b) => a.name.localeCompare(b.name), prot: (a, b) => (b.prot * 4 / Math.max(b.kcal, 1)) - (a.prot * 4 / Math.max(a.kcal, 1)) };
-    list.sort(sorters[foodSort] || sorters.recent);
-    const groups = foodBy === 'qual'
-      ? QLEVELS.map(([c, l]) => [l, list.filter(f => qOf(f) === c)])
-      : CATS.map(([c, l]) => [l, list.filter(f => catOf(f) === c)]);
+    const grid = foodView === 'grid';
+    const home = !qw.length && foodCat === 'tous';
     const unitLine = f => { const u = U(f); return f.base !== 'g' ? `${fmt(f.kcal)} kcal / portion` : f.pieceW ? `1 pièce = ${fmt(f.pieceW, 1)} ${u}` : f.slice ? `1 tranche = ${fmt(f.slice, 1)} ${u}` : f.tsp ? `1 c. à café = ${fmt(f.tsp, 1)} ${u}` : f.serving ? `1 portion = ${fmt(f.serving)} ${u}` : `${fmt(f.prot, 1)} g prot. / 100 ${u}`; };
-    const card = f => { const a = analyze(f), pr = [...(f.prices || [])].sort((x, y) => x.price - y.price);
+    const row = f => { const a = analyze(f), pr = [...(f.prices || [])].sort((x, y) => x.price - y.price);
       return `<button class="frow" data-act="food" data-arg="${esc(f.key)}">${thumb(f)}
         <span class="info"><span class="name">${f.fav ? '★ ' : ''}${esc(f.name)}</span><span class="sub">${esc([f.brand, unitLine(f)].filter(Boolean).join(' · '))}</span>
           ${pr.length ? `<span class="pr">${pr.length > 1 ? 'dès ' : ''}${eur(pr[0].price)} · ${esc(pr[0].store)}${pr.length > 1 ? ` · ${pr.length} magasins` : ''}</span>` : ''}</span>
         <span class="side">${a ? `<span class="qb ${a.verdict[0]}">${a.verdict[1]}</span>` : ''}<span class="k">${fmt(f.kcal)} kcal${f.base === 'g' ? '' : '/p.'}</span></span></button>`; };
+    const tile = f => { const a = analyze(f);
+      return `<button class="fcard" data-act="food" data-arg="${esc(f.key)}">${thumb(f, true)}
+        <span class="name">${f.fav ? '★ ' : ''}${esc(f.name)}</span>
+        <span class="sub">${fmt(f.kcal)} kcal${f.base === 'g' ? `<br>${fmt(f.prot, 1)} g prot.` : '/p.'}</span>
+        ${a ? `<span class="qb ${a.verdict[0]}">${a.verdict[1]}</span>` : ''}</button>`; };
+    const foodsHtml = fs => grid ? `<div class="fgrid">${fs.map(tile).join('')}</div>` : `<div class="fgroup">${fs.map(row).join('')}</div>`;
     const sel = (act, cur, opts, label) => `<label class="fsel"><span class="sr">${label}</span><select data-fsel="${act}">${opts.map(([v, l]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
-    const catTotal = Object.values(cCount).reduce((a, b) => a + b, 0);
-    $('#view-foods').innerHTML = `
-      <div class="vhead"><div><div class="title">Aliments</div><div class="subtitle">${all.length} enregistré${all.length > 1 ? 's' : ''}</div></div>
-        <div style="display:flex;gap:8px"><button class="btn sm" data-act="homerecipes">${ico('book', 18)}Recettes</button><button class="btn primary sm" data-act="stockmenu">${ico('scan', 18)}Stocker</button></div></div>
+    const toggle = `<div class="vtoggle" role="group" aria-label="Affichage">
+      <button class="${grid ? 'on' : ''}" data-act="foodview" data-arg="grid" aria-label="Grille">${'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg>'}</button>
+      <button class="${grid ? '' : 'on'}" data-act="foodview" data-arg="list" aria-label="Liste">${'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1" fill="currentColor"/><circle cx="4.5" cy="12" r="1" fill="currentColor"/><circle cx="4.5" cy="18" r="1" fill="currentColor"/></svg>'}</button></div>`;
+    const sorters = { recent: (a, b) => (b.last || 0) - (a.last || 0), az: (a, b) => a.name.localeCompare(b.name), prot: (a, b) => (b.prot * 4 / Math.max(b.kcal, 1)) - (a.prot * 4 / Math.max(a.kcal, 1)), kcal: (a, b) => a.kcal - b.kcal };
+    let body = '', head;
+    if (home) {
+      head = `<div class="vhead"><div><div class="title">Aliments</div><div class="subtitle">${all.length} enregistré${all.length > 1 ? 's' : ''}</div></div>
+        <div style="display:flex;gap:8px"><button class="btn sm" data-act="homerecipes">${ico('book', 18)}Recettes</button><button class="btn primary sm" data-act="stockmenu">${ico('scan', 18)}Stocker</button></div></div>`;
+      const count = {}; for (const f of all) count[catOf(f)] = (count[catOf(f)] || 0) + 1;
+      const cats = [['all', 'Tous les aliments', all.length], ...CATS.filter(([c]) => count[c]).map(([c, l]) => [c, l, count[c]])];
+      const favs = all.filter(f => f.fav).length;
+      if (favs) cats.splice(1, 0, ['fav', 'Favoris', favs]);
+      const icoOf = c => c === 'all' ? ['<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>', '#b9a6ff']
+        : c === 'fav' ? ['<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z" fill="currentColor" fill-opacity=".2"/>', '#ffd166']
+        : [CAT_ICON[c], catColor(c)];
+      const svg = (d, s) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+      body = !all.length ? `<div class="empty">Scanne ou ajoute un aliment : il apparaîtra ici.</div>`
+        : grid ? `<div class="catgrid">${cats.map(([c, l, n]) => { const [d, col] = icoOf(c); return `<button class="cattile" data-act="foodcat" data-arg="${c}" style="--cc:${col}"><span class="ci">${svg(d, 26)}</span><span class="cl">${esc(l)}</span><span class="cn">${n} aliment${n > 1 ? 's' : ''}</span></button>`; }).join('')}</div>`
+        : `<div class="fgroup">${cats.map(([c, l, n]) => { const [d, col] = icoOf(c); return `<button class="frow" data-act="foodcat" data-arg="${c}"><span class="thumb ph" style="color:${col};background:${col}1f">${svg(d, 22)}</span><span class="info"><span class="name">${esc(l)}</span><span class="sub">${n} aliment${n > 1 ? 's' : ''}</span></span><span class="side"><span class="k">›</span></span></button>`; }).join('')}</div>`;
+    } else {
+      let list = qw.length ? all.filter(f => relevance(f.name + ' ' + (f.brand || ''), qw) > 0) : all;
+      if (!qw.length && foodCat === 'fav') list = list.filter(f => f.fav);
+      else if (!qw.length && foodCat !== 'all') list = list.filter(f => catOf(f) === foodCat);
+      const qCount = {}; for (const f of list) qCount[qOf(f)] = (qCount[qOf(f)] || 0) + 1;
+      if (foodQual !== 'tous') list = list.filter(f => qOf(f) === foodQual);
+      list.sort(sorters[foodSort] || sorters.recent);
+      const title = qw.length ? 'Recherche' : foodCat === 'all' ? 'Tous les aliments' : foodCat === 'fav' ? 'Favoris' : CAT_NAME[foodCat] || 'Aliments';
+      head = `<div class="vhead"><div style="display:flex;align-items:center;gap:6px;min-width:0"><button class="iconbtn back" data-act="foodcat" data-arg="tous" aria-label="Retour aux catégories">‹</button><div style="min-width:0"><div class="title">${esc(title)}</div><div class="subtitle">${list.length} aliment${list.length > 1 ? 's' : ''}</div></div></div>${toggle}</div>`;
+      body = `<div class="fsels">
+          ${sel('foodsort', foodSort, [['recent', 'Récents'], ['az', 'A → Z'], ['prot', 'Protéines'], ['kcal', 'Moins de kcal']], 'Trier')}
+          ${sel('foodqual', foodQual, [['tous', 'Qualité : toutes'], ...QLEVELS.filter(([c]) => qCount[c] || foodQual === c).map(([c, l]) => [c, `${l} (${qCount[c] || 0})`])], 'Qualité')}
+        </div>
+        ${list.length ? (qw.length && foodCat === 'tous' && !grid
+            ? CATS.map(([c, l]) => [l, list.filter(f => catOf(f) === c)]).filter(([, fs]) => fs.length).map(([l, fs]) => `<div class="rayon">${l} · ${fs.length}</div>${foodsHtml(fs)}`).join('')
+            : foodsHtml(list))
+          : `<div class="empty">${qw.length ? 'Aucun aliment enregistré ne correspond.' : 'Aucun aliment ne correspond à ce filtre.'}</div>`}
+        ${qw.length ? foodsMoreHtml(qw) : ''}`;
+    }
+    const had = document.activeElement?.id === 'foodSearch' ? document.activeElement.selectionStart : null;
+    $('#view-foods').innerHTML = `${head}
       <label class="searchbox">${ico('search', 18)}<input id="foodSearch" type="search" placeholder="Chercher dans tous les aliments" value="${esc(foodQuery)}" autocomplete="off" aria-label="Rechercher un aliment"></label>
-      <div class="fsels">
-        ${sel('foodsort', foodSort, [['recent', 'Récents'], ['az', 'A → Z'], ['prot', 'Protéines']], 'Trier')}
-        ${sel('foodby', foodBy === 'qual' ? 'qual' : 'cat', [['cat', 'Par nature'], ['qual', 'Par qualité']], 'Ranger')}
-        ${sel('foodqual', foodQual, [['tous', 'Qualité : toutes'], ...QLEVELS.filter(([c]) => qCount[c] || foodQual === c).map(([c, l]) => [c, `${l} (${qCount[c] || 0})`])], 'Qualité')}
-      </div>
-      ${catTotal ? `<div class="chips cats scrollx">${[['tous', 'Tout', catTotal], ...CATS.filter(([c]) => cCount[c]).map(([c, l]) => [c, l, cCount[c]])].map(([v, l, n]) => `<button class="chip ${foodCat === v ? 'on' : ''}" data-act="foodcat" data-arg="${v}">${l} <span class="muted">${n}</span></button>`).join('')}</div>` : ''}
-      ${list.length ? groups.filter(([, fs]) => fs.length).map(([l, fs]) => `<div class="rayon">${l} · ${fs.length}</div><div class="fgroup">${fs.map(card).join('')}</div>`).join('')
-        : `<div class="empty">${all.length && !qw.length ? 'Aucun aliment ne correspond à ces filtres.' : qw.length ? 'Aucun aliment enregistré ne correspond.' : 'Scanne ou ajoute un aliment : il apparaîtra ici.'}</div>`}
-      ${qw.length ? foodsMoreHtml(qw) : ''}`;
+      ${home && all.length ? `<div class="fbar"><span class="rayon" style="margin:0">Catégories</span>${toggle}</div>` : ''}
+      ${body}`;
     $('#view-foods').querySelectorAll('[data-fsel]').forEach(el => el.onchange = () => ACT[el.dataset.fsel](el.value));
     if (qw.length && !window.LB_CIQUAL) loadCiqual().then(() => { if (view === 'foods') renderFoods(); }).catch(() => {});
     const inp = $('#foodSearch');
+    if (had != null) { inp.focus(); inp.setSelectionRange(had, had); }
     inp.oninput = () => { foodQuery = inp.value; foodExtraAll = false; const pos = inp.selectionStart; renderFoods(); const n = $('#foodSearch'); n.focus(); n.setSelectionRange(pos, pos); };
   }
 
@@ -1501,12 +1527,13 @@
     const seen = new Set(Object.keys(S.foods));
     const { bases, cq } = genericMatches(words, seen);
     const lb = cloud.search(words).filter(f => !seen.has(f.key));
-    foodExtra = [...lb, ...bases, ...cq];
+    const pre = window.LB_CIQUAL ? presetMatches(words) : [];
+    foodExtra = [...pre, ...lb, ...bases, ...cq];
     if (!cloud.indexReady) cloud.loadIndex().then(l => { if (l.length && view === 'foods') renderFoods(); }).catch(() => {});
     const LIM = 25, shown = foodExtraAll ? foodExtra : foodExtra.slice(0, LIM);
     const q = esc(words.join(' '));
     return `<div class="list"><div class="rayon">Pas encore enregistrés · ${foodExtra.length}${window.LB_CIQUAL ? '' : ' (chargement…)'}</div>
-      ${shown.map((f, i) => { const a = analyze(f); return `<button class="item" data-act="gfood" data-arg="${i}">${thumb(f)}<div class="info"><div class="name">${esc(f.name)}</div><div class="sub">${f.viaCloud ? `lightBODY${f.brand ? ' · ' + esc(f.brand) : ''} · ` : f.src === 'ciqual' ? 'Ciqual · ' : 'aliment de base · '}${fmt(f.kcal)} kcal · ${fmt(f.prot, 1)} g prot. / ${per(f)}</div></div>${a ? `<span class="qb ${a.verdict[0]}">${a.verdict[1]}</span>` : ''}</button>`; }).join('')}
+      ${shown.map((f, i) => { const a = analyze(f); return `<button class="item" data-act="gfood" data-arg="${i}">${thumb(f)}<div class="info"><div class="name">${esc(f.name)}</div><div class="sub">${f.presetIdx != null ? `Recette maison à ajuster · ${f.pieces > 1 ? `${f.pieces} ${f.pu} · ≈ ${fmt(f.kPiece)} kcal chacune` : `≈ ${fmt(f.kPiece)} kcal la portion`} · ` : f.viaCloud ? `lightBODY${f.brand ? ' · ' + esc(f.brand) : ''} · ` : f.src === 'ciqual' ? 'Ciqual · ' : 'aliment de base · '}${fmt(f.kcal)} kcal · ${fmt(f.prot, 1)} g prot. / ${per(f)}</div></div>${a ? `<span class="qb ${a.verdict[0]}">${a.verdict[1]}</span>` : ''}</button>`; }).join('')}
       ${!foodExtraAll && foodExtra.length > LIM ? `<button class="btn sm" data-act="gfoodall">Voir les ${foodExtra.length - LIM} autres déclinaisons</button>` : ''}
       <button class="btn" data-act="gsearch" data-arg="${q}">${ico('search')}Chercher « ${q} » dans les produits du commerce</button></div>`;
   }
@@ -1520,12 +1547,31 @@
     { name: 'Crêpes', pieces: 12, items: [['c:9440', 250], ['b:lait', 500], ['b:oeufs', 180], ['c:16400', 30], ['c:31016', 25], ['c:11017', 2]] },
     { name: 'Pancakes', pieces: 10, items: [['c:9440', 200], ['b:lait', 250], ['b:oeufs', 120], ['c:31016', 30], ['c:11046', 10], ['c:16400', 30]] },
     { name: 'Pancakes protéinés (avoine, banane, skyr)', pieces: 6, items: [['b:avoine', 80], ['b:oeufs', 120], ['b:banane', 120], ['b:skyr', 150], ['c:11046', 5]] },
-    { name: 'Brownie', pieces: 12, items: [['c:31005', 200], ['c:16400', 150], ['c:31016', 150], ['b:oeufs', 180], ['c:9440', 80]] },
-    { name: 'Banana bread', pieces: 10, items: [['c:13005', 350], ['c:9440', 220], ['c:31017', 100], ['c:16400', 80], ['b:oeufs', 120], ['c:11046', 8]] },
-    { name: 'Gâteau au yaourt', pieces: 8, items: [['c:19546', 125], ['c:31016', 200], ['c:9440', 210], ['c:17001', 50], ['b:oeufs', 180], ['c:11046', 11]] },
+    { name: 'Brownie', u: 'parts', pieces: 12, items: [['c:31005', 200], ['c:16400', 150], ['c:31016', 150], ['b:oeufs', 180], ['c:9440', 80]] },
+    { name: 'Banana bread', u: 'tranches', pieces: 10, items: [['c:13005', 350], ['c:9440', 220], ['c:31017', 100], ['c:16400', 80], ['b:oeufs', 120], ['c:11046', 8]] },
+    { name: 'Gâteau au yaourt', u: 'parts', pieces: 8, items: [['c:19546', 125], ['c:31016', 200], ['c:9440', 210], ['c:17001', 50], ['b:oeufs', 180], ['c:11046', 11]] },
     { name: 'Muffins aux myrtilles', pieces: 12, items: [['c:9440', 250], ['c:31016', 120], ['b:oeufs', 120], ['b:lait', 200], ['c:17001', 80], ['c:13028', 150], ['c:11046', 10]] },
-    { name: 'Quiche au thon', pieces: 6, items: [['c:23414', 230], ['b:thon', 140], ['b:oeufs', 180], ['b:creme', 200], ['b:lait', 100], ['b:emmental', 60]] }
+    { name: 'Quiche au thon', u: 'parts', pieces: 6, kw: 'tarte salee', items: [['c:23414', 230], ['b:thon', 140], ['b:oeufs', 180], ['b:creme', 200], ['b:lait', 100], ['b:emmental', 60]] },
+    { name: 'Gâteau au chocolat', u: 'parts', pieces: 8, kw: 'fondant moelleux', items: [['c:31005', 200], ['c:16400', 150], ['c:31016', 150], ['b:oeufs', 240], ['c:9440', 60]] },
+    { name: 'Madeleines', pieces: 20, items: [['c:9440', 150], ['c:16400', 125], ['c:31016', 130], ['b:oeufs', 150], ['c:11046', 6]] },
+    { name: 'Pain perdu', u: 'tranches', pieces: 4, kw: 'brioche', items: [['b:pain', 200], ['b:lait', 200], ['b:oeufs', 120], ['c:31016', 30], ['c:16400', 20]] },
+    { name: 'Crumble aux pommes', u: 'portions', pieces: 6, kw: 'dessert', items: [['b:pomme', 800], ['c:9440', 150], ['c:16400', 100], ['c:31017', 100]] },
+    { name: 'Riz au lait', u: 'portions', pieces: 6, kw: 'dessert', items: [['b:riz', 100], ['b:lait', 1000], ['c:31016', 80]] },
+    { name: 'Porridge (avoine, lait, banane)', pieces: 1, kw: 'petit dejeuner flocons', items: [['b:avoine', 50], ['b:lait', 250], ['b:banane', 60]] },
+    { name: 'Overnight oats protéinés', pieces: 1, kw: 'avoine skyr petit dejeuner', items: [['b:avoine', 50], ['b:skyr', 150], ['b:lait', 100], ['b:fruitsrouges', 80], ['b:miel', 10]] },
+    { name: 'Omelette 3 œufs au fromage', pieces: 1, kw: 'oeufs', items: [['b:oeufs', 180], ['b:emmental', 20], ['b:huile', 5]] },
+    { name: 'Pâtes bolognaise', u: 'portions', pieces: 4, kw: 'spaghetti boeuf hache', items: [['b:pates', 400], ['b:boeuf', 400], ['b:coulis', 400], ['b:oignon', 100], ['b:huile', 10]] },
+    { name: 'Pizza margherita maison', u: 'parts', pieces: 8, kw: 'part', items: [['c:9440', 250], ['b:huile', 20], ['b:mozza', 125], ['b:coulis', 120], ['c:11017', 4]] }
   ];
+  const presetRecipe = p => ({ id: uid(), name: p.name, pieces: p.pieces, cooked: p.cooked || '', items: p.items.map(([ref, g]) => { const f = ingFood(ref); return f ? ingItem(f, g) : null; }).filter(Boolean) });
+  // Recettes du catalogue qui correspondent à une recherche (cookie, crêpe…) et que l'utilisateur n'a pas déjà enregistrées
+  function presetMatches(words) {
+    if (!words.length) return [];
+    const mine = new Set(Object.values(S.homeRecipes || {}).map(r => norm(r.name)));
+    return HOME_PRESETS.map((p, i) => ({ p, i, r: relevance(p.name + ' ' + (p.kw || '') + ' fait maison recette', words) }))
+      .filter(x => x.r > 0 && !mine.has(norm(x.p.name))).sort((a, b) => b.r - a.r)
+      .map(({ p, i }) => { const t = recipeTotals(presetRecipe(p)); return { key: 'preset:' + i, presetIdx: i, name: p.name, brand: 'Recette maison', base: 'g', kcal: Math.round(t.k100), prot: Math.round(t.p100 * 10) / 10, nut: t.n100, cat: (t.n100.sugar || 0) > 15 ? 'sucre' : 'plats', pieces: p.pieces, pu: p.u || 'pièces', kPiece: t.kcal / p.pieces }; });
+  }
   function ingFood(ref) {
     if (!ref) return null;
     if (ref.startsWith('b:')) return ING[ref.slice(2)] ? (S.foods['base:' + ref.slice(2)] || baseFood(ref.slice(2))) : null;
@@ -1566,9 +1612,8 @@
     try { await loadCiqual(); } catch {}
     const rows = HOME_PRESETS.map((p, i) => { const r = { items: p.items.map(([ref, g]) => { const f = ingFood(ref); return f ? ingItem(f, g) : null; }).filter(Boolean), pieces: p.pieces, cooked: p.cooked || '' }; const t = recipeTotals(r); return { p, i, t }; });
     openSheet(`<h3>Catalogue de recettes maison</h3><p class="soft">Des recettes classiques déjà remplies. Choisis-en une puis ajuste à ta recette : quantités, ingrédients, nombre de pièces.</p>
-      <div class="fgroup">${rows.map(({ p, i, t }) => `<button class="frow" data-preset="${i}">${thumb({ name: p.name, cat: 'sucre' })}<span class="info"><span class="name">${esc(p.name)}</span><span class="sub">${p.pieces} pièces · ≈ ${fmt(t.kcal / p.pieces)} kcal · ${fmt(t.prot / p.pieces, 1)} g prot. chacune</span></span><span class="side"><span class="k">›</span></span></button>`).join('')}</div>`);
-    $('#sheetBody').onclick = e => { const b = e.target.closest('[data-preset]'); if (!b) return; const p = HOME_PRESETS[+b.dataset.preset];
-      openRecipeEditor({ id: uid(), name: p.name, pieces: p.pieces, cooked: p.cooked || '', items: p.items.map(([ref, g]) => { const f = ingFood(ref); return f ? ingItem(f, g) : null; }).filter(Boolean) }, true); };
+      <div class="fgroup">${rows.map(({ p, i, t }) => `<button class="frow" data-preset="${i}">${thumb({ name: p.name, cat: (t.n100.sugar || 0) > 15 ? 'sucre' : 'plats' })}<span class="info"><span class="name">${esc(p.name)}</span><span class="sub">${p.pieces} ${p.u || 'pièces'} · ≈ ${fmt(t.kcal / p.pieces)} kcal · ${fmt(t.prot / p.pieces, 1)} g prot. chacune</span></span><span class="side"><span class="k">›</span></span></button>`).join('')}</div>`);
+    $('#sheetBody').onclick = e => { const b = e.target.closest('[data-preset]'); if (!b) return; openRecipeEditor(presetRecipe(HOME_PRESETS[+b.dataset.preset]), true); };
   }
   function openRecipeEditor(r, isNew) {
     let q = '';
@@ -1941,9 +1986,9 @@
     measure: k => openMeasure(k),
     progtab: v => { progTab = v; render(); },
     foodsort: v => { foodSort = v; render(); },
-    foodcat: v => { foodCat = v; render(); },
+    foodcat: v => { foodCat = v; foodQual = 'tous'; if (v === 'tous') foodQuery = ''; render(); window.scrollTo(0, 0); },
+    foodview: v => { foodView = v; try { localStorage.setItem('lightbody.foodview', v); } catch {} render(); },
     foodqual: v => { foodQual = v; render(); },
-    foodby: v => { foodBy = v; if (v === 'cat') foodQual = 'tous'; if (v === 'qual') foodCat = 'tous'; render(); },
     discard: () => { profDraft = null; render(); toast('Modifications annulées'); },
     gofoods: () => go('foods'),
     actnone: () => { const a = actDay(); a.none = true; save(); render(); toastUndo('Journée repos notée'); },
@@ -1979,7 +2024,7 @@
     pgoal: v => { draft().goal = v; render(); },
     pprot: v => { draft().protLevel = v; render(); },
     pcap: k => openPhotoCam(k),
-    gfood: i => foodExtra[+i].viaCloud ? lookup(foodExtra[+i].code) : openFood(foodExtra[+i]),
+    gfood: i => { const f = foodExtra[+i]; if (f.presetIdx != null) return openRecipeEditor(presetRecipe(HOME_PRESETS[f.presetIdx]), true); return f.viaCloud ? lookup(f.code) : openFood(f); },
     homerecipes: () => openHomeList(),
     stockmenu: () => openSheet(`<h3>Stocker des produits</h3><p class="soft">Enregistre tes courses sans les ajouter au journal : valeurs, photo et prix sont gardés pour plus tard.</p>
       <button class="cta" data-act="scanstock">${ico('scan', 22)}Scanner un produit</button>
@@ -3019,7 +3064,7 @@
     const rel = (f, words) => Math.max(relevance(f.name, words), relevance((f.name || '') + ' ' + (f.brand || ''), words) - 1);
     const matches = (f, words) => rel(f, words) > 0;
     const item = (f, i) => { const a = analyze(f), known = !!S.foods[f.key]; return `<li><button class="item ${known ? 'known' : ''}" data-res="${i}">${thumb(f)}
-        <div class="info"><div class="name">${esc(f.name)}</div><div class="sub">${esc([f.brand, f.generic ? (f.src === 'ciqual' ? 'Ciqual' : 'aliment de base') : ''].filter(Boolean).join(' · '))}${f.brand || f.generic ? ' · ' : ''}${f.kcal == null ? 'valeurs manquantes · à compléter' : `${fmt(f.kcal)} kcal · ${fmt(f.prot, 1)} g prot. / ${per(f)}`}</div>
+        <div class="info"><div class="name">${esc(f.name)}</div><div class="sub">${f.presetIdx != null ? `Recette maison · ${f.pieces > 1 ? `${f.pieces} ${f.pu} · ≈ ${fmt(f.kPiece)} kcal chacune` : `≈ ${fmt(f.kPiece)} kcal la portion`}` : `${esc([f.brand, f.generic ? (f.src === 'ciqual' ? 'Ciqual' : 'aliment de base') : ''].filter(Boolean).join(' · '))}${f.brand || f.generic ? ' · ' : ''}${f.kcal == null ? 'valeurs manquantes · à compléter' : `${fmt(f.kcal)} kcal · ${fmt(f.prot, 1)} g prot. / ${per(f)}`}`}</div>
         ${known ? `<span class="knowntag">${ico('check', 12)}Déjà connu</span>` : ''}</div>
         ${a ? `<span class="qb ${a.verdict[0]}">${a.verdict[1]}</span>` : ''}</button></li>`; };
     const draw = () => {
@@ -3036,6 +3081,8 @@
       if (words.length) {
         // 2) aliments de base (œufs, fruits, légumes…) + table Ciqual (cru, cuit, plats, fruits, boissons…) : toutes les déclinaisons
         const { bases, cq: cqAll } = genericMatches(words, seen);
+        const pre = window.LB_CIQUAL ? presetMatches(words) : [];
+        if (pre.length) html += '<li class="rayon">Recettes maison · à ajuster</li>' + pre.map(push).join('');
         if (bases.length) html += '<li class="rayon">Aliments de base</li>' + bases.map(push).join('');
         if (window.LB_CIQUAL) {
           const LIM = 30, cq = cqAll.slice(0, showMoreCq ? 400 : LIM);
@@ -3119,6 +3166,7 @@
       const i = e.target.closest('[data-res]')?.dataset.res; if (i == null) return;
       if (ctrl) ctrl.abort();
       const f = lastResults[i];
+      if (f.presetIdx != null) return openRecipeEditor(presetRecipe(HOME_PRESETS[f.presetIdx]), true);
       if (f.viaCloud) return lookup(f.code);
       if (f.kcal == null) manualForm({ code: f.code, name: f.name, brand: f.brand, img: f.img, liquid: f.liquid, msg: 'Ce produit n’a pas ses valeurs sur Open Food Facts. Recopie l’étiquette, il sera mémorisé :' });
       else openFood(f);

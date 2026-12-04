@@ -842,3 +842,25 @@ details[open] > :not(summary) { animation: rise .35s var(--out); }
 .reg span { color: var(--muted); font-size: 13px; }
 #reRes:empty { display: none; }
 #reRes { max-height: 320px; overflow-y: auto; }
+
+/* Aliments : catégories, grille / liste */
+.vtoggle { display: flex; background: var(--card2); border-radius: 12px; padding: 3px; flex: none; }
+.vtoggle button { border: 0; background: none; color: var(--muted); width: 36px; height: 32px; border-radius: 9px; display: grid; place-items: center; transition: background .25s var(--spring), color .25s; }
+.vtoggle button.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 4px #0004; }
+.fbar { display: flex; align-items: center; justify-content: space-between; }
+.iconbtn.back { opacity: 1; font-size: 30px; line-height: 1; width: 40px; height: 40px; border-radius: 12px; background: var(--card2); display: grid; place-items: center; padding: 0 0 4px; flex: none; }
+.catgrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.cattile { border: 0; text-align: left; color: var(--ink); background: linear-gradient(145deg, color-mix(in srgb, var(--cc) 16%, var(--card)), var(--card)); border-radius: 20px; padding: 14px; min-height: 100px; display: flex; flex-direction: column; gap: 4px; }
+.cattile .ci { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; color: var(--cc); background: color-mix(in srgb, var(--cc) 18%, transparent); margin-bottom: auto; }
+.cattile .cl { font-weight: 700; font-size: 15px; line-height: 1.2; margin-top: 10px; }
+.cattile .cn { font-size: 12px; color: var(--muted); }
+.fgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 10px; }
+.fcard { border: 0; background: var(--card); color: var(--ink); border-radius: 18px; padding: 10px; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
+.fcard .thumb.big { width: 64px; height: 64px; margin-bottom: 4px; }
+.fcard .name { font-weight: 600; font-size: 13px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.5em; }
+.fcard .sub { font-size: 11px; color: var(--muted); }
+.fcard .qb { font-size: 10px; }
+.catgrid .cattile, .fgrid .fcard { animation: rise .4s var(--out) both; }
+.catgrid .cattile:nth-child(2), .fgrid .fcard:nth-child(2) { animation-delay: 30ms; } .catgrid .cattile:nth-child(3), .fgrid .fcard:nth-child(3) { animation-delay: 60ms; }
+.catgrid .cattile:nth-child(4), .fgrid .fcard:nth-child(4) { animation-delay: 90ms; } .catgrid .cattile:nth-child(n+5), .fgrid .fcard:nth-child(n+5) { animation-delay: 120ms; }
+@media (prefers-reduced-motion: reduce) { .catgrid .cattile, .fgrid .fcard { animation: none; } }
