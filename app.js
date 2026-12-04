@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '61';
+  const APP_VERSION = '62';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -508,7 +508,7 @@
 
   // ---------- Catégories d'aliments ----------
   const CATS = [['laitier', 'Produits laitiers'], ['viande', 'Viandes'], ['poisson', 'Poissons & fruits de mer'], ['oeufs', 'Œufs'],
-    ['feculents', 'Féculents & pain'], ['fruitsleg', 'Fruits & légumes'], ['boissons', 'Boissons'], ['sucre', 'Snacks & sucré'],
+    ['complements', 'Whey & compléments'], ['feculents', 'Féculents & pain'], ['fruitsleg', 'Fruits & légumes'], ['boissons', 'Boissons'], ['sucre', 'Snacks & sucré'],
     ['mg', 'Matières grasses & sauces'], ['plats', 'Plats préparés'], ['autre', 'Autres']];
   const CAT_NAME = Object.fromEntries(CATS);
   // Petite icône par catégorie quand il n'y a pas de photo
@@ -522,6 +522,7 @@
     boissons: '<path d="M6 4h12l-1.5 16a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1z"/><path d="M7 9h10"/>',
     sucre: '<circle cx="12" cy="12" r="8"/><circle cx="9.5" cy="10" r=".9"/><circle cx="14" cy="9" r=".9"/><circle cx="13.5" cy="14" r=".9"/><circle cx="9" cy="14.5" r=".9"/>',
     mg: '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>',
+    complements: '<path d="M7 7h10l-1 13a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1z"/><path d="M8 3h8v4H8zM9 12h6"/>',
     plats: '<circle cx="12" cy="13" r="7"/><path d="M3 21h18M12 3v3"/>',
     autre: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>'
   };
@@ -615,7 +616,7 @@
     [/\b(coca|soda|limonade|ice tea|fanta|sprite|oasis|orangina|pepsi|schweppes|energy|red bull|monster|biere)/, 'soda'],
     [/\b(eau|water|evian|vittel|cristaline)/, 'eau']
   ];
-  const CAT_DEFAULT_ICON = { laitier: 'yaourt', viande: 'steak', poisson: 'poisson', oeufs: 'oeuf', feculents: 'cereales', fruitsleg: 'pomme', boissons: 'eau', sucre: 'biscuit', mg: 'huile', plats: 'plat', autre: 'autre' };
+  const CAT_DEFAULT_ICON = { complements: 'proteine', laitier: 'yaourt', viande: 'steak', poisson: 'poisson', oeufs: 'oeuf', feculents: 'cereales', fruitsleg: 'pomme', boissons: 'eau', sucre: 'biscuit', mg: 'huile', plats: 'plat', autre: 'autre' };
   const iconCache = new Map();
   function foodIcon(f) {
     const k = (f.name || '') + '|' + catOf(f);
@@ -644,6 +645,8 @@
   }
   // depuis les catégories Open Food Facts (ordre = priorité)
   const CAT_TAGS = [
+    ['complements', ['en:dietary-supplements', 'en:protein-powders', 'en:bodybuilding-supplements', 'en:sports-nutrition', 'en:whey-proteins']],
+    ['laitier', ['en:cheeses']],
     ['plats', ['en:meals', 'en:pizzas', 'en:sandwiches', 'en:prepared-salads', 'en:quiches']],
     ['sucre', ['en:sweet-snacks', 'en:biscuits', 'en:chocolates', 'en:confectioneries', 'en:sweet-spreads', 'en:salty-snacks', 'en:cocoa-and-its-products', 'en:desserts', 'en:cakes', 'en:ice-creams']],
     ['mg', ['en:fats', 'en:sauces', 'en:condiments', 'en:vegetable-oils', 'en:butters']],
@@ -673,7 +676,17 @@
     for (const [c, list] of CAT_TAGS) if (list.some(t => tags.includes(t))) return c;
     return null;
   }
+  // Noms sans ambiguïté : priment sur la catégorie Open Food Facts (souvent trop large)
+  const CAT_FORCE = [
+    ['complements', /\b(whey|isolate?|isolat|evolate|prot[ée]ines? en poudre|cr[ée]atine|bcaa|eaa|gainer|cas[ée]ine|collag[èe]ne|multivitamine|om[ée]ga ?3)\b/],
+    ['sucre', /p[âa]te à tartiner|nutella|pain au chocolat|pain aux raisins|pain d.[ée]pices?|croissant|chocolatine/],
+    ['laitier', /ap[ée]ricube|\bfromage|kiri\b|babybel|vache qui rit|boursin|st ?moret|saint ?moret|caprice des dieux|\bbrie\b|raclette|parmesan|gruyère|gruyere|ch[èe]vre/],
+    ['feculents', /\bpains?\b|baguette|bagel|biscotte|pain de mie|\bbun\b|burger buns?/]
+  ];
   function catOf(f) {
+    if (f.catUser) return f.catUser;
+    const nn = (f.name || '').toLowerCase();
+    for (const [c, re] of CAT_FORCE) if (re.test(nn)) return c;
     if (f.cat) return f.cat;
     const n = (f.name || '').toLowerCase();
     for (const [c, re] of CAT_RE) if (re.test(n)) return c;
@@ -3289,8 +3302,9 @@
     const defQty = () => MU(unit) ? (f.serving || 100) : pc() ? (f[pc().last] || 1) : 1;
     openSheet(`
       <div class="head" id="foodHead">${f.key in S.foods ? `<label class="thumbPick" title="Photo du produit"><input type="file" accept="image/*" capture="environment" id="foodPic" hidden><span id="foodThumb">${thumb(f, true)}</span>${f.img ? '' : '<span class="camBadge">📷</span>'}</label>` : thumb(f, true)}
-        <div style="flex:1"><h3>${esc(f.name)}</h3><p class="soft">${esc(f.brand || '')}${f.brand ? ' · ' : ''}${CAT_NAME[catOf(f)]}</p>${f.key in S.foods && !f.img ? '<p class="hint" id="foodPicHint" style="margin:2px 0 0">Touche l’icône pour ajouter une photo</p>' : ''}</div>
+        <div style="flex:1"><h3>${esc(f.name)}</h3><p class="soft">${esc(f.brand || '')}${f.brand ? ' · ' : ''}${f.key in S.foods ? `<button type="button" class="catlink" id="catBtn">${CAT_NAME[catOf(f)]} ▾</button>` : CAT_NAME[catOf(f)]}</p>${f.key in S.foods && !f.img ? '<p class="hint" id="foodPicHint" style="margin:2px 0 0">Touche l’icône pour ajouter une photo</p>' : ''}</div>
         <button class="star ${f.fav ? 'on' : ''}" id="favBtn" aria-label="Favori">${ico('star', 20, true)}</button></div>
+      <div class="chips catpick" id="catPick" hidden>${CATS.map(([c, l]) => `<button type="button" class="chip ${catOf(f) === c ? 'on' : ''}" data-setcat="${c}">${l}</button>`).join('')}</div>
       ${f.cloud ? `<div class="cloudtag">${ico('check', 14)}Valeurs de la base lightBODY${f.cloud.n > 1 ? ` · vérifiées par ${f.cloud.n} personnes` : ' · ajoutées par 1 personne'}<button type="button" class="linkbtn" id="cloudReport">Signaler</button></div>` : ''}
       ${(() => { const a = analyze(f); return a ? `<details class="verdict2"><summary><span class="qb ${a.verdict[0]}">${a.verdict[1]}</span><span class="s">${esc(a.tags.filter(t => t[0] === 'good' || t[0] === 'bad').slice(0, 2).map(t => t[1]).join(', ') || 'Qualité pour ' + GOAL_FOR[GOAL()])}</span></summary>
         <div class="vin"><span class="soft">Qualité pour ${GOAL_FOR[GOAL()]}</span><div class="qscale">${['q1', 'q2', 'q3', 'q4', 'q5'].map(q => `<i class="${q} ${q === a.verdict[0] ? 'on' : ''}"></i>`).join('')}</div><p>${a.why}</p><div class="chips">${tagsHtml(a)}</div></div></details>` : ''; })()}
@@ -3413,6 +3427,11 @@
       $('#qty').value = defQty(); syncUnit(); upd(); keepPrefs();
       if (pc() && !pieceG()) $('#piece').focus();
     }));
+    $('#catBtn')?.addEventListener('click', () => { const p = $('#catPick'); p.hidden = !p.hidden; });
+    $('#catPick').addEventListener('click', e => { const b = e.target.closest('[data-setcat]'); if (!b) return;
+      S.foods[f.key] = Object.assign(S.foods[f.key] || f, { catUser: b.dataset.setcat }); f = S.foods[f.key]; save();
+      $('#catPick').querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === b)); $('#catBtn').textContent = CAT_NAME[b.dataset.setcat] + ' ▾';
+      $('#catPick').hidden = true; toast('Rangé dans ' + CAT_NAME[b.dataset.setcat]); });
     $('#favBtn').addEventListener('click', () => {
       S.foods[f.key] = Object.assign(S.foods[f.key] || f, { fav: !f.fav }); f = S.foods[f.key]; save();
       $('#favBtn').classList.toggle('on', !!f.fav); toast(f.fav ? 'Ajouté aux favoris' : 'Retiré des favoris');

@@ -864,3 +864,5 @@ details[open] > :not(summary) { animation: rise .35s var(--out); }
 .catgrid .cattile:nth-child(2), .fgrid .fcard:nth-child(2) { animation-delay: 30ms; } .catgrid .cattile:nth-child(3), .fgrid .fcard:nth-child(3) { animation-delay: 60ms; }
 .catgrid .cattile:nth-child(4), .fgrid .fcard:nth-child(4) { animation-delay: 90ms; } .catgrid .cattile:nth-child(n+5), .fgrid .fcard:nth-child(n+5) { animation-delay: 120ms; }
 @media (prefers-reduced-motion: reduce) { .catgrid .cattile, .fgrid .fcard { animation: none; } }
+.catlink { border: 0; background: none; color: var(--accent); font: inherit; padding: 0; text-decoration: underline dotted; text-underline-offset: 3px; }
+.catpick { flex-wrap: wrap; margin-top: 4px; }
