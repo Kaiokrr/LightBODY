@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '68';
+  const APP_VERSION = '69';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -902,6 +902,15 @@
     if (x.cat) { const c = OP.cats[x.cat]?.stores?.[storeId]; if (c) return { p: c.perKg * x.pack / 1000, src: 'reel', date: c.date }; }
     return { p: x.price * store.factor * (S.shop.halal && HALAL_MEAT.includes(id) ? 1.12 : 1), src: 'estime' };
   }
+  // Meilleur prix ailleurs que le magasin choisi (au moins 7 % et 0,20 € d'écart pour la quantité achetée)
+  function bestElsewhere(id, storeId, packs = 1) {
+    const cur = priceFor(id, storeId);
+    let best = null;
+    for (const s of STORES) { if (s.id === storeId) continue; const p = priceFor(id, s.id); if (!best || p.p < best.p.p) best = { s, p }; }
+    if (!best || best.p.p > cur.p * 0.93 || (cur.p - best.p.p) * packs < 0.2) return null;
+    return { name: best.s.name, p: best.p.p * packs, save: (cur.p - best.p.p) * packs, src: best.p.src };
+  }
+  const bestHtml = (b, cls = '') => b ? `<span class="bestp ${cls}">💡 Meilleur prix chez ${esc(b.name)} : ${eur(b.p)} (−${eur(b.save)}${b.src === 'estime' ? ', estimé' : b.src === 'perso' ? ', ton prix' : ''})</span>` : '';
   const SRC = { reel: 'réel', estime: 'estimé', perso: 'perso' };
   const srcBadge = src => `<span class="src ${src}">${SRC[src]}</span>`;
 
@@ -1127,6 +1136,21 @@
     if (!e.target.closest('.navmenu')) closeNavMenu();
   });
   $('#btnProfile').addEventListener('click', () => go('profile'));
+  // Animations « à la Apple » pour les changements d'écran internes et les listes qui se réordonnent
+  const RM = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function slideView(dir) { const v = $('#view-' + view); if (!v || RM()) return; v.classList.remove('slide-l', 'slide-r', 'enter'); void v.offsetWidth; v.classList.add(dir); setTimeout(() => v.classList.remove(dir), 520); }
+  function flipRender(sel, pop) {
+    const root = $('#view-' + view), pos = new Map();
+    root?.querySelectorAll(sel).forEach(el => pos.set(el.dataset.k, el.getBoundingClientRect().top));
+    const y = window.scrollY; render(); window.scrollTo(0, y);
+    if (RM()) return;
+    $('#view-' + view)?.querySelectorAll(sel).forEach(el => {
+      const p = pos.get(el.dataset.k); if (p == null) { el.animate([{ opacity: 0, transform: 'scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 380, easing: 'cubic-bezier(.32,.72,0,1)' }); return; }
+      const d = p - el.getBoundingClientRect().top; if (Math.abs(d) < 1) return;
+      el.animate([{ transform: `translateY(${d}px)` }, { transform: 'none' }], { duration: 480, easing: 'cubic-bezier(.32,.72,0,1)' });
+    });
+    if (pop) { const c = $('#view-' + view)?.querySelector(`[data-k="${pop}"] .chk`); c?.classList.add('pop'); }
+  }
   const slideDay = dir => { const v = $('#view-today'); v.classList.remove('slide-l', 'slide-r'); void v.offsetWidth; v.classList.add(dir); setTimeout(() => v.classList.remove(dir), 500); };
   $('#prevDay').addEventListener('click', () => { day = addDays(day, -1); render(); slideDay('slide-r'); });
   $('#nextDay').addEventListener('click', () => { if (day < todayKey()) { day = addDays(day, 1); render(); slideDay('slide-l'); } });
@@ -1475,7 +1499,7 @@
       <div id="frPanePlats">
       <div class="seg" role="group" aria-label="Repas">${[['tous', 'Tous'], ['pdj', 'Petit-déj'], ['repas', 'Repas'], ['collation', 'Collation']].map(([v, l]) => `<button class="${fridgeMeal === v ? 'on' : ''}" data-frm="${v}">${l}</button>`).join('')}</div>
       <div class="list" id="frRes"></div></div>`); $('#sheet').classList.add('tall');
-    const setTab = t => { fridgeTab = t; $('#frPaneIng').hidden = t !== 'ing'; $('#frPanePlats').hidden = t !== 'plats'; document.querySelectorAll('[data-frt]').forEach(b => b.classList.toggle('on', b.dataset.frt === t)); $('#sheet').scrollTop = 0; };
+    const setTab = t => { fridgeTab = t; $('#frPaneIng').hidden = t !== 'ing'; $('#frPanePlats').hidden = t !== 'plats'; const pane = t === 'ing' ? $('#frPaneIng') : $('#frPanePlats'); if (!RM()) [...pane.children].forEach((el, i) => el.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 380, delay: i * 30, easing: 'cubic-bezier(.32,.72,0,1)', fill: 'backwards' })); document.querySelectorAll('[data-frt]').forEach(b => b.classList.toggle('on', b.dataset.frt === t)); $('#sheet').scrollTop = 0; };
     const drawIng = () => {
       const q = norm(fridgeQ.trim()), sel = new Set(S.fridge);
       const by = {};
@@ -1501,7 +1525,7 @@
     $('#frQ').oninput = e => { fridgeQ = e.target.value; drawIng(); };
     sh.onclick = e => {
       const c = e.target.closest('[data-fr]');
-      if (c) { const id = c.dataset.fr, i = S.fridge.indexOf(id); if (i >= 0) S.fridge.splice(i, 1); else S.fridge.push(id); c.classList.toggle('on', i < 0); save(); drawRes(); return; }
+      if (c) { const id = c.dataset.fr, i = S.fridge.indexOf(id); if (i >= 0) S.fridge.splice(i, 1); else S.fridge.push(id); c.classList.toggle('on', i < 0); c.classList.remove('pop'); void c.offsetWidth; c.classList.add('pop'); save(); drawRes(); return; }
       const tb = e.target.closest('[data-frt]'); if (tb) return setTab(tb.dataset.frt);
       const m = e.target.closest('[data-frm]');
       if (m) { fridgeMeal = m.dataset.frm; sh.querySelectorAll('[data-frm]').forEach(b => b.classList.toggle('on', b === m)); drawRes(); return; }
@@ -1603,7 +1627,7 @@
     }
     $('#view-shop').innerHTML = h;
   }
-  function wizNext() { const sh = S.shop; wizCustom = false; sh.wiz++; if (sh.wiz >= WIZ.length) finishWizard(); save(); window.scrollTo(0, 0); render(); fixNav(); }
+  function wizNext() { const sh = S.shop; wizCustom = false; sh.wiz++; if (sh.wiz >= WIZ.length) finishWizard(); save(); window.scrollTo(0, 0); render(); fixNav(); slideView('slide-l'); }
   function finishWizard() {
     const sh = S.shop;
     sh.plan = sh.draftPlan; sh.draftPlan = null; sh.wiz = null; sh.got = {}; sh.paid = {}; sh.bought = null; sh.run = null;
@@ -1642,7 +1666,7 @@
               <span class="pma"><button class="iconbtn ${m.lock ? 'on' : ''}" data-act="lockmeal" data-arg="${di}|${mi}" aria-label="Garder ce plat">${m.lock ? '🔒' : '🔓'}</button><button class="iconbtn" data-act="swapmeal" data-arg="${di}|${mi}" aria-label="Changer de plat">↻</button></span></div>
             <button class="pmb" data-act="recipe" data-arg="${r.id}|${m.f}"><span class="n">${esc(r.name)}</span><span class="k">${fmt(s.kcal)} kcal · ${fmt(s.prot)} g prot. · ${r.time} min · ~${eur(s.cost)}</span></button>
             <details class="dishing"><summary>Ingrédients</summary>
-              ${Object.entries(r.ing).map(([id, g]) => { const pr = priceFor(id, st), bs = b?.[id]; return `<button class="ingrow" data-act="price" data-arg="${id}|${st}"><span>${bs === 'skip' ? '⚠ ' : bs ? '✓ ' : ''}${esc(ingName(id))}</span><span>${gramsLabel(id, g * m.f)}</span><span class="pp">${eur(pr.p)}/${packLabel(id)}${pr.src === 'perso' ? ' ✎' : ''}</span></button>`; }).join('')}
+              ${Object.entries(r.ing).map(([id, g]) => { const pr = priceFor(id, st), bs = b?.[id]; return `<button class="ingrow" data-act="price" data-arg="${id}|${st}"><span>${bs === 'skip' ? '⚠ ' : bs ? '✓ ' : ''}${esc(ingName(id))}</span><span>${gramsLabel(id, g * m.f)}</span><span class="pp">${eur(pr.p)}/${packLabel(id)}${pr.src === 'perso' ? ' ✎' : ''}</span>${bestHtml(bestElsewhere(id, st), 'pp')}</button>`; }).join('')}
             </details></div>`; }).join('')}`; }).join('')}</div>
       <button class="cta" data-act="runstart">${ico('cart', 22)}${sh.run ? 'Reprendre les courses' : 'Démarrer les courses'}</button>
       <button class="btn" data-act="trends">${ico('up', 18)}Mes courses & tendances</button>`;
@@ -1669,9 +1693,9 @@
       <p class="hint" style="margin:-4px 4px 0">Touche un article : scan, prix (tapé ou en photo), « pas trouvé » ou remplacement. Le rond le coche direct.</p>
       ${Object.entries(D.rayons).filter(([r]) => by[r]).map(([r, name]) => `<div class="rayon">${name}</div>
         <ul class="list">${by[r].sort((a, b) => (it[a.id]?.st ? 1 : 0) - (it[b.id]?.st ? 1 : 0)).map(l => { const x = it[l.id]; return `
-          <li class="shopline big ${x?.st && x.st !== 'skip' ? 'got' : x?.st ? 'skipped' : ''}"><button class="chk ${x?.st && x.st !== 'skip' ? 'on' : ''}" data-act="runquick" data-arg="${l.id}" aria-label="Pris">${x?.st && x.st !== 'skip' ? ico('check', 18) : ''}</button>
+          <li class="shopline big ${x?.st && x.st !== 'skip' ? 'got' : x?.st ? 'skipped' : ''}" data-k="${l.id}"><button class="chk ${x?.st && x.st !== 'skip' ? 'on' : ''}" data-act="runquick" data-arg="${l.id}" aria-label="Pris">${x?.st && x.st !== 'skip' ? ico('check', 18) : ''}</button>
             <button class="runinfo" data-act="runitem" data-arg="${l.id}"><span class="name">${esc(x?.st === 'repl' ? ingName(x.repl) : ingName(l.id))}</span>
-              <span class="sub">${x?.st === 'repl' ? `à la place de ${esc(ING[l.id].name.toLowerCase())} · ` : ''}${sh.plan.days.length === 1 ? gramsLabel(l.id, l.g) : `${l.packs} × ${packLabel(l.id)}`}${x?.prod ? ` · ${esc(x.prod)}` : ''}</span></button>
+              <span class="sub">${x?.st === 'repl' ? `à la place de ${esc(ING[l.id].name.toLowerCase())} · ` : ''}${sh.plan.days.length === 1 ? gramsLabel(l.id, l.g) : `${l.packs} × ${packLabel(l.id)}`}${x?.prod ? ` · ${esc(x.prod)}` : ''}</span>${x?.st ? '' : (b => b ? `<span class="bestp">💡 ${esc(b.name)} −${eur(b.save)}</span>` : '')(bestElsewhere(l.id, sh.store, l.packs))}</button>
             <span class="runr">${badge(x)}<b>${x?.price ? eur(num(x.price)) : `<span class="muted">~${eur(l.cost)}</span>`}</b></span></li>`; }).join('')}</ul>`).join('')}
       ${(sh.extra || []).length ? `<div class="rayon">Autres articles</div><ul class="list">${sh.extra.map((x, i) => `<li class="shopline ${x.got ? 'got' : ''}"><button class="chk ${x.got ? 'on' : ''}" data-act="xgot" data-arg="${i}">${x.got ? ico('check', 16) : ''}</button><div class="item"><div class="info"><div class="name">${esc(x.name)}</div></div><div class="val">${num(x.price) ? eur(num(x.price)) : ''}</div></div></li>`).join('')}</ul>` : ''}
       <button class="cta" data-act="rundone">${ico('check', 22)}Terminer les courses</button>`;
@@ -1705,10 +1729,10 @@
   function openRunItem(id) {
     const sh = S.shop, l = runLines().find(x => x.id === id); if (!l) return;
     const it = sh.run.items[id] = sh.run.items[id] || {}, st = sh.store;
-    const cheaper = STORES.filter(s => s.id !== st).map(s => ({ s, p: priceFor(id, s.id) })).filter(o => o.p.src !== 'estime' && o.p.p * l.packs < l.cost * 0.9).sort((a, b) => a.p.p - b.p.p)[0];
+    const cheaper = bestElsewhere(id, st, l.packs);
     openSheet(`<h3>${esc(it.st === 'repl' ? ingName(it.repl) : ingName(id))}</h3>
       <p class="soft" style="margin:0">${sh.plan.days.length === 1 ? gramsLabel(id, l.g) : `${l.packs} × ${packLabel(id)} (besoin ${gramsLabel(id, l.g)})`} · estimé ${eur(l.cost)} chez ${esc(stName(st))}</p>
-      ${cheaper ? `<p class="hint" style="margin:0">💡 Moins cher chez ${esc(cheaper.s.name)} : ~${eur(cheaper.p.p * l.packs)} (${cheaper.p.src === 'perso' ? 'ton prix' : 'prix relevé'}).</p>` : ''}
+      ${cheaper ? `<p class="hint" style="margin:0">${bestHtml(cheaper)}<br>Tu restes chez ${esc(stName(st))} ? Pas de souci, c’est juste pour info.</p>` : ''}
       ${it.prod ? `<div class="verdict ${it.v}"><b>${esc(it.prod)}</b><span>${esc(it.vt || '')}</span></div>` : ''}
       <button class="cta" id="riScan">${ico('scan', 22)}${it.prod ? 'Scanner un autre produit' : 'Scanner le produit'}</button>
       <form id="riPriceForm" class="qty"><label class="f">Prix payé (€)${l.packs > 1 ? ` <span class="muted">pour ${l.packs} paquets</span>` : ''}<input id="riPrice" type="number" inputmode="decimal" step="0.01" min="0" value="${it.price ?? ''}" placeholder="${fmt(l.cost, 2)}"></label>
@@ -2369,8 +2393,8 @@
     measure: k => openMeasure(k),
     progtab: v => { progTab = v; render(); },
     foodsort: v => { foodSort = v; render(); },
-    foodcat: v => { foodCat = v; foodQual = 'tous'; if (v === 'tous') foodQuery = ''; document.activeElement?.blur?.(); window.scrollTo(0, 0); render(); fixNav(); },
-    foodview: v => { foodView = v; try { localStorage.setItem('lightbody.foodview', v); } catch {} render(); },
+    foodcat: v => { const back = v === 'tous'; foodCat = v; foodQual = 'tous'; if (back) foodQuery = ''; document.activeElement?.blur?.(); window.scrollTo(0, 0); render(); fixNav(); slideView(back ? 'slide-r' : 'slide-l'); },
+    foodview: v => { foodView = v; try { localStorage.setItem('lightbody.foodview', v); } catch {} render(); const v2 = $('#view-foods'); if (!RM()) v2.querySelectorAll('.fgrid, .catgrid, .fgroup').forEach(el => el.animate([{ opacity: 0, transform: 'scale(.97)' }, { opacity: 1, transform: 'none' }], { duration: 360, easing: 'cubic-bezier(.32,.72,0,1)' })); },
     foodqual: v => { foodQual = v; render(); },
     discard: () => { profDraft = null; render(); toast('Modifications annulées'); },
     gofoods: () => go('foods'),
@@ -2383,7 +2407,7 @@
     del: id => { S.log[day] = entries(day).filter(x => x.id !== id); if (!S.log[day].length) delete S.log[day]; save(); render(); toastUndo('Supprimé du journal'); },
     food: k => S.foods[k] && openFood(S.foods[k]),
     fridge: () => openFridge(),
-    coachtab: v => { coachTab = v; window.scrollTo(0, 0); render(); fixNav(); },
+    coachtab: v => { coachTab = v; window.scrollTo(0, 0); render(); fixNav(); slideView(v === 'journee' ? 'slide-l' : 'slide-r'); },
     recipe: a => { const [id, f] = a.split('|'); openRecipe(id, num(f) || 1); },
     gocal: k => { calSel = k; calMonth = new Date(parseKey(k).getFullYear(), parseKey(k).getMonth(), 1); go('calendar'); },
     calday: k => { calSel = k; render(); },
@@ -2400,12 +2424,12 @@
     wgoal: v => { S.shop.goal = v; tierCache = null; wizNext(); },
     wtier: id => { const t = computeTiers()[id]; S.shop.tier = id; S.shop.budget = 0; S.shop.draftPlan = JSON.parse(JSON.stringify(t.plan)); wizNext(); },
     wstore: id => { S.shop.store = id; wizNext(); },
-    wizback: () => { const sh = S.shop; wizCustom = false; if (sh.wiz > 0) sh.wiz--; else if (sh.plan) sh.wiz = null; save(); render(); },
-    shopnew: () => { S.shop.wiz = 0; wizCustom = false; save(); window.scrollTo(0, 0); render(); fixNav(); },
+    wizback: () => { const sh = S.shop; wizCustom = false; if (sh.wiz > 0) sh.wiz--; else if (sh.plan) sh.wiz = null; save(); render(); slideView('slide-r'); },
+    shopnew: () => { S.shop.wiz = 0; wizCustom = false; save(); window.scrollTo(0, 0); render(); fixNav(); slideView('slide-l'); },
     shopsettings: () => openShopSettings(),
-    runstart: () => { const sh = S.shop; if (sh.run) sh.run.paused = false; else sh.run = { items: {}, t: Date.now() }; save(); window.scrollTo(0, 0); render(); fixNav(); },
-    runpause: () => { S.shop.run.paused = true; save(); window.scrollTo(0, 0); render(); fixNav(); },
-    runquick: id => { const it = S.shop.run.items; if (it[id]?.st && it[id].st !== 'skip') delete it[id]; else it[id] = Object.assign(it[id] || {}, { st: 'ok', t: Date.now() }); save(); const y = window.scrollY; render(); window.scrollTo(0, y); },
+    runstart: () => { const sh = S.shop; if (sh.run) sh.run.paused = false; else sh.run = { items: {}, t: Date.now() }; save(); window.scrollTo(0, 0); render(); fixNav(); slideView('slide-l'); },
+    runpause: () => { S.shop.run.paused = true; save(); window.scrollTo(0, 0); render(); fixNav(); slideView('slide-r'); },
+    runquick: id => { const it = S.shop.run.items; if (it[id]?.st && it[id].st !== 'skip') delete it[id]; else it[id] = Object.assign(it[id] || {}, { st: 'ok', t: Date.now() }); save(); if (navigator.vibrate) navigator.vibrate(12); flipRender('.shopline[data-k]', it[id]?.st ? id : null); },
     runitem: id => openRunItem(id),
     rundone: () => { const n = runLines().filter(l => !S.shop.run.items[l.id]?.st).length; if (n && !confirmDone) { confirmDone = true; setTimeout(() => confirmDone = false, 4000); return toast(`${n} article${n > 1 ? 's' : ''} pas encore traité${n > 1 ? 's' : ''} : touche encore pour terminer`); } confirmDone = false; endRun(); },
     trends: () => openTrends(),
@@ -2780,6 +2804,7 @@
     const list = [...(f.prices || [])].sort((a, b) => a.price - b.price), min = list[0]?.price, max = list[list.length - 1]?.price;
     const pkg = f.pkg && f.base === 'g' ? f.pkg : null;
     return `<div class="row"><b style="font-size:15px">${ico('tag', 16)} Mes prix</b><span class="muted">${list.length ? list.length + ' magasin' + (list.length > 1 ? 's' : '') : 'aucun'}</span></div>
+      ${(() => { const my = S.shop.store && stName(S.shop.store), mine = my && list.find(x => norm(x.store) === norm(my)); return mine && list.length >= 2 && mine.price > min * 1.03 ? `<p class="bestp">💡 Meilleur prix chez ${esc(list[0].store)} : ${eur(min)}, malgré ton magasin (${esc(my)} : ${eur(mine.price)}).</p>` : ''; })()}
       ${list.length >= 2 && max > min ? `<p class="soft" style="margin:0"><b class="green">${esc(list[0].store)}</b> est le moins cher : ${fmt((1 - min / max) * 100)} % de moins que ${esc(list[list.length - 1].store)} (${eur(max - min)} d’écart).</p>` : ''}
       ${list.map((x, i) => `<div class="mprow ${i === 0 && list.length > 1 ? 'best' : ''}"><div><b>${esc(x.store)}</b><span class="muted"> · ${esc(shortDate(x.d))}</span>
           ${pkg ? `<div class="muted" style="font-size:12px">${eur(x.price / pkg * 1000)}/${f.liquid ? 'L' : 'kg'}</div>` : ''}</div>

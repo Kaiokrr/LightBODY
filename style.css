@@ -990,3 +990,57 @@ html.kb-open .sheet { transition: none; }
 .macros { font-size: 13px; color: var(--soft, #cfc6e6); margin: -4px 0 0; line-height: 1.5; }
 .novahelp summary { font-size: 13px; color: var(--accent); cursor: pointer; margin-top: 6px; }
 .novahelp ul { margin: 6px 0 0; padding-left: 18px; font-size: 13px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+
+/* ---- Animations v69 : nouveaux écrans ---- */
+.bestp { display: block; font-size: 12px; color: #5ee3a1; font-weight: 600; margin-top: 2px; animation: fadeUp .45s var(--out) both; }
+.ingrow .bestp { grid-column: 1 / 3; }
+@keyframes fadeUp { from { opacity: 0; transform: translateY(4px); } }
+.wizq h2, .wizq .soft { animation: rise .5s var(--out) both; }
+.wizq .soft { animation-delay: 60ms; }
+.wizopts > * { animation: rise .5s var(--out) both; }
+.wizopts > :nth-child(1) { animation-delay: 80ms; } .wizopts > :nth-child(2) { animation-delay: 120ms; } .wizopts > :nth-child(3) { animation-delay: 160ms; }
+.wizopts > :nth-child(4) { animation-delay: 200ms; } .wizopts > :nth-child(5) { animation-delay: 240ms; } .wizopts > :nth-child(n+6) { animation-delay: 280ms; }
+.wopt { will-change: transform; }
+.wopt:active { transform: scale(.97); }
+.wopt.on { animation: selPop .4s var(--spring); }
+@keyframes selPop { 0% { transform: scale(.97); } 60% { transform: scale(1.02); } 100% { transform: scale(1); } }
+.wother { animation: rise .4s var(--out) both; }
+.wizdots i { transition: background .4s var(--out), transform .4s var(--spring); }
+.wizdots i.on { transform: scaleY(1.5); }
+.dish { transition: border-color .4s var(--out), transform .3s var(--spring); }
+.dish:active { transform: scale(.99); }
+.dishing[open] .ingrow { animation: rise .38s var(--out) both; }
+.dishing[open] .ingrow:nth-child(3) { animation-delay: 30ms; } .dishing[open] .ingrow:nth-child(4) { animation-delay: 60ms; } .dishing[open] .ingrow:nth-child(n+5) { animation-delay: 90ms; }
+.pma .iconbtn { transition: transform .3s var(--spring), opacity .2s; }
+.pma .iconbtn:active { transform: scale(.82) rotate(-20deg); }
+.shopline { transition: opacity .35s var(--out), background .3s; }
+.shopline .name { transition: color .3s, opacity .3s; }
+.verdict { animation: verdictIn .55s var(--spring) both; }
+@keyframes verdictIn { 0% { opacity: 0; transform: translateY(8px) scale(.96); } 100% { opacity: 1; transform: none; } }
+.rb { animation: selPop .4s var(--spring) both; }
+.track i { transition: width .7s var(--out); }
+.kp > div { animation: rise .45s var(--out) both; }
+.kp > div:nth-child(2) { animation-delay: 50ms; } .kp > div:nth-child(3) { animation-delay: 100ms; }
+.tier, .cattile, .fcard, .frrec, .ingrow, .runinfo, .wopt, .chip { -webkit-tap-highlight-color: transparent; }
+.chip { transition: background .25s var(--out), color .25s, border-color .25s, transform .3s var(--spring); }
+.chip:active { transform: scale(.94); }
+.chip.pop { animation: selPop .38s var(--spring); }
+.frrec { animation: rise .4s var(--out) both; }
+.frrec:nth-child(2) { animation-delay: 30ms; } .frrec:nth-child(3) { animation-delay: 60ms; } .frrec:nth-child(n+4) { animation-delay: 90ms; }
+.catpick:not([hidden]) { animation: rise .35s var(--out) both; }
+.reitem { animation: rise .35s var(--out) both; }
+.seg button { transition: background .3s var(--out), color .25s, box-shadow .3s, transform .3s var(--spring); }
+.seg button:active { transform: scale(.95); }
+.vtoggle button:active { transform: scale(.9); }
+.cattile:active, .fcard:active, .tier:active { transform: scale(.96); }
+.cattile, .fcard, .tier { transition: transform .35s var(--spring), border-color .2s, background .2s; }
+.cta { transition: transform .35s var(--spring), box-shadow .3s; }
+.cta:active { transform: scale(.97); }
+.macros { animation: fadeUp .45s var(--out) both; animation-delay: .1s; }
+.novahelp[open] ul { animation: rise .35s var(--out) both; }
+#riRepls > * { animation: rise .35s var(--out) both; }
+#riRepls > :nth-child(3) { animation-delay: 40ms; } #riRepls > :nth-child(4) { animation-delay: 80ms; }
+.shopsum .kp b { transition: color .3s; }
+@media (prefers-reduced-motion: reduce) {
+  .bestp, .wizq h2, .wizq .soft, .wizopts > *, .wopt.on, .wother, .dishing[open] .ingrow, .verdict, .rb, .kp > div, .chip.pop, .frrec, .catpick:not([hidden]), .reitem, .macros, #riRepls > * { animation: none !important; }
+}
