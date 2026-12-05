@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '66';
+  const APP_VERSION = '67';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -16,7 +16,7 @@
     if (main && !document.getElementById('view-photos')) main.insertAdjacentHTML('beforeend', '<section class="view" id="view-photos"></section>');
   })();
   const D = window.LB_DATA;
-  const ING = D.ingredients, RECIPES = D.recipes, STORES = D.stores;
+  const ING = D.ingredients, RECIPES = D.recipes, STORES = [...D.stores];
   const RBY = Object.fromEntries(RECIPES.map(r => [r.id, r]));
   const PANTRY = ['huile', 'soja', 'miel'];
   const LIQUID = ['lait', 'creme', 'coco', 'soja', 'huile'];
@@ -42,6 +42,7 @@
   S = S ? Object.assign(blank(), S) : blank();
   const hadStep = S.shop && 'step' in S.shop;
   S.shop = Object.assign(blank().shop, S.shop || {});
+  for (const cs of S.customStores || []) if (!STORES.some(x => x.id === cs.id)) STORES.push(cs);
   if (S.shop.plan) { for (const d of S.shop.plan.days) for (const m of d) if (!m.type) m.type = D.recipes.find(r => r.id === m.id)?.meal || 'repas'; if (!hadStep) S.shop.step = 'list'; if (!S.shop.tier) S.shop.tier = 'normal'; }
   // v45 : « c. à soupe » remplacée par « c. à café » ; les poids entrés à la main étaient des cuillères à café
   for (const f of Object.values(S.foods || {})) if (f.tbsp != null && f.tsp == null) { if (f.tbspSrc === 'perso') { f.tsp = f.tbsp; f.tspSrc = 'perso'; } else f.tsp = Math.round(f.tbsp / 3 * 10) / 10; delete f.tbsp; delete f.tbspSrc; }
@@ -242,7 +243,14 @@
   const entries = k => S.log[k] || [];
   function totals(k) {
     const es = entries(k);
-    return { n: es.length, kcal: es.reduce((s, e) => s + e.kcal, 0), prot: es.reduce((s, e) => s + e.prot, 0), es };
+    return { n: es.length, kcal: es.reduce((s, e) => s + e.kcal, 0), prot: es.reduce((s, e) => s + e.prot, 0), carbs: es.reduce((s, e) => s + (e.carbs || 0), 0), fat: es.reduce((s, e) => s + (e.fat || 0), 0), withMacros: es.filter(e => e.carbs != null).length, es };
+  }
+  // Glucides pour 100 g : étiquette si connue, sinon déduits des calories (kcal − 4×prot − 9×lipides − 2×fibres) / 4
+  function carbsOf(f) {
+    const n = f.nut || {};
+    if (n.carbs != null) return { v: n.carbs, est: false };
+    if (f.kcal == null || n.fat == null) return null;
+    return { v: Math.max(0, Math.round((f.kcal - 4 * (f.prot || 0) - 9 * n.fat - 2 * (n.fiber || 0)) / 4 * 10) / 10), est: true };
   }
   function status(k, C) {
     C = dayC(k, C);
@@ -908,11 +916,13 @@
   const porkOk = () => S.shop.pork && !S.shop.halal;
   const recipeOk = r => (!r.pork || porkOk()) && !Object.keys(r.ing).some(id => (S.shop.ban || []).includes(id));
   const ingName = id => ING[id].name + (S.shop.halal && HALAL_MEAT.includes(id) ? ' halal' : '');
+  const PG = () => S.shop.goal || GOAL();
+  const shopC = () => compute({ ...S.profile, goal: PG() });
   // Menu adapté à l'objectif : chaque jour vise les kcal de la cible et le minimum de protéines
   const TIERS = [['serre', 'Serré', 30, 'Plats simples et économiques, un peu plus de répétitions'], ['normal', 'Normal', 2, 'Le bon équilibre prix / variété'], ['large', 'Large', 0, 'Plus de variété : poisson, plats élaborés']];
   const fridgeSet = () => new Set(S.shop.useFridge ? S.fridge || [] : []);
   function mealScore(r, lambda, ctx) {
-    const goal = GOAL(), protW = goal === 'seche' ? 160 : goal === 'masse' ? 70 : 110;
+    const goal = PG(), protW = goal === 'seche' ? 140 : goal === 'masse' ? 45 : 70;
     let sc = r.prot / r.kcal * protW - lambda * r.cost / (r.kcal / 500) + ctx.rnd() * 4 + tasteBonus(r).b * .6;
     if (goal === 'masse') sc += Math.min(r.kcal, 900) / 120;
     const ids = Object.keys(r.ing), fr = ids.filter(i => ctx.fridge.has(i)).length; sc += fr * 2.5;
@@ -960,7 +970,7 @@
       });
       fitDay(day, C);
       // prise de masse : si les portions plafonnent, une collation en plus
-      if (GOAL() === 'masse' && dayTot(day).k < C.K * 0.93 && !day.some(m => m.type === 'collation')) {
+      if (PG() === 'masse' && dayTot(day).k < C.K * 0.93 && !day.some(m => m.type === 'collation')) {
         const r = pickMeal('collation', ctx, d, day, lambda); day.splice(day.length - 1, 0, { id: r.id, f: 1, label: 'Collation', type: 'collation', extra: true }); fitDay(day, C);
       }
       // pas assez de protéines : on remplace le repas le moins protéiné (hors repas verrouillés)
@@ -974,10 +984,10 @@
       }
       days.push(day);
     }
-    return { days, ndays: N, meals: sh.meals, start: todayKey(), lambda, goal: GOAL() };
+    return { days, ndays: N, meals: sh.meals, start: todayKey(), lambda, goal: PG() };
   }
   function swapMeal(d, i) {
-    const C = compute(), plan = S.shop.plan, day = plan.days[d], m = day[i];
+    const C = shopC(), plan = S.shop.plan, day = plan.days[d], m = day[i];
     const ctx = { rnd: seeded(Date.now() % 100000), last: {}, fridge: fridgeSet() };
     const ex = new Set([m.id, ...(m.tried || [])]);
     const r = pickMeal(m.type, ctx, d, day.filter((_, j) => j !== i), plan.lambda ?? 2, ex);
@@ -1033,9 +1043,9 @@
   const cheapestStore = costs => [...STORES].sort((a, b) => costs.perStore[a.id].total - costs.perStore[b.id].total)[0].id;
   let tierCache = null;
   function computeTiers() {
-    const sh = S.shop, key = JSON.stringify([sh.days, sh.meals, sh.levels, sh.halal, sh.pork, sh.ban, sh.pantry, sh.useFridge, sh.seed, GOAL(), (S.fridge || []).length]);
+    const sh = S.shop, key = JSON.stringify([sh.days, sh.meals, sh.levels, sh.halal, sh.pork, sh.ban, sh.pantry, sh.useFridge, sh.seed, PG(), (S.fridge || []).length]);
     if (tierCache?.key === key) return tierCache;
-    const C = compute(), out = { key };
+    const C = shopC(), out = { key };
     for (const [id, , lambda] of TIERS) { const plan = genPlan(lambda, C), costs = planCosts(plan), st = cheapestStore(costs); out[id] = { plan, costs, store: st, min: costs.perStore[st].total }; }
     // garde un ordre cohérent : serré ≤ normal ≤ large
     if (out.normal.min < out.serre.min) out.serre = out.normal; if (out.large.min < out.normal.min) out.large = out.normal;
@@ -1046,7 +1056,7 @@
     sh.tier = tier; sh.budget = Math.ceil(t.costs.perStore[store].total); sh.plan = JSON.parse(JSON.stringify(t.plan)); sh.store = store; sh.got = {}; sh.paid = {}; sh.step = 'menu'; save();
   }
   function buildPlan() { // recalcul après un changement (exclusion d'un ingrédient, halal…) en gardant palier, magasin et plats verrouillés
-    const sh = S.shop, C = compute(), lambda = TIERS.find(t => t[0] === sh.tier)?.[2] ?? 2;
+    const sh = S.shop, C = shopC(), lambda = TIERS.find(t => t[0] === sh.tier)?.[2] ?? 2;
     sh.plan = genPlan(lambda, C, sh.plan?.days); tierCache = null; save();
   }
   function planTotalsKcal(plan) {
@@ -1280,6 +1290,7 @@
             <div class="bar"><div class="row"><span class="soft">Protéines</span><b class="num">${fmt(t.prot)} <span class="muted">/ ${fmt(C.P)} g</span></b></div><div class="track prot ${t.prot >= C.Pmin ? 'okmin' : ''}"><i data-m="pbar" style="width:${pp}%"></i>${C.Pmin < C.P ? `<b class="minmark" style="left:${C.Pmin / C.P * 100}%" title="Minimum ${fmt(C.Pmin)} g"></b>` : ''}</div>
               ${C.Pmin < C.P ? `<span class="minlbl">min ${fmt(C.Pmin)} g${t.prot >= C.Pmin ? ' ✓' : ''}</span>` : ''}</div>
           </div>
+          ${t.withMacros ? `<p class="macros" style="margin:6px 2px 0">Glucides <b>${fmt(t.carbs)} g</b> · Lipides <b>${fmt(t.fat)} g</b>${t.withMacros < t.n ? ` <span class="muted">(${t.withMacros}/${t.n} aliments connus)</span>` : ''}</p>` : ''}
         </div>
         ${activityCard(day, C)}
       </div>
@@ -1543,143 +1554,241 @@
     try { if (navigator.share) await navigator.share({ title: 'Liste de courses', text: t }); else { await navigator.clipboard.writeText(t); toast('Liste copiée'); } }
     catch (e) { if (e?.name !== 'AbortError') { try { await navigator.clipboard.writeText(t); toast('Liste copiée'); } catch { toast('Partage impossible'); } } }
   }
-  function renderShop(C) {
-    const sh = S.shop, plan = sh.plan;
-    if (!plan) sh.step = 'setup';
-    const step = sh.step || 'menu';
-    const stName = id => STORES.find(s => s.id === id)?.name || id;
-    const steps = [['setup', 'Réglages'], ['menu', 'Menu'], ['list', 'Liste'], ['shop', 'En magasin']];
-    let body = '';
-    const costs = plan ? planCosts(plan) : null, SL = plan ? shopLines(plan, costs) : null;
-    const extra = sh.extra || [], got = sh.got || {}, paid = sh.paid || {};
-    if (step === 'setup') {
-      const t = sh.tiersShown ? computeTiers() : null;
-      body = `
-      <form class="card" id="shopForm">
-        <div class="row"><h3>1 · Combien de jours ?</h3></div>
-        <div class="grid2">
-          <label class="f">Durée (jours)<input id="sDays" type="number" inputmode="numeric" min="1" max="60" step="1" value="${esc(sh.days)}"></label>
-          <div class="f"><span class="soft">Objectif</span><div class="goalpill">${GOALS[GOAL()]} · ${fmt(C.K)} kcal · ${fmt(C.P)} g prot.</div></div>
-        </div>
-        <div class="f"><span class="soft">Repas par jour</span>
-          <div class="seg">${[[2, '2', 'déj + dîner'], [3, '3', '+ petit-déj'], [4, '4', '+ collation']].map(([v, l, s]) => `<button type="button" class="${sh.meals === v ? 'on' : ''}" data-act="meals" data-arg="${v}">${l}<small>${s}</small></button>`).join('')}</div></div>
-        <div class="f"><span class="soft">Difficulté des plats</span>
-          <div class="chips">${LEVELS.map(([v, l]) => `<button type="button" class="chip ${sh.levels.includes(v) ? 'on' : ''}" data-act="shoplevel" data-arg="${v}">${l}</button>`).join('')}</div></div>
-        <label class="toggle"><input type="checkbox" id="sPantry" ${sh.pantry ? 'checked' : ''}>J'ai déjà huile d'olive, sauce soja et miel</label>
-        <label class="toggle"><input type="checkbox" id="sFridge" ${sh.useFridge ? 'checked' : ''}>Utiliser ce que j'ai dans mon frigo${(S.fridge || []).length ? ` (${S.fridge.length})` : ''}</label>
-        <div class="grid2">
-          <label class="toggle"><input type="checkbox" id="sHalal" ${sh.halal ? 'checked' : ''}>Viande halal</label>
-          <label class="toggle ${sh.halal ? 'dis' : ''}"><input type="checkbox" id="sPork" ${porkOk() ? 'checked' : ''} ${sh.halal ? 'disabled' : ''}>Porc</label>
-        </div>
-        ${(sh.ban || []).length ? `<div class="f"><span class="soft">Exclus de tes menus (touche pour remettre)</span><div class="chips">${sh.ban.map(id => `<button type="button" class="chip on" data-act="unban" data-arg="${id}">✕ ${esc(ING[id].name)}</button>`).join('')}</div></div>` : ''}
-        <button class="btn primary" type="submit">${t ? 'Recalculer les budgets' : 'Calculer mon budget'}</button>
-      </form>
-      ${t ? `
-      <div class="card">
-        <div class="row"><h3>2 · Ton budget</h3><span class="muted">${sh.days} jour${sh.days > 1 ? 's' : ''}</span></div>
-        <p class="soft" style="margin:0">Budget classique pour ${sh.days} jour${sh.days > 1 ? 's' : ''} avec tes cibles : <b>~${eur(t.normal.min)}</b>.</p>
-        <div class="tiers">${TIERS.map(([id, l, , d]) => `<button class="tier ${sh.tier === id ? 'on' : ''}" data-act="tier" data-arg="${id}">
-          <span class="tl">${l}</span><b>${eur(t[id].min)}</b><span class="td">${eur(t[id].min / sh.days)}/jour</span><span class="tx">${d}</span></button>`).join('')}</div>
-      </div>
-      ${sh.tier ? (() => { const tc = t[sh.tier].costs, rk = [...STORES].sort((a, b) => tc.perStore[a.id].total - tc.perStore[b.id].total), mx = tc.perStore[rk[rk.length - 1].id].total; return `
-      <div class="card">
-        <div class="row"><h3>3 · Ton magasin</h3><span class="muted">pour ce menu</span></div>
-        <div class="cmp">${rk.map((s, i) => { const v = tc.perStore[s.id].total; return `
-          <button class="${i === 0 ? 'best' : ''} ${sh.store === s.id ? 'sel' : ''}" data-act="pickstore" data-arg="${s.id}">
-            <span class="lbl">${s.name}${i === 0 ? ' <em>conseillé</em>' : ''}</span><span class="tr"><i style="width:${Math.max(v / mx * 100, 4)}%"></i></span><span class="v">${eur(v)}</span></button>`; }).join('')}</div>
-        <label class="toggle"><input type="checkbox" id="sMix" ${sh.mode === 'mix' ? 'checked' : ''}>Mix malin : me dire quand un article vaut le coup ailleurs (économie de plus de 3 €)</label>
-        <p class="hint">Touche le magasin où tu vas : tu peux choisir un autre que celui conseillé.</p>
-      </div>`; })() : ''}` : ''}
-      ${histHtml()}`;
-    } else if (step === 'menu') {
-      const kp = planTotalsKcal(plan), dayKeys = plan.days.map((_, i) => addDays(plan.start, i));
-      const okDays = kp.days.filter(d => Math.abs(d.k - C.K) <= C.K * 0.07 && d.p >= C.Pmin).length;
-      const prep = {}; for (const day of plan.days) for (const m of day) for (const [id, g] of Object.entries(RBY[m.id].ing)) if (['riz', 'pates', 'quinoa', 'semoule', 'lentilles', 'poulet', 'dinde', 'boeuf', 'patatedouce', 'pdt'].includes(id)) prep[id] = (prep[id] || 0) + g * m.f;
-      body = `
-      <div class="card">
-        <div class="row"><h3>${GOALS[plan.goal || GOAL()]}</h3><span class="muted">${plan.days.length} jour${plan.days.length > 1 ? 's' : ''} · ${TIERS.find(t => t[0] === sh.tier)?.[1] || ''}</span></div>
-        <div class="kp"><div><b>${fmt(kp.k)}</b><span>kcal / jour<br>cible ${fmt(C.K)}</span></div><div><b class="green">${fmt(kp.p)} g</b><span>prot. / jour<br>min. ${fmt(C.Pmin)} g</span></div><div><b>${okDays}/${plan.days.length}</b><span>jours dans<br>la cible</span></div></div>
-        <p class="hint">↻ change un plat, 🔒 le garde quand tu relances. Touche un plat pour la recette pas à pas.</p>
-        <button class="btn sm" data-act="reroll">↻ Autres plats (garde les 🔒)</button>
-      </div>
-      ${Object.keys(prep).length && plan.days.length > 2 ? `<div class="card"><b style="font-size:15px">À préparer en avance</b>
-        ${Object.entries(prep).map(([id, g]) => `<div class="ing"><span>${esc(ING[id].name)}</span><span>${gramsLabel(id, g)} ${['riz', 'pates', 'quinoa', 'semoule', 'lentilles'].includes(id) ? 'cru' : ''}</span></div>`).join('')}
-        <p class="hint" style="margin:0">Cuis les féculents et la viande en 2 fois (début et milieu de semaine) : ça tient 3–4 jours au frigo en boîte fermée.</p></div>` : ''}
-      <div class="list">${plan.days.map((d, di) => { const tt = kp.days[di], ok = Math.abs(tt.k - C.K) <= C.K * 0.07 && tt.p >= C.Pmin; return `
-        <details class="day" ${di === 0 ? 'open' : ''}><summary><b style="text-transform:capitalize">${esc(shortDay(dayKeys[di]))}</b><span>${fmt(tt.k)} kcal · <span class="${ok ? 'green' : 'orange'}">${fmt(tt.p)} g</span></span></summary>
-          <div class="pmeals">${d.map((m, mi) => { const r = RBY[m.id], s = scaled(r, m.f); return `
-            <div class="pmeal"><div class="pmh"><em>${m.label}${m.extra ? ' · en plus' : ''}</em>
-              <span class="pma"><button class="iconbtn ${m.lock ? 'on' : ''}" data-act="lockmeal" data-arg="${di}|${mi}" aria-label="Garder ce plat">${m.lock ? '🔒' : '🔓'}</button><button class="iconbtn" data-act="swapmeal" data-arg="${di}|${mi}" aria-label="Changer de plat">↻</button></span></div>
-              <button class="pmb" data-act="recipe" data-arg="${r.id}|${m.f}"><span class="n">${esc(r.name)}</span><span class="k">${fmt(s.kcal)} kcal · ${fmt(s.prot)} g prot. · ${r.time} min</span>
-              <span class="pg">${Object.entries(r.ing).map(([k, g]) => `${esc(ING[k].name.replace(/ \(.*\)/, ''))} ${gramsLabel(k, g * m.f)}`).join(' · ')}</span></button></div>`; }).join('')}</div>
-        </details>`; }).join('')}</div>`;
-    } else {
-      const byStore = {}; for (const l of SL.lines) (byStore[l.store] = byStore[l.store] || []).push(l);
-      const stores = [SL.base, ...Object.keys(byStore).filter(s => s !== SL.base)];
-      const toBuy = SL.lines.filter(l => !l.pantry), nGot = toBuy.filter(l => got[l.id]).length + extra.filter(x => x.got).length, nAll = toBuy.length + extra.length;
-      const spent = toBuy.reduce((a, l) => a + (num(paid[l.id]) || 0), 0) + extra.reduce((a, x) => a + (x.got ? num(x.price) || 0 : 0), 0);
-      const estimate = SL.total + extra.reduce((a, x) => a + (num(x.price) || 0), 0);
-      const inShop = step === 'shop';
-      const rank = [...STORES].sort((a, b) => costs.perStore[a.id].total - costs.perStore[b.id].total);
-      const lineHtml = l => inShop ? `
-          <li class="shopline big ${got[l.id] ? 'got' : ''}"><button class="chk ${got[l.id] ? 'on' : ''}" data-act="shopgot" data-arg="${l.id}" aria-label="Dans le caddie">${got[l.id] ? ico('check', 18) : ''}</button>
-            <div class="info"><div class="name">${esc(ingName(l.id))}</div><div class="sub">${plan.days.length === 1 ? gramsLabel(l.id, l.g) : `${l.packs} × ${packLabel(l.id)}`} · estimé ${eur(l.cost)}</div></div>
-            <label class="paid"><input type="number" inputmode="decimal" step="0.01" min="0" data-paid="${l.id}" value="${paid[l.id] ?? ''}" placeholder="${fmt(l.cost, 2)}" aria-label="Prix payé pour ${esc(ING[l.id].name)}"><span>€</span></label></li>`
-        : `
-          <li class="shopline ${got[l.id] ? 'got' : ''}">${l.pantry ? '<span class="chk off"></span>' : `<button class="chk ${got[l.id] ? 'on' : ''}" data-act="shopgot" data-arg="${l.id}" aria-label="Dans le caddie">${got[l.id] ? ico('check', 16) : ''}</button>`}
-          <button class="item" data-act="price" data-arg="${l.id}|${l.store}" ${l.pantry ? 'style="opacity:.55"' : ''}>
-            <div class="info"><div class="name">${esc(ingName(l.id))}</div>
-            <div class="sub">${l.have ? 'dans ton frigo · ' : l.pantry ? 'dans ton placard · ' : ''}${plan.days.length === 1 ? gramsLabel(l.id, l.g) : `${l.packs} × ${packLabel(l.id)} · besoin ${gramsLabel(l.id, l.g)}`}${SL.split.assign[l.id] && (S.shop.unavail?.[SL.base]?.[l.id]) ? ' · pas dispo chez ' + stName(SL.base) : ''}</div></div>
-            <div class="val">${l.pantry ? '–' : eur(l.cost)}${l.pantry ? '' : srcBadge(l.pr.src)}</div>
-          </button></li>`;
-      body = `
-      ${inShop ? `<div class="card shopsum">
-          <div class="kp"><div><b>${eur(spent)}</b><span>dépensé</span></div><div><b>${eur(estimate)}</b><span>estimé</span></div><div><b class="${sh.budget && estimate > sh.budget ? 'red' : ''}">${sh.budget ? eur(sh.budget) : '–'}</b><span>budget</span></div></div>
-          <div class="track"><i style="width:${nAll ? nGot / nAll * 100 : 0}%"></i></div>
-          <p class="hint" style="margin:0">${nGot} / ${nAll} au caddie. Tape le prix payé : il est retenu pour ce magasin et rend les prochaines listes plus justes.</p></div>`
-      : `<div class="card">
-          <div class="row"><h3>Magasin</h3><span class="muted">${SL.split.other ? `${stName(SL.base)} + ${stName(SL.split.other)}` : stName(SL.base)}</span></div>
-          <div class="chips">${rank.map((s, i) => `<button class="chip ${s.id === SL.base ? 'on' : ''}" data-act="store" data-arg="${s.id}">${s.name} · ${eur(costs.perStore[s.id].total)}${i === 0 ? ' ★' : ''}</button>`).join('')}</div>
-          <label class="toggle"><input type="checkbox" id="sMix" ${sh.mode === 'mix' ? 'checked' : ''}>Mix malin (2e magasin si ça fait gagner plus de 3 €)</label>
-          ${sh.mode === 'mix' ? `<p class="soft" style="margin:0">${SL.split.other ? `<b class="green">${eur(SL.split.save)} d'économie</b> en prenant ${Object.keys(SL.split.assign).length} article${Object.keys(SL.split.assign).length > 1 ? 's' : ''} chez ${stName(SL.split.other)}.` : `Aucun article nettement moins cher ailleurs d'après les prix connus (relevés ou tes prix) : reste chez ${stName(SL.base)}.`}</p>` : ''}
-          <p class="hint">Total ${eur(estimate)}${sh.budget ? ` pour un budget de ${eur(sh.budget)}` : ''} · prix : ${costs.perStore[SL.base].src.perso} perso, ${costs.perStore[SL.base].src.reel} réels, ${costs.perStore[SL.base].src.estime} estimés${priceLoading ? ' · recherche de prix réels…' : ''}. Touche un article pour son prix ou « pas dispo ici ».</p>
-        </div>`}
-      ${stores.map(st => { const ls = byStore[st] || [], br = {}; for (const l of ls) (br[ING[l.id].rayon] = br[ING[l.id].rayon] || []).push(l);
-        const sub = ls.filter(l => !l.pantry).reduce((a, l) => a + l.cost, 0); return `
-        ${stores.length > 1 ? `<div class="sec"><h2>${stName(st)}</h2><span>${eur(sub)}</span></div>` : ''}
-        ${Object.entries(D.rayons).filter(([r]) => br[r]).map(([r, name]) => { const xs = br[r].filter(l => !inShop || !l.pantry); return xs.length ? `
-          <div class="rayon">${name}</div>
-          <ul class="list">${xs.sort((a, b) => (got[a.id] ? 1 : 0) - (got[b.id] ? 1 : 0) || ingName(a.id).localeCompare(ingName(b.id))).map(lineHtml).join('')}</ul>` : ''; }).join('')}`; }).join('')}
-      <div class="rayon">Autres articles</div>
-      <ul class="list">${extra.map((x, i) => `<li class="shopline ${x.got ? 'got' : ''}"><button class="chk ${x.got ? 'on' : ''}" data-act="xgot" data-arg="${i}" aria-label="Dans le caddie">${x.got ? ico('check', 16) : ''}</button>
-          <div class="item"><div class="info"><div class="name">${esc(x.name)}</div>${x.qty ? `<div class="sub">${esc(x.qty)}</div>` : ''}</div>
-          ${inShop ? `<label class="paid"><input type="number" inputmode="decimal" step="0.01" min="0" data-xprice="${i}" value="${x.price || ''}" placeholder="0,00"><span>€</span></label>` : `<div class="val">${num(x.price) ? eur(num(x.price)) : ''}</div>`}
-          <button class="iconbtn" data-act="xdel" data-arg="${i}" aria-label="Retirer">${ico('trash', 16)}</button></div></li>`).join('')}</ul>
-      <form class="card xform" id="extraForm"><div class="grid3"><input id="xName" placeholder="Article (ex : éponges)" required><input id="xQty" placeholder="Qté"><input id="xPrice" type="number" inputmode="decimal" step="0.01" placeholder="Prix €"></div>
-        <button class="btn sm" type="submit">${ico('plus', 16)}Ajouter à la liste</button></form>
-      ${inShop ? `<button class="btn primary" data-act="shopdone">${ico('check', 18)}Terminer les courses</button>` : `<button class="btn primary" data-act="shopstep" data-arg="shop">${ico('cart', 18)}Je suis au magasin</button>${nGot ? '<button class="linkbtn" data-act="shopreset" style="align-self:center">Tout décocher</button>' : ''}`}`;
-    }
-    $('#view-shop').innerHTML = `
-      <div class="vhead"><div><div class="title">Courses</div><div class="subtitle">${plan ? `${plan.days.length} jour${plan.days.length > 1 ? 's' : ''} · ${stName(sh.store || cheapestStore(costs))}${sh.budget ? ' · ' + eur(sh.budget) : ''}` : 'Menu, budget et liste selon ton objectif'}</div></div>
-        ${plan ? `<button class="sqbtn" data-act="shopshare" aria-label="Partager la liste">${ico('share', 20)}</button>` : ''}</div>
-      <div class="seg steps4" role="tablist">${steps.map(([v, l]) => `<button class="${step === v ? 'on' : ''}" data-act="shopstep" data-arg="${v}" ${!plan && v !== 'setup' ? 'disabled' : ''}>${l}</button>`).join('')}</div>
-      ${body}`;
-    $('#view-shop').querySelectorAll('[data-paid]').forEach(el => el.onchange = () => {
-      const id = el.dataset.paid, v = num(el.value), l = SL.lines.find(x => x.id === id);
-      sh.paid = sh.paid || {};
-      if (v > 0) { sh.paid[id] = v; sh.got[id] = 1; if (l?.packs >= 1) (S.prices[id] = S.prices[id] || {})[l.store] = { p: Math.round(v / l.packs * 100) / 100, d: todayKey() }; }
-      else delete sh.paid[id];
-      save(); const y = window.scrollY; render(); window.scrollTo(0, y);
-    });
-    $('#view-shop').querySelectorAll('[data-xprice]').forEach(el => el.onchange = () => { const x = extra[+el.dataset.xprice]; x.price = num(el.value) || 0; if (x.price) x.got = true; save(); const y = window.scrollY; render(); window.scrollTo(0, y); });
-    if (plan) loadRealPrices(Object.keys(planNeeds(plan)));
+  // ---------- Courses : questions → plats → courses en magasin → bilan ----------
+  const stName = id => STORES.find(s => s.id === id)?.name || id;
+  const WIZ = ['days', 'goal', 'budget', 'store'];
+  let wizCustom = false, confirmDone = false;
+  function renderShop() {
+    const sh = S.shop;
+    if (!sh.plan && sh.wiz == null) sh.wiz = 0;
+    if (sh.wiz != null) return renderWizard();
+    if (sh.run && !sh.run.paused) return renderRun();
+    return renderPlats();
   }
-  function histHtml() {
-    const h = S.shop.hist || []; if (!h.length) return '';
-    const last = h.slice(-6).reverse(), meals = h.reduce((a, x) => a + (x.meals || 0), 0), tot = h.reduce((a, x) => a + x.total, 0), days = h.reduce((a, x) => a + (x.days || 0), 0);
-    return `<div class="card"><div class="row"><h3>Mes dépenses</h3><span class="muted">${h.length} courses</span></div>
-      <div class="kp"><div><b>${eur(days ? tot / days * 7 : 0)}</b><span>par semaine</span></div><div><b>${eur(meals ? tot / meals : 0)}</b><span>par repas</span></div><div><b>${eur(tot)}</b><span>au total</span></div></div>
-      ${last.map(x => `<div class="ing"><span>${esc(shortDate(x.d))} · ${esc(x.store)}</span><span>${eur(x.total)}${x.est ? ` <span class="muted">(estimé ${eur(x.est)})</span>` : ''}</span></div>`).join('')}</div>`;
+  function wizHead(i, title, sub) {
+    return `<div class="vhead"><div style="display:flex;align-items:center;gap:6px;min-width:0">${i > 0 || S.shop.plan ? `<button class="iconbtn back" data-act="wizback" aria-label="Retour">‹</button>` : ''}<div><div class="title">Courses</div><div class="subtitle">Question ${i + 1} sur 4</div></div></div><button class="sqbtn" data-act="shopsettings" aria-label="Réglages">⚙️</button></div>
+      <div class="wizdots">${WIZ.map((_, j) => `<i class="${j < i ? 'done' : j === i ? 'on' : ''}"></i>`).join('')}</div>
+      <div class="wizq"><h2>${title}</h2>${sub ? `<p class="soft">${sub}</p>` : ''}</div>`;
+  }
+  function renderWizard() {
+    const sh = S.shop, i = sh.wiz, k = WIZ[i];
+    let h = '';
+    if (k === 'days') {
+      h = wizHead(i, 'Pour combien de jours ?', 'Les courses couvriront tous les repas de ces jours.') + `
+        <div class="wizopts grid3">${[3, 5, 7, 10, 14].map(d => `<button class="wopt ${sh.days === d && !wizCustom ? 'on' : ''}" data-act="wdays" data-arg="${d}"><b>${d}</b><span>jours</span></button>`).join('')}
+          <button class="wopt ${wizCustom ? 'on' : ''}" data-act="wcustom"><b>…</b><span>autre</span></button></div>
+        ${wizCustom ? `<form class="card wother" id="wDaysForm"><label class="f">Nombre de jours<input id="wDays" type="number" inputmode="numeric" min="1" max="60" value="${esc(sh.days)}"></label><button class="btn primary">Valider</button></form>` : ''}
+        <p class="hint">${sh.meals} repas par jour · ${sh.levels.map(l => LEVEL_NAME[l]).join(' + ')}${sh.halal ? ' · halal' : porkOk() ? ' · avec porc' : ' · sans porc'} — modifiable avec ⚙️</p>`;
+    } else if (k === 'goal') {
+      const mine = GOAL();
+      h = wizHead(i, 'Quel objectif pour ces courses ?', 'Ça change seulement ce menu, pas ton profil.') + `
+        <div class="wizopts">${[['seche', 'Sèche', 'Perdre du gras : plats très protéinés, plein de légumes'], ['maintien', 'Maintien', 'Garder ton poids : équilibré'], ['masse', 'Prise de masse', 'Plus de calories, une collation en plus si besoin']].map(([v, l, d]) => {
+          const C = compute({ ...S.profile, goal: v });
+          return `<button class="wopt row3 ${(sh.goal || mine) === v ? 'on' : ''}" data-act="wgoal" data-arg="${v}"><span><b>${l}${v === mine ? ' <em>ton profil</em>' : ''}</b><span>${d}</span></span><span class="wv">${fmt(C.K)} kcal<br>${fmt(C.P)} g prot.</span></button>`; }).join('')}</div>`;
+    } else if (k === 'budget') {
+      const t = computeTiers();
+      h = wizHead(i, 'Quel budget ?', `Calculé pour ${sh.days} jours, ${sh.meals} repas par jour, avec tes cibles. Prix moyens : ils s’affinent avec tes prix.`) + `
+        <div class="wizopts">${TIERS.map(([id, l, , d]) => `<button class="wopt row3 ${sh.tier === id && !wizCustom ? 'on' : ''}" data-act="wtier" data-arg="${id}"><span><b>${l}${id === 'normal' ? ' <em>classique</em>' : ''}</b><span>${d}</span></span><span class="wv"><b>${eur(t[id].min)}</b><br>${eur(t[id].min / sh.days)}/jour</span></button>`).join('')}
+          <button class="wopt ${wizCustom ? 'on' : ''}" data-act="wcustom"><b>Mon montant</b><span>Je te dis combien je veux mettre</span></button></div>
+        ${wizCustom ? `<form class="card wother" id="wBudgetForm"><label class="f">Budget (€)<input id="wBudget" type="number" inputmode="decimal" min="1" step="any" value="${esc(sh.budget || '')}" placeholder="ex : 60"></label><button class="btn primary">Valider</button></form>` : ''}`;
+    } else {
+      const plan = sh.draftPlan, costs = planCosts(plan), rk = [...STORES].sort((a, b) => costs.perStore[a.id].total - costs.perStore[b.id].total);
+      h = wizHead(i, 'Dans quel magasin ?', 'Le moins cher est conseillé, mais choisis celui où tu vas.') + `
+        <div class="wizopts">${rk.map((s, j) => `<button class="wopt row3 ${sh.store === s.id ? 'on' : ''}" data-act="wstore" data-arg="${s.id}"><span><b>${esc(s.name)}${j === 0 ? ' <em>le moins cher</em>' : ''}</b><span>${j ? `+${eur(costs.perStore[s.id].total - costs.perStore[rk[0].id].total)}` : 'meilleur prix estimé'}</span></span><span class="wv"><b>${eur(costs.perStore[s.id].total)}</b></span></button>`).join('')}
+          <button class="wopt ${wizCustom ? 'on' : ''}" data-act="wcustom"><b>Un autre magasin</b><span>Super U, Monoprix, marché…</span></button></div>
+        ${wizCustom ? `<form class="card wother" id="wStoreForm"><label class="f">Nom du magasin<input id="wStore" list="wStores" placeholder="ex : Super U" autocomplete="off"></label><datalist id="wStores">${knownStores().map(n => `<option value="${esc(n)}">`).join('')}</datalist><button class="btn primary">Valider</button></form>` : ''}`;
+    }
+    $('#view-shop').innerHTML = h;
+  }
+  function wizNext() { const sh = S.shop; wizCustom = false; sh.wiz++; if (sh.wiz >= WIZ.length) finishWizard(); save(); window.scrollTo(0, 0); render(); fixNav(); }
+  function finishWizard() {
+    const sh = S.shop;
+    sh.plan = sh.draftPlan; sh.draftPlan = null; sh.wiz = null; sh.got = {}; sh.paid = {}; sh.bought = null; sh.run = null;
+    sh.budget = sh.budget || Math.ceil(planCosts(sh.plan).perStore[sh.store].total);
+    toast('Menu prêt');
+  }
+  function draftFromBudget(amount) { // le palier le plus varié qui rentre dans le budget
+    const C = shopC(); let best = null;
+    for (const lambda of [0, 0.6, 2, 5, 12, 30, 60]) {
+      const plan = genPlan(lambda, C), c = planCosts(plan), min = c.perStore[cheapestStore(c)].total;
+      if (!best || min < best.min) best = { plan, min };
+      if (min <= amount) { best = { plan, min }; break; }
+    }
+    return best;
+  }
+
+  // Écran principal : les plats
+  function renderPlats() {
+    const sh = S.shop, plan = sh.plan, C = shopC(), costs = planCosts(plan), st = sh.store || cheapestStore(costs);
+    const kp = planTotalsKcal(plan), dayKeys = plan.days.map((_, i) => addDays(plan.start, i)), b = sh.bought;
+    const dishState = r => { if (!b) return null; const miss = Object.keys(r.ing).filter(id => !(S.shop.pantry && PANTRY.includes(id)) && !fridgeSet().has(id) && (!b[id] || b[id] === 'skip')); return miss; };
+    const last = (sh.hist || []).slice(-1)[0];
+    $('#view-shop').innerHTML = `
+      <div class="vhead"><div><div class="title">Courses</div><div class="subtitle">${plan.days.length} jours · ${GOALS[PG()]} · ${esc(stName(st))}</div></div>
+        <div style="display:flex;gap:8px"><button class="sqbtn" data-act="shopshare" aria-label="Partager">${ico('share', 20)}</button><button class="sqbtn" data-act="shopsettings" aria-label="Réglages">⚙️</button></div></div>
+      <div class="card">
+        <div class="kp"><div><b>${eur(costs.perStore[st].total)}</b><span>estimé chez ${esc(stName(st))}</span></div><div><b>${sh.budget ? eur(sh.budget) : '–'}</b><span>budget</span></div><div><b>${fmt(kp.p)} g</b><span>prot./jour · ${fmt(kp.k)} kcal</span></div></div>
+        ${b && last ? `<p class="soft" style="margin:0">${ico('check', 14)} Courses du ${esc(shortDate(last.d))} : <b>${eur(last.total)}</b> chez ${esc(last.store)} pour ${last.days} jours${last.miss ? ` · ${last.miss} article${last.miss > 1 ? 's' : ''} manquant${last.miss > 1 ? 's' : ''}` : ''}.</p>` : ''}
+        <div class="grid2"><button class="btn sm" data-act="reroll">↻ Autres plats</button><button class="btn sm" data-act="shopnew">Nouvelles courses</button></div>
+      </div>
+      <div class="list">${plan.days.map((d, di) => { const tt = kp.days[di]; return `
+        <div class="sec"><h2 style="text-transform:capitalize">${esc(shortDay(dayKeys[di]))}</h2><span>${fmt(tt.k)} kcal · ${fmt(tt.p)} g</span></div>
+        ${d.map((m, mi) => { const r = RBY[m.id], s = scaled(r, m.f), miss = dishState(r); return `
+          <div class="dish ${miss ? (miss.length ? 'warn' : 'ok') : ''}">
+            <div class="pmh"><em>${m.label}${m.extra ? ' · en plus' : ''}</em>${miss ? `<span class="dst">${miss.length ? `⚠ manque ${esc(miss.map(id => ING[id].name.toLowerCase().replace(/ \(.*\)/, '')).join(', '))}` : '✓ tu as tout'}</span>` : ''}
+              <span class="pma"><button class="iconbtn ${m.lock ? 'on' : ''}" data-act="lockmeal" data-arg="${di}|${mi}" aria-label="Garder ce plat">${m.lock ? '🔒' : '🔓'}</button><button class="iconbtn" data-act="swapmeal" data-arg="${di}|${mi}" aria-label="Changer de plat">↻</button></span></div>
+            <button class="pmb" data-act="recipe" data-arg="${r.id}|${m.f}"><span class="n">${esc(r.name)}</span><span class="k">${fmt(s.kcal)} kcal · ${fmt(s.prot)} g prot. · ${r.time} min · ~${eur(s.cost)}</span></button>
+            <details class="dishing"><summary>Ingrédients</summary>
+              ${Object.entries(r.ing).map(([id, g]) => { const pr = priceFor(id, st), bs = b?.[id]; return `<button class="ingrow" data-act="price" data-arg="${id}|${st}"><span>${bs === 'skip' ? '⚠ ' : bs ? '✓ ' : ''}${esc(ingName(id))}</span><span>${gramsLabel(id, g * m.f)}</span><span class="pp">${eur(pr.p)}/${packLabel(id)}${pr.src === 'perso' ? ' ✎' : ''}</span></button>`; }).join('')}
+            </details></div>`; }).join('')}`; }).join('')}</div>
+      <button class="cta" data-act="runstart">${ico('cart', 22)}${sh.run ? 'Reprendre les courses' : 'Démarrer les courses'}</button>
+      <button class="btn" data-act="trends">${ico('up', 18)}Mes courses & tendances</button>`;
+    loadRealPrices(Object.keys(planNeeds(plan)));
+  }
+
+  // Pendant les courses
+  function runLines() {
+    const sh = S.shop, costs = planCosts(sh.plan), st = sh.store;
+    return costs.perStore[st].lines.filter(l => !l.pantry);
+  }
+  function renderRun() {
+    const sh = S.shop, run = sh.run, lines = runLines(), it = run.items;
+    const done = lines.filter(l => it[l.id]?.st).length, spent = Object.values(it).reduce((a, x) => a + (num(x.price) || 0), 0) + (sh.extra || []).reduce((a, x) => a + (x.got ? num(x.price) || 0 : 0), 0);
+    const est = lines.reduce((a, l) => a + l.cost, 0), by = {};
+    for (const l of lines) (by[ING[l.id].rayon] = by[ING[l.id].rayon] || []).push(l);
+    const badge = x => !x?.st ? '' : x.st === 'skip' ? '<span class="rb skip">passé</span>' : x.st === 'repl' ? `<span class="rb near">remplacé</span>` : x.v === 'near' ? '<span class="rb near">≈ proche</span>' : x.v === 'bad' ? '<span class="rb bad">✗ différent</span>' : '<span class="rb ok">✓</span>';
+    $('#view-shop').innerHTML = `
+      <div class="vhead"><div><div class="title">En magasin</div><div class="subtitle">${esc(stName(sh.store))} · ${done}/${lines.length} articles</div></div><button class="sqbtn" data-act="runpause" aria-label="Revenir aux plats">‹</button></div>
+      <div class="card shopsum">
+        <div class="kp"><div><b>${eur(spent)}</b><span>dépensé</span></div><div><b>${eur(est)}</b><span>estimé</span></div><div><b class="${sh.budget && spent > sh.budget ? 'red' : ''}">${sh.budget ? eur(sh.budget) : '–'}</b><span>budget</span></div></div>
+        <div class="track"><i style="width:${lines.length ? done / lines.length * 100 : 0}%"></i></div>
+      </div>
+      <p class="hint" style="margin:-4px 4px 0">Touche un article : scan, prix (tapé ou en photo), « pas trouvé » ou remplacement. Le rond le coche direct.</p>
+      ${Object.entries(D.rayons).filter(([r]) => by[r]).map(([r, name]) => `<div class="rayon">${name}</div>
+        <ul class="list">${by[r].sort((a, b) => (it[a.id]?.st ? 1 : 0) - (it[b.id]?.st ? 1 : 0)).map(l => { const x = it[l.id]; return `
+          <li class="shopline big ${x?.st && x.st !== 'skip' ? 'got' : x?.st ? 'skipped' : ''}"><button class="chk ${x?.st && x.st !== 'skip' ? 'on' : ''}" data-act="runquick" data-arg="${l.id}" aria-label="Pris">${x?.st && x.st !== 'skip' ? ico('check', 18) : ''}</button>
+            <button class="runinfo" data-act="runitem" data-arg="${l.id}"><span class="name">${esc(x?.st === 'repl' ? ingName(x.repl) : ingName(l.id))}</span>
+              <span class="sub">${x?.st === 'repl' ? `à la place de ${esc(ING[l.id].name.toLowerCase())} · ` : ''}${sh.plan.days.length === 1 ? gramsLabel(l.id, l.g) : `${l.packs} × ${packLabel(l.id)}`}${x?.prod ? ` · ${esc(x.prod)}` : ''}</span></button>
+            <span class="runr">${badge(x)}<b>${x?.price ? eur(num(x.price)) : `<span class="muted">~${eur(l.cost)}</span>`}</b></span></li>`; }).join('')}</ul>`).join('')}
+      ${(sh.extra || []).length ? `<div class="rayon">Autres articles</div><ul class="list">${sh.extra.map((x, i) => `<li class="shopline ${x.got ? 'got' : ''}"><button class="chk ${x.got ? 'on' : ''}" data-act="xgot" data-arg="${i}">${x.got ? ico('check', 16) : ''}</button><div class="item"><div class="info"><div class="name">${esc(x.name)}</div></div><div class="val">${num(x.price) ? eur(num(x.price)) : ''}</div></div></li>`).join('')}</ul>` : ''}
+      <button class="cta" data-act="rundone">${ico('check', 22)}Terminer les courses</button>`;
+  }
+  // Compare un produit scanné à l'ingrédient prévu
+  function compareProduct(f, id) {
+    const x = ING[id], bf = baseFood(id), n = norm(f.name || ''), key = norm(x.name).split(/[\s(]/)[0];
+    const sameName = key.length > 2 && n.includes(key.replace(/s$/, ''));
+    const sameCat = catOf(f) === bf.cat;
+    if (f.kcal == null) return { v: sameName ? 'near' : 'bad', t: sameName ? 'Même produit a priori, mais valeurs inconnues.' : 'Valeurs inconnues : vérifie l’étiquette.' };
+    const dk = (f.kcal - x.kcal) / Math.max(x.kcal, 30), dp = (f.prot || 0) - x.prot;
+    const close = Math.abs(dk) <= 0.2 && Math.abs(dp) <= Math.max(2, x.prot * 0.2);
+    const near = Math.abs(dk) <= 0.45 && Math.abs(dp) <= Math.max(4, x.prot * 0.4);
+    const diff = `${fmt(f.kcal)} kcal et ${fmt(f.prot || 0, 1)} g prot. / 100 g, au lieu de ${fmt(x.kcal)} kcal et ${fmt(x.prot, 1)} g`;
+    if (close && (sameName || sameCat)) return { v: 'ok', t: `C’est bon : ${fmt(f.kcal)} kcal et ${fmt(f.prot || 0, 1)} g prot. / 100 g, comme prévu.` };
+    if ((near && (sameName || sameCat)) || (close && !sameCat)) return { v: 'near', t: `Proche : ${diff}. Ça passe.` };
+    return { v: 'bad', t: `Pas pareil : ${diff}. ${dk > 0.45 ? 'Bien plus calorique.' : dp < -4 ? 'Bien moins de protéines.' : 'Cherche un produit plus proche.'}` };
+  }
+  async function fetchProduct(code) {
+    if (S.foods['off:' + code]) return S.foods['off:' + code];
+    const [j, c] = await Promise.all([fetch(`${OFF}/api/v2/product/${encodeURIComponent(code)}.json?fields=${FIELDS}`).then(r => r.json()).catch(() => ({})), cloud.product(code).catch(() => null)]);
+    let f = j.status === 1 ? fromOff(j.product) : null;
+    if (c) { const cf = fromCloud(code, c); if (!f || f.kcal == null) f = { ...cf, name: cf.name || f?.name, brand: cf.brand || f?.brand || '' }; }
+    return f;
+  }
+  function replacements(id) {
+    const x = ING[id], r0 = x.prot / Math.max(x.kcal, 1);
+    return Object.values(ING).filter(y => y.id !== id && y.rayon === x.rayon && !(S.shop.ban || []).includes(y.id) && (porkOk() || !['jambon', 'porcfilet', 'lardons'].includes(y.id)))
+      .map(y => ({ y, d: Math.abs(y.prot / Math.max(y.kcal, 1) - r0) * 10 + Math.abs(y.kcal - x.kcal) / 200 })).sort((a, b) => a.d - b.d).slice(0, 3).map(o => o.y);
+  }
+  function openRunItem(id) {
+    const sh = S.shop, l = runLines().find(x => x.id === id); if (!l) return;
+    const it = sh.run.items[id] = sh.run.items[id] || {}, st = sh.store;
+    const cheaper = STORES.filter(s => s.id !== st).map(s => ({ s, p: priceFor(id, s.id) })).filter(o => o.p.src !== 'estime' && o.p.p * l.packs < l.cost * 0.9).sort((a, b) => a.p.p - b.p.p)[0];
+    openSheet(`<h3>${esc(it.st === 'repl' ? ingName(it.repl) : ingName(id))}</h3>
+      <p class="soft" style="margin:0">${sh.plan.days.length === 1 ? gramsLabel(id, l.g) : `${l.packs} × ${packLabel(id)} (besoin ${gramsLabel(id, l.g)})`} · estimé ${eur(l.cost)} chez ${esc(stName(st))}</p>
+      ${cheaper ? `<p class="hint" style="margin:0">💡 Moins cher chez ${esc(cheaper.s.name)} : ~${eur(cheaper.p.p * l.packs)} (${cheaper.p.src === 'perso' ? 'ton prix' : 'prix relevé'}).</p>` : ''}
+      ${it.prod ? `<div class="verdict ${it.v}"><b>${esc(it.prod)}</b><span>${esc(it.vt || '')}</span></div>` : ''}
+      <button class="cta" id="riScan">${ico('scan', 22)}${it.prod ? 'Scanner un autre produit' : 'Scanner le produit'}</button>
+      <form id="riPriceForm" class="qty"><label class="f">Prix payé (€)${l.packs > 1 ? ` <span class="muted">pour ${l.packs} paquets</span>` : ''}<input id="riPrice" type="number" inputmode="decimal" step="0.01" min="0" value="${it.price ?? ''}" placeholder="${fmt(l.cost, 2)}"></label>
+        <label class="btn" style="height:52px;align-self:end">📸<input type="file" accept="image/*" capture="environment" id="riPhoto" hidden></label></form>
+      <p class="hint" id="riOcr" style="margin:-6px 0 0">📸 : prends l’étiquette du rayon en photo, je lis le prix.</p>
+      <button class="btn primary" id="riOk">${ico('check', 18)}Je le prends</button>
+      <div class="grid2"><button class="btn" id="riSkip">Pas trouvé · passer</button><button class="btn" id="riRepl">Remplacer…</button></div>
+      <div id="riRepls"></div>`);
+    const keep = () => { const v = num($('#riPrice').value); if (v > 0) it.price = v; else delete it.price; };
+    $('#riPhoto').onchange = async e => { const file = e.target.files[0]; if (!file) return; $('#riOcr').textContent = 'Lecture du prix…';
+      try { const v = await ocrPrice(file); if (v) { $('#riPrice').value = v.toFixed(2); $('#riOcr').textContent = `Lu : ${eur(v)}${l.packs > 1 ? ` (prix d’un paquet ? mets ×${l.packs} si tu en prends ${l.packs})` : ''}. Corrige si besoin.`; } else $('#riOcr').textContent = 'Prix illisible : tape-le.'; }
+      catch { $('#riOcr').textContent = 'Lecture impossible : tape le prix.'; } };
+    $('#riScan').onclick = () => { keep(); save(); scanHook = async code => {
+      openSheet('<h3>Vérification…</h3><div class="spinner"></div>');
+      let f = null; try { f = await fetchProduct(code); } catch {}
+      if (f) { const cmp = compareProduct(f, it.st === 'repl' ? it.repl : id); Object.assign(it, { code, prod: [f.name, f.brand].filter(Boolean).join(' · '), v: cmp.v, vt: cmp.t, key: f.key });
+        S.foods[f.key] = Object.assign(S.foods[f.key] || {}, f, { stocked: Date.now() }); cloud.shareProduct(S.foods[f.key]); }
+      else Object.assign(it, { code, prod: 'Produit inconnu (' + code + ')', v: 'near', vt: 'Pas dans les bases : je ne peux pas comparer. Vérifie l’étiquette.' });
+      save(); openRunItem(id); }; openScanner(); };
+    const finish = stt => { keep(); it.st = stt; it.t = Date.now();
+      if (it.price && stt !== 'skip') { const pid = it.st === 'repl' ? it.repl : id; if (l.packs >= 1) (S.prices[pid] = S.prices[pid] || {})[st] = { p: Math.round(it.price / l.packs * 100) / 100, d: todayKey() };
+        if (it.key && S.foods[it.key]) { const f = S.foods[it.key], name = stName(st), pp = Math.round(it.price / Math.max(1, l.packs) * 100) / 100; f.prices = (f.prices || []).filter(p => norm(p.store) !== norm(name)); f.prices.push({ store: name, price: pp, d: todayKey() }); if (f.code) cloud.sharePrice(f.code, name, pp); } }
+      save(); closeSheet(); render(); };
+    $('#riPriceForm').onsubmit = e => { e.preventDefault(); e.stopPropagation(); finish(it.st === 'repl' ? 'repl' : 'ok'); };
+    $('#riOk').onclick = () => finish(it.st === 'repl' ? 'repl' : 'ok');
+    $('#riSkip').onclick = () => { delete it.price; finish('skip'); };
+    $('#riRepl').onclick = () => { const rs = replacements(id);
+      $('#riRepls').innerHTML = `<div class="rayon">Remplacer par</div>${rs.map(y => `<button class="btn" data-rp="${y.id}" style="width:100%;margin-bottom:6px">${esc(ingName(y.id))} <span class="muted">· ${fmt(y.kcal)} kcal · ${fmt(y.prot)} g prot.</span></button>`).join('')}`;
+      $('#riRepls').onclick = e => { const b = e.target.closest('[data-rp]'); if (!b) return; it.repl = b.dataset.rp; it.st = 'repl'; delete it.prod; delete it.v; save(); openRunItem(id); }; };
+  }
+  function endRun() {
+    const sh = S.shop, run = sh.run, lines = runLines(), bought = {};
+    let total = 0, miss = 0; const items = [];
+    for (const l of lines) { const x = run.items[l.id];
+      if (x?.st && x.st !== 'skip') { bought[l.id] = x.st === 'repl' ? 'repl:' + x.repl : 'ok'; const p = num(x.price) || l.cost; total += p; items.push({ id: x.st === 'repl' ? x.repl : l.id, p, real: !!x.price, prod: x.prod || null }); }
+      else { bought[l.id] = 'skip'; miss++; } }
+    for (const x of sh.extra || []) if (x.got) { total += num(x.price) || 0; items.push({ name: x.name, p: num(x.price) || 0, real: !!x.price }); }
+    (sh.hist = sh.hist || []).push({ d: todayKey(), store: stName(sh.store), storeId: sh.store, total: Math.round(total * 100) / 100, days: sh.plan.days.length, meals: sh.plan.days.reduce((a, d) => a + d.length, 0), goal: PG(), miss, items });
+    sh.bought = bought; sh.run = null; sh.extra = (sh.extra || []).filter(x => !x.got); save();
+    openSheet(`<h3>Courses terminées ✓</h3>
+      <div class="kp"><div><b>${eur(total)}</b><span>dépensé</span></div><div><b>${sh.plan.days.length} j</b><span>de repas</span></div><div><b>${eur(total / Math.max(1, sh.plan.days.reduce((a, d) => a + d.length, 0)))}</b><span>par repas</span></div></div>
+      <p class="soft">Chez ${esc(stName(sh.store))}${sh.budget ? ` · budget ${eur(sh.budget)} (${total <= sh.budget ? `<b class="green">${eur(sh.budget - total)} en dessous</b>` : `<b class="red">${eur(total - sh.budget)} au-dessus</b>`})` : ''}.${miss ? ` ${miss} article${miss > 1 ? 's' : ''} pas trouvé${miss > 1 ? 's' : ''} : les plats concernés sont marqués ⚠.` : ' Tu as tout pour tes plats.'}</p>
+      <button class="btn primary" data-close>Voir mes plats</button>`);
+    render();
+  }
+  function openTrends() {
+    const h = S.shop.hist || [];
+    if (!h.length) return openSheet('<h3>Mes courses & tendances</h3><p class="soft">Termine tes premières courses : je te montrerai ce que tu dépenses, où, et ce que tu achètes le plus.</p>');
+    const tot = h.reduce((a, x) => a + x.total, 0), days = h.reduce((a, x) => a + (x.days || 0), 0), meals = h.reduce((a, x) => a + (x.meals || 0), 0);
+    const per = {}; for (const x of h) { const p = per[x.store] = per[x.store] || { n: 0, t: 0 }; p.n++; p.t += x.total; }
+    const cnt = {}, prices = {};
+    for (const x of h) for (const i of x.items || []) { const k = i.id ? ING[i.id]?.name || i.id : i.name; cnt[k] = (cnt[k] || 0) + 1; if (i.real && i.id) (prices[k] = prices[k] || []).push({ d: x.d, p: i.p, st: x.store }); }
+    const top = Object.entries(cnt).sort((a, b) => b[1] - a[1]).slice(0, 8);
+    const evo = Object.entries(prices).filter(([, l]) => l.length >= 2).map(([k, l]) => [k, l[0], l[l.length - 1]]).slice(0, 6);
+    openSheet(`<h3>Mes courses & tendances</h3>
+      <div class="kp"><div><b>${eur(days ? tot / days * 7 : 0)}</b><span>par semaine</span></div><div><b>${eur(meals ? tot / meals : 0)}</b><span>par repas</span></div><div><b>${h.length}</b><span>courses · ${eur(tot)}</span></div></div>
+      <div class="card"><b style="font-size:15px">Où tu fais tes courses</b>${Object.entries(per).sort((a, b) => b[1].n - a[1].n).map(([s, p]) => `<div class="ing"><span>${esc(s)} · ${p.n}×</span><span>${eur(p.t / p.n)} en moyenne</span></div>`).join('')}</div>
+      <div class="card"><b style="font-size:15px">Ce que tu achètes le plus</b>${top.map(([k, n]) => `<div class="ing"><span>${esc(k)}</span><span>${n} fois</span></div>`).join('')}</div>
+      ${evo.length ? `<div class="card"><b style="font-size:15px">Évolution des prix</b>${evo.map(([k, a, b]) => `<div class="ing"><span>${esc(k)}</span><span>${eur(a.p)} → <b class="${b.p > a.p ? 'red' : 'green'}">${eur(b.p)}</b></span></div>`).join('')}</div>` : ''}
+      <div class="card"><b style="font-size:15px">Historique</b>${h.slice().reverse().slice(0, 10).map(x => `<div class="ing"><span>${esc(shortDate(x.d))} · ${esc(x.store)} · ${x.days} j</span><span>${eur(x.total)}</span></div>`).join('')}</div>`);
+    $('#sheet').classList.add('tall');
+  }
+  function openShopSettings() {
+    const sh = S.shop;
+    const draw = () => { $('#sheetBody').innerHTML = `<h3>Réglages des courses</h3>
+      <div class="f"><span class="soft">Repas par jour</span><div class="seg">${[[2, '2', 'déj + dîner'], [3, '3', '+ petit-déj'], [4, '4', '+ collation']].map(([v, l, s]) => `<button type="button" class="${sh.meals === v ? 'on' : ''}" data-ss="meals" data-v="${v}">${l}<small>${s}</small></button>`).join('')}</div></div>
+      <div class="f"><span class="soft">Difficulté des plats</span><div class="chips">${LEVELS.map(([v, l]) => `<button type="button" class="chip ${sh.levels.includes(v) ? 'on' : ''}" data-ss="level" data-v="${v}">${l}</button>`).join('')}</div></div>
+      <div class="chips"><button type="button" class="chip ${sh.halal ? 'on' : ''}" data-ss="halal">Viande halal</button><button type="button" class="chip ${porkOk() ? 'on' : ''}" data-ss="pork" ${sh.halal ? 'disabled' : ''}>Porc</button>
+        <button type="button" class="chip ${sh.pantry ? 'on' : ''}" data-ss="pantry">J’ai huile, soja, miel</button><button type="button" class="chip ${sh.useFridge ? 'on' : ''}" data-ss="fridge">Utiliser mon frigo${(S.fridge || []).length ? ` (${S.fridge.length})` : ''}</button></div>
+      ${(sh.ban || []).length ? `<div class="f"><span class="soft">Exclus (touche pour remettre)</span><div class="chips">${sh.ban.map(id => `<button type="button" class="chip on" data-ss="unban" data-v="${id}">✕ ${esc(ING[id].name)}</button>`).join('')}</div></div>` : ''}
+      ${sh.plan && sh.wiz == null ? '<button class="btn primary" data-ss="apply">Refaire le menu avec ces réglages</button>' : '<button class="btn primary" data-close>OK</button>'}`; };
+    openSheet(''); draw();
+    $('#sheetBody').onclick = e => { const b = e.target.closest('[data-ss]'); if (!b) return; const k = b.dataset.ss, v = b.dataset.v;
+      if (k === 'meals') sh.meals = Number(v);
+      if (k === 'level') sh.levels = sh.levels.includes(v) ? (sh.levels.length > 1 ? sh.levels.filter(x => x !== v) : sh.levels) : [...sh.levels, v];
+      if (k === 'halal') { sh.halal = !sh.halal; if (sh.halal) sh.pork = false; }
+      if (k === 'pork') sh.pork = !sh.pork;
+      if (k === 'pantry') sh.pantry = !sh.pantry;
+      if (k === 'fridge') sh.useFridge = !sh.useFridge;
+      if (k === 'unban') sh.ban = sh.ban.filter(x => x !== v);
+      tierCache = null; save();
+      if (k === 'apply') { buildPlan(); sh.bought = null; closeSheet(); render(); toast('Menu refait'); return; }
+      draw(); if (sh.wiz != null) render(); };
   }
 
   let foodQuery = '', foodSort = 'recent', foodCat = 'tous', foodQual = 'tous';
@@ -2252,8 +2361,8 @@
 
   // ---------- Actions (délégation) ----------
   const ACT = {
-    scan: () => { stockMode = false; openScanner(); }, search: () => { stockMode = false; openSearch(); }, manual: () => { stockMode = false; manualForm({}); },
-    scanstock: () => { stockMode = true; openScanner(); }, searchstock: () => { stockMode = true; openSearch(); }, manualstock: () => { stockMode = true; manualForm({}); },
+    scan: () => { stockMode = false; scanHook = null; openScanner(); }, search: () => { stockMode = false; openSearch(); }, manual: () => { stockMode = false; manualForm({}); },
+    scanstock: () => { stockMode = true; scanHook = null; openScanner(); }, searchstock: () => { stockMode = true; openSearch(); }, manualstock: () => { stockMode = true; manualForm({}); },
     measure: k => openMeasure(k),
     progtab: v => { progTab = v; render(); },
     foodsort: v => { foodSort = v; render(); },
@@ -2283,6 +2392,20 @@
     shoplevel: v => { readShopForm(); const l = S.shop.levels; S.shop.levels = l.includes(v) ? (l.length > 1 ? l.filter(x => x !== v) : l) : [...l, v]; save(); render(); },
     reroll: () => { S.shop.seed++; buildPlan(); render(); toast('Nouveau menu (plats 🔒 gardés)'); },
     store: id => { S.shop.store = id; save(); render(); },
+    wdays: v => { S.shop.days = Number(v); tierCache = null; wizNext(); },
+    wcustom: () => { wizCustom = true; render(); setTimeout(() => document.querySelector('.wother input')?.focus(), 80); },
+    wgoal: v => { S.shop.goal = v; tierCache = null; wizNext(); },
+    wtier: id => { const t = computeTiers()[id]; S.shop.tier = id; S.shop.budget = 0; S.shop.draftPlan = JSON.parse(JSON.stringify(t.plan)); wizNext(); },
+    wstore: id => { S.shop.store = id; wizNext(); },
+    wizback: () => { const sh = S.shop; wizCustom = false; if (sh.wiz > 0) sh.wiz--; else if (sh.plan) sh.wiz = null; save(); render(); },
+    shopnew: () => { S.shop.wiz = 0; wizCustom = false; save(); window.scrollTo(0, 0); render(); fixNav(); },
+    shopsettings: () => openShopSettings(),
+    runstart: () => { const sh = S.shop; if (sh.run) sh.run.paused = false; else sh.run = { items: {}, t: Date.now() }; save(); window.scrollTo(0, 0); render(); fixNav(); },
+    runpause: () => { S.shop.run.paused = true; save(); window.scrollTo(0, 0); render(); fixNav(); },
+    runquick: id => { const it = S.shop.run.items; if (it[id]?.st && it[id].st !== 'skip') delete it[id]; else it[id] = Object.assign(it[id] || {}, { st: 'ok', t: Date.now() }); save(); const y = window.scrollY; render(); window.scrollTo(0, y); },
+    runitem: id => openRunItem(id),
+    rundone: () => { const n = runLines().filter(l => !S.shop.run.items[l.id]?.st).length; if (n && !confirmDone) { confirmDone = true; setTimeout(() => confirmDone = false, 4000); return toast(`${n} article${n > 1 ? 's' : ''} pas encore traité${n > 1 ? 's' : ''} : touche encore pour terminer`); } confirmDone = false; endRun(); },
+    trends: () => openTrends(),
     shopstep: v => { S.shop.step = v; save(); window.scrollTo(0, 0); render(); fixNav(); },
     tier: v => { readShopForm(); S.shop.tier = v; save(); render(); setTimeout(() => document.querySelector('.cmp')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60); },
     pickstore: id => { choosePlan(S.shop.tier, id); window.scrollTo(0, 0); render(); fixNav(); toast('Menu créé'); },
@@ -2351,6 +2474,12 @@
   document.addEventListener('submit', e => {
     const id = e.target.id; e.preventDefault();
     if (id === 'shopForm') { readShopForm(); S.shop.tiersShown = true; tierCache = null; save(); render(); setTimeout(() => document.querySelector('.tiers')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60); }
+    if (id === 'wDaysForm') { const v = clamp(Math.round(num($('#wDays').value) || 0), 1, 60); if (!v) return; S.shop.days = v; tierCache = null; wizNext(); }
+    if (id === 'wBudgetForm') { const v = num($('#wBudget').value); if (!(v > 0)) return toast('Entre un montant'); const b = draftFromBudget(v); S.shop.tier = 'perso'; S.shop.budget = v; S.shop.draftPlan = b.plan; if (b.min > v) toast(`Minimum possible ≈ ${eur(b.min)} : je fais au plus serré`); wizNext(); }
+    if (id === 'wStoreForm') { const name = $('#wStore').value.trim(); if (!name) return;
+      let st = STORES.find(x => norm(x.name) === norm(name));
+      if (!st) { st = { id: 'u-' + norm(name).replace(/[^a-z0-9]+/g, '-'), name, match: [norm(name)], factor: 1.0, color: '#a78bfa' }; STORES.push(st); (S.customStores = S.customStores || []).push(st); }
+      S.shop.store = st.id; wizNext(); }
     if (id === 'extraForm') {
       const name = $('#xName').value.trim(); if (!name) return;
       (S.shop.extra = S.shop.extra || []).push({ name, qty: $('#xQty').value.trim(), price: num($('#xPrice').value) });
@@ -2950,11 +3079,12 @@
     if (!name) return null;
     return { key: 'off:' + p.code, code: p.code, name: name.trim(), brand: txt(p.brands).split(',')[0].trim(), base: 'g',
       kcal: kcal != null ? r0(kcal) : null, prot: n.proteins_100g != null ? r1(n.proteins_100g) : null, serving: num(p.serving_quantity) || null, img: p.image_front_small_url || null, liquid: isDrink(p), tsp: tspFromOff(p), slice: pieceFromServing(p, RE_SLICE, 5, 120) || sliceFromPackage(p), pkg: num(p.product_quantity) || null, pkgSlices: slicesInPackage(p), servingText: (p.serving_size || '').trim() || null,
-      nut: { sugar: num(n.sugars_100g), fat: num(n.fat_100g), sat: num(n['saturated-fat_100g']), fiber: num(n.fiber_100g), salt: num(n.salt_100g) },
+      nut: { carbs: num(n.carbohydrates_100g), sugar: num(n.sugars_100g), fat: num(n.fat_100g), sat: num(n['saturated-fat_100g']), fiber: num(n.fiber_100g), salt: num(n.salt_100g) },
       ns: /^[a-e]$/.test(p.nutriscore_grade || '') ? p.nutriscore_grade : null, nova: num(p.nova_group), cat: catFromTags(p.categories_tags) };
   }
   async function lookup(code) {
     code = String(code).trim();
+    if (scanHook) { const h = scanHook; scanHook = null; return h(code); }
     if (S.foods['off:' + code]) return openFood(S.foods['off:' + code]);
     openSheet(`<h3>Recherche…</h3><p class="soft">Code ${esc(code)}</p><div class="spinner"></div>`);
     try {
@@ -3068,53 +3198,98 @@
   }
   function parseLabel(raw) {
     const lines = raw.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
-      .replace(/(\d)\s*[,.]\s*(\d)/g, '$1.$2').replace(/[|]/g, ' ').split(/\n/).map(l => l.trim()).filter(Boolean);
+      .replace(/(\d)\s*[,.;:'`’]\s*(\d)/g, '$1.$2').replace(/[|]/g, ' ').split(/\n/).map(l => l.trim()).filter(Boolean);
     const all = lines.join('\n');
-    // 1er nombre (colonne 100 g). L'OCR lit souvent l'unité « g » comme 9/4/q : « 9,4 g » → « 9,44 », « 72 g » → « 729 »
-    const firstNum = l => {
-      const m = l.match(/(\d+)(?:\.(\d+))?\s*(m?g\b)?/); if (!m) return null;
-      let [, a, b = '', unit] = m;
+    // Candidats pour le 1er nombre (colonne 100 g). L'OCR perd souvent la virgule (« 12,5 » → « 125 » ou « 12 5 »)
+    // et lit l'unité « g » comme 9/4/q. On garde plusieurs lectures possibles et on choisit avec les calories.
+    const cands = l => {
+      const m = l.match(/(\d+)(?:\.(\d+))?(?:\s+(\d{1,2})(?!\d))?\s*(m?g\b)?/); if (!m) return null;
+      let [, a, b = '', sp, unit] = m; const out = [];
+      if (!b && sp && (unit || !/^[94]$/.test(sp))) out.push(parseFloat(a + '.' + sp));
       if (!unit) {
-        if (b) { if (/[94]$/.test(b)) b = b.slice(0, -1); if (b.length > 2) b = b.slice(0, 1); }
-        else if (a.length > 1 && /[94]$/.test(a)) a = a.slice(0, -1);
+        if (b) { if (/[94]$/.test(b) && b.length > 1) b = b.slice(0, -1); if (b.length > 2) b = b.slice(0, 1); }
+        else if (a.length > 1 && /[94]$/.test(a)) out.push(parseFloat(a.slice(0, -1)));
         if (!b && a.length > 1 && a[0] === '0') { b = a.slice(1); a = '0'; }
       }
-      const v = parseFloat(a + (b ? '.' + b : ''));
-      return unit === 'mg' ? v / 1000 : v;
+      let v = parseFloat(a + (b ? '.' + b : '')); if (unit === 'mg') v /= 1000;
+      out.push(v);
+      if (!b && unit !== 'mg' && a.length >= 2) { out.push(v / 10); if (a.length >= 3) out.push(v / 100); }
+      return [...new Set(out.filter(x => isFinite(x) && x >= 0))];
     };
     const after = (re, bad) => {
       for (const l of lines) { const m = l.match(re); if (!m || (bad && bad.test(l))) continue;
-        const v = firstNum(l.slice(m.index + m[0].length)); if (v != null) return v; }
+        const c = cands(l.slice(m.index + m[0].length)); if (c?.length) return c; }
       return null;
     };
     const out = {};
     let m = all.match(/(\d+(?:\.\d+)?)\s*kcal/) || all.match(/kcal\D{0,6}(\d+(?:\.\d+)?)/);
     if (m) out.kcal = Math.round(parseFloat(m[1]));
     else if ((m = all.match(/(\d+(?:\.\d+)?)\s*kj/) || all.match(/kj\D{0,6}(\d+(?:\.\d+)?)/))) out.kcal = Math.round(parseFloat(m[1]) / 4.184);
-    out.prot = after(/prot\w*/);
-    out.sugar = after(/sucres?/);
-    out.fat = after(/(mati\w{0,4}res?\s*gras\w*|lipides|graisses)/, /satur/);
-    out.sat = after(/satur\w*/);
-    out.fiber = after(/fibres?\w*/);
-    out.salt = after(/\bsel\b/);
-    if (out.salt == null) { const na = after(/sodium/); if (na != null) out.salt = Math.round(na * 2.5 * 100) / 100; }
-    // garde-fous : valeurs pour 100 g plausibles
     if (out.kcal != null && (out.kcal < 0 || out.kcal > 950)) delete out.kcal;
-    for (const k of ['prot', 'sugar', 'fat', 'sat', 'fiber', 'salt']) if (out[k] == null || out[k] > 100) delete out[k];
+    const C = {
+      prot: after(/prot\w*/), carbs: after(/(glucides?|carbohydrat\w*|hydrates? de carbone)/, /dont|sucres/), sugar: after(/sucres?/, /glucides/),
+      fat: after(/(mati\w{0,4}res?\s*gras\w*|lipides|graisses)/, /satur/), sat: after(/satur\w*/), fiber: after(/fibres?\w*/), salt: after(/\bsel\b/)
+    };
+    if (!C.salt) { const na = after(/sodium/); if (na) C.salt = na.map(v => Math.round(v * 2.5 * 100) / 100); }
+    if (!C.carbs) { const g = lines.find(l => /glucides/.test(l) && /sucres/.test(l)); if (g) C.carbs = cands(g.slice(g.indexOf('glucides') + 8)); }
+    // choix des lectures : valeurs plausibles et calories cohérentes (4 kcal/g protéines et glucides, 9 lipides, 2 fibres)
+    const keys = Object.keys(C).filter(k => C[k]), opts = keys.map(k => C[k].slice(0, 4));
+    let best = null;
+    const rec = (i, pick) => {
+      if (i === keys.length) {
+        const v = Object.fromEntries(keys.map((k, j) => [k, pick[j]]));
+        if (Object.values(v).some(x => x > 100)) return;
+        if (v.sat != null && v.fat != null && v.sat > v.fat + 0.05) return;
+        if (v.sugar != null && v.carbs != null && v.sugar > v.carbs + 0.05) return;
+        if ((v.prot || 0) + (v.carbs ?? v.sugar ?? 0) + (v.fat || 0) + (v.fiber || 0) + (v.salt || 0) > 101) return;
+        if (v.salt != null && v.salt > 20) return;
+        let err = 0;
+        const changed = keys.filter((k, j) => pick[j] !== C[k][0]).length;
+        if (out.kcal != null && v.prot != null && (v.carbs != null || v.fat != null)) err = Math.abs(out.kcal - (4 * v.prot + 4 * (v.carbs ?? v.sugar ?? 0) + 9 * (v.fat || 0) + 2 * (v.fiber || 0)));
+        const sc = err + changed * 12;
+        if (!best || sc < best.sc) best = { sc, v, changed };
+        return;
+      }
+      for (const x of opts[i]) { pick[i] = x; rec(i + 1, pick); }
+    };
+    rec(0, []);
+    if (best) { Object.assign(out, best.v); if (best.changed) out.fixed = best.changed; }
+    for (const k of Object.keys(out)) if (out[k] != null && k !== 'kcal' && k !== 'fixed') out[k] = Math.round(out[k] * 100) / 100;
     return out;
   }
-  async function ocrLabel(file) {
-    const im = await loadImg(file), c = toCanvas(im, 1600);
-    const g = c.getContext('2d'), d = g.getImageData(0, 0, c.width, c.height), p = d.data;
-    for (let i = 0; i < p.length; i += 4) { const v = p[i] * .3 + p[i + 1] * .59 + p[i + 2] * .11; p[i] = p[i + 1] = p[i + 2] = v; }
+  // Prépare la photo pour l'OCR : agrandit les petits caractères, gris, contraste étiré puis seuil adaptatif (les virgules ressortent mieux)
+  function prepLabel(im) {
+    const W0 = im.naturalWidth || im.width, k = Math.min(2.5, Math.max(1, 2000 / W0));
+    const c = document.createElement('canvas'); c.width = Math.round(W0 * k); c.height = Math.round((im.naturalHeight || im.height) * k);
+    const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, c.width, c.height);
+    const d = g.getImageData(0, 0, c.width, c.height), p = d.data, n = c.width * c.height, gray = new Float32Array(n);
+    let lo = 255, hi = 0;
+    for (let i = 0; i < n; i++) { const v = p[i * 4] * .3 + p[i * 4 + 1] * .59 + p[i * 4 + 2] * .11; gray[i] = v; if (v < lo) lo = v; if (v > hi) hi = v; }
+    const W = c.width, H = c.height, ii = new Float64Array((W + 1) * (H + 1));
+    for (let y = 0; y < H; y++) { let row = 0; for (let x = 0; x < W; x++) { row += gray[y * W + x]; ii[(y + 1) * (W + 1) + x + 1] = ii[y * (W + 1) + x + 1] + row; } }
+    const r = Math.max(8, Math.round(W / 40));
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const x0 = Math.max(0, x - r), x1 = Math.min(W, x + r + 1), y0 = Math.max(0, y - r), y1 = Math.min(H, y + r + 1);
+      const sum = ii[y1 * (W + 1) + x1] - ii[y0 * (W + 1) + x1] - ii[y1 * (W + 1) + x0] + ii[y0 * (W + 1) + x0];
+      const mean = sum / ((x1 - x0) * (y1 - y0)), i = y * W + x, v = gray[i] < mean - 10 ? 0 : 255;
+      p[i * 4] = p[i * 4 + 1] = p[i * 4 + 2] = v;
+    }
     g.putImageData(d, 0, 0);
+    return c;
+  }
+  async function ocrLabel(file) {
+    const im = await loadImg(file);
     const w = await getOcr();
-    await w.setParameters({ tessedit_char_whitelist: '', tessedit_pageseg_mode: '6' });
-    let r = parseLabel((await w.recognize(c)).data.text || '');
-    if (Object.keys(r).length < 3) {
-      await w.setParameters({ tessedit_pageseg_mode: '11' });
-      const r2 = parseLabel((await w.recognize(c)).data.text || '');
-      r = Object.assign(r2, r);
+    const read = async (canvas, psm) => { await w.setParameters({ tessedit_char_whitelist: '', tessedit_pageseg_mode: psm, preserve_interword_spaces: '1' }); return parseLabel((await w.recognize(canvas)).data.text || ''); };
+    const bin = prepLabel(im);
+    let r = await read(bin, '6');
+    const score = o => Object.keys(o).filter(k => k !== 'fixed').length;
+    if (score(r) < 4) {
+      const c = toCanvas(im, 1800), g = c.getContext('2d'), d = g.getImageData(0, 0, c.width, c.height), p = d.data;
+      for (let i = 0; i < p.length; i += 4) { const v = p[i] * .3 + p[i + 1] * .59 + p[i + 2] * .11; p[i] = p[i + 1] = p[i + 2] = v; }
+      g.putImageData(d, 0, 0);
+      const r2 = await read(c, '6'); if (score(r2) > score(r)) r = r2;
+      if (score(r) < 4) { const r3 = await read(bin, '11'); r = Object.assign(r3, r); }
     }
     return r;
   }
@@ -3132,8 +3307,10 @@
     cam.stream?.getTracks().forEach(t => t.stop());
     cam = null;
   }
+  var scanHook = null; // pendant les courses : le code scanné revient à l'article en cours au lieu d'ouvrir la fiche
   function found(code, how) {
     stopScanner();
+
     if (navigator.vibrate) navigator.vibrate(60);
     toast(`${how} : ${code}`);
     lookup(code);
@@ -3494,12 +3671,19 @@
         <label class="f">Protéines (g)<input id="manProt" type="number" inputmode="decimal" step="any" required></label>
         <label class="f full">Catégorie<select id="manCat"><option value="">Automatique</option>${CATS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
         <details class="more full" id="manMore">
-          <summary>Plus de détails (optionnel) : Nutri-Score, sucres, gras…</summary>
+          <summary>Plus de détails (optionnel) : glucides, lipides, transformation…</summary>
           <p class="hint">Recopie l’étiquette si tu l’as. Ça rend la note de qualité plus juste. Valeurs pour 100 g (ou 100 ml).</p>
           <div class="f"><span class="soft">Nutri-Score</span><div class="seg ns" id="manNs">${['', 'a', 'b', 'c', 'd', 'e'].map(v => `<button type="button" data-ns="${v}" class="${v ? 'n-' + v : ''}">${v ? v.toUpperCase() : '?'}</button>`).join('')}</div></div>
-          <div class="f"><span class="soft">Transformation (NOVA)</span><div class="seg" id="manNova">${[['', '?'], ['1', '1 brut'], ['2', '2'], ['3', '3'], ['4', '4 ultra']].map(([v, l]) => `<button type="button" data-nova="${v}">${l}</button>`).join('')}</div></div>
+          <div class="f"><span class="soft">Niveau de transformation</span><div class="seg" id="manNova">${[['', '?'], ['1', 'Brut'], ['2', 'Cuisine'], ['3', 'Transf.'], ['4', 'Ultra']].map(([v, l]) => `<button type="button" data-nova="${v}">${l}</button>`).join('')}</div>
+            <details class="novahelp"><summary>Comment savoir ?</summary><ul>
+              <li><b>Brut</b> : tel quel ou presque. Fruits, légumes, viande, poisson, œufs, lait, riz, pâtes nature, flocons.</li>
+              <li><b>Cuisine</b> : un ingrédient pour cuisiner. Huile, beurre, sucre, sel, farine, miel.</li>
+              <li><b>Transformé</b> : peu d’ingrédients que tu connais. Pain, fromage, conserve de légumes, thon en boîte, jambon simple.</li>
+              <li><b>Ultra</b> : longue liste avec des mots qu’on n’a pas en cuisine (E471, arôme, sirop de glucose, émulsifiant, amidon modifié…). Sodas, biscuits, céréales sucrées, plats préparés, nuggets.</li>
+              <li>Pas sûr ? Laisse « ? » : ça ne change rien de grave.</li></ul></details></div>
           <div class="grid2" style="gap:12px">
-            <label class="f">Sucres (g)<input id="nSugar" type="number" inputmode="decimal" step="any"></label>
+            <label class="f">Glucides (g)<input id="nCarbs" type="number" inputmode="decimal" step="any"></label>
+            <label class="f">dont sucres (g)<input id="nSugar" type="number" inputmode="decimal" step="any"></label>
             <label class="f">Matières grasses (g)<input id="nFat" type="number" inputmode="decimal" step="any"></label>
             <label class="f">dont saturées (g)<input id="nSat" type="number" inputmode="decimal" step="any"></label>
             <label class="f">Fibres (g)<input id="nFiber" type="number" inputmode="decimal" step="any"></label>
@@ -3519,12 +3703,13 @@
       try {
         const r = await ocrLabel(file);
         const set = (id, v) => { if (v != null) { const el = $(id); el.value = v; el.classList.add('ocr'); } };
-        set('#manKcal', r.kcal); set('#manProt', r.prot); set('#nSugar', r.sugar); set('#nFat', r.fat); set('#nSat', r.sat); set('#nFiber', r.fiber); set('#nSalt', r.salt);
+        set('#manKcal', r.kcal); set('#manProt', r.prot); set('#nCarbs', r.carbs); set('#nSugar', r.sugar); set('#nFat', r.fat); set('#nSat', r.sat); set('#nFiber', r.fiber); set('#nSalt', r.salt);
         const n = Object.keys(r).length;
         if (!n) { msgEl.textContent = 'Rien lu 😕 Reprends la photo plus près, bien éclairée, sans reflet.'; return; }
         if ($('#manBase').value === 'portion') { $('#manBase').value = liquid ? 'ml' : 'g'; sync(); }
-        if (['sugar', 'fat', 'sat', 'fiber', 'salt'].some(k => r[k] != null)) $('#manMore').open = true;
-        msgEl.textContent = `${n} valeur${n > 1 ? 's' : ''} lue${n > 1 ? 's' : ''} (surlignées). Vérifie avant de valider.`;
+        if (['carbs', 'sugar', 'fat', 'sat', 'fiber', 'salt'].some(k => r[k] != null)) $('#manMore').open = true;
+        if (r.fixed) msgEl.dataset.fixed = '1';
+        msgEl.textContent = `${n - (r.fixed ? 1 : 0)} valeur${n > 1 ? 's' : ''} lue${n > 1 ? 's' : ''} (surlignées)${r.fixed ? `, dont ${r.fixed} virgule${r.fixed > 1 ? 's' : ''} retrouvée${r.fixed > 1 ? 's' : ''} grâce aux calories` : ''}. Vérifie avant de valider.`;
         toast('Vérifie les valeurs');
       } catch (err) { msgEl.textContent = 'Lecture impossible : ' + (err?.message || 'erreur'); }
       e.target.value = '';
@@ -3537,7 +3722,7 @@
     $('#manNs').onclick = e => { const b = e.target.closest('[data-ns]'); if (b) { ns = b.dataset.ns; paintNs(); } };
     $('#manNova').onclick = e => { const b = e.target.closest('[data-nova]'); if (b) { nova = b.dataset.nova; paintNs(); } };
     paintNs();
-    if (edit?.nut) { const n = edit.nut; $('#nSugar').value = n.sugar ?? ''; $('#nFat').value = n.fat ?? ''; $('#nSat').value = n.sat ?? ''; $('#nFiber').value = n.fiber ?? ''; $('#nSalt').value = n.salt ?? ''; }
+    if (edit?.nut) { const n = edit.nut; $('#nCarbs').value = n.carbs ?? ''; $('#nSugar').value = n.sugar ?? ''; $('#nFat').value = n.fat ?? ''; $('#nSat').value = n.sat ?? ''; $('#nFiber').value = n.fiber ?? ''; $('#nSalt').value = n.salt ?? ''; }
     if (edit && (edit.ns || edit.nova || Object.values(edit.nut || {}).some(v => v != null))) $('#manMore').open = true;
     if (edit) {
       $('#manCat').value = edit.cat || '';
@@ -3558,7 +3743,7 @@
         kcal: num($('#manKcal').value), prot: num($('#manProt').value) ?? 0,
         serving: $('#manBase').value !== 'portion' ? num($('#manServ').value) : null, img: img || null, cat: $('#manCat').value || edit?.cat || null,
         ns: ns || null, nova: nova ? Number(nova) : null,
-        nut: { sugar: num($('#nSugar').value), fat: num($('#nFat').value), sat: num($('#nSat').value), fiber: num($('#nFiber').value), salt: num($('#nSalt').value) } };
+        nut: { carbs: num($('#nCarbs').value), sugar: num($('#nSugar').value), fat: num($('#nFat').value), sat: num($('#nSat').value), fiber: num($('#nFiber').value), salt: num($('#nSalt').value) } };
       if (!f.name || f.kcal == null) return toast('Nom et calories requis');
       S.foods[f.key] = Object.assign(S.foods[f.key] || edit || {}, f); save();
       cloud.shareProduct(S.foods[f.key]);
@@ -3602,6 +3787,8 @@
         <div class="stat"><b class="green">${fmt(f.prot, 1)} g</b><span>prot. / ${per(f)}</span></div>
         <div class="stat"><b>${isG && f.serving ? fmt(f.serving) + ' ' + U(f) : '–'}</b><span>1 portion</span></div>
       </div>
+      ${(() => { const cb = carbsOf(f), n = f.nut || {}; const parts = [cb ? `Glucides <b>${fmt(cb.v, 1)} g</b>${cb.est ? '*' : ''}` : '', n.sugar != null ? `dont sucres ${fmt(n.sugar, 1)} g` : '', n.fat != null ? `Lipides <b>${fmt(n.fat, 1)} g</b>` : '', n.fiber != null ? `Fibres ${fmt(n.fiber, 1)} g` : ''].filter(Boolean);
+        return parts.length ? `<p class="macros">${parts.join(' · ')} <span class="muted">/ ${per(f)}</span>${cb?.est ? '<br><span class="muted">* estimé d’après les calories</span>' : ''}</p>` : ''; })()}
       ${f.servingText ? `<p class="hint" style="margin-top:-6px">Portion du fabricant : ${esc(f.servingText)}</p>` : ''}
       <div class="seg units" style="grid-template-columns: repeat(${UNITS.length <= 4 ? UNITS.length : 3}, minmax(0, 1fr))">${UNITS.map(([v, l]) => `<button type="button" data-u="${v}" class="${unit === v ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div class="qty"><label class="f"><span id="qtyLbl"></span><span class="stepq"><button type="button" class="sqbtn" id="qMinus" aria-label="Moins">−</button><input id="qty" type="number" inputmode="decimal" step="any" value="${ee?.q ?? defQty()}"><button type="button" class="sqbtn" id="qPlus" aria-label="Plus">+</button></span></label>
@@ -3740,7 +3927,8 @@
       const ql = MU(unit) ? `${fmt(c.q)} ${UU()}`
         : P ? `${fmt(c.q, c.q % 1 ? 1 : 0)} ${c.q > 1 ? P.many : P.one} (${fmt(c.grams)} ${UU()})`
         : `${fmt(c.q, c.q % 1 ? 1 : 0)} portion${c.q > 1 ? 's' : ''}`;
-      addEntry({ key: f.key, name: f.name, kcal: c.kcal + cookKcal(cook), prot: c.prot, u: unit, q: c.q, pg: P ? pieceG() : null, ck: { ...cook }, qtyLabel: ql + (cl ? ' · ' + cl : '') }, edit);
+      const cbx = carbsOf(f), fx = c.grams != null ? c.grams / 100 : null;
+      addEntry({ key: f.key, name: f.name, kcal: c.kcal + cookKcal(cook), prot: c.prot, ...(cbx && fx != null ? { carbs: r1(cbx.v * fx) } : {}), ...(f.nut?.fat != null && fx != null ? { fat: r1(f.nut.fat * fx) } : {}), u: unit, q: c.q, pg: P ? pieceG() : null, ck: { ...cook }, qtyLabel: ql + (cl ? ' · ' + cl : '') }, edit);
     });
     if (f.code) fetchProductPrices(f.code).then(res => {
       const el = $('#realPrices'); if (!el) return;
