@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '64';
+  const APP_VERSION = '65';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -1312,14 +1312,31 @@
   }
   function timingHtml(C) {
     const tm = S.timing, plan = mealPlan(C);
+    const toM = h => { const [a, b] = String(h || '0:0').split(':').map(Number); return a * 60 + (b || 0); };
+    const sl = ((toM(tm.wake) - toM(tm.sleep)) + 1440) % 1440, slH = sl / 60;
+    const slV = slH < 6 ? ['bad', 'Trop peu de sommeil', 'Moins de 6 h par nuit augmente la faim (ghréline), les envies de sucré et la perte de muscle en sèche. Vise au moins 7 h.']
+      : slH < 7 ? ['warn', 'Un peu court', 'Entre 6 et 7 h, ça passe, mais une heure de plus aide la récupération, la faim et la motivation à l’entraînement.']
+      : slH <= 9.5 ? ['good', 'Bonne durée', 'Entre 7 et 9 h : idéal pour récupérer, garder ton muscle et contrôler la faim.']
+      : ['info', 'Nuit longue', 'Plus de 9 h 30 : ce n’est pas grave, mais si tu es fatigué malgré ça, regarde la qualité de ton sommeil.'];
     return `
-      <div class="sec"><h2>Meilleures heures pour manger</h2></div>
+      <div class="sec"><h2>Sommeil</h2></div>
       <div class="card">
         <div class="grid2">
           <label class="f">Lever<input type="time" id="tWake" value="${esc(tm.wake)}"></label>
           <label class="f">Coucher<input type="time" id="tSleep" value="${esc(tm.sleep)}"></label>
-          <label class="f full">Heure de la séance<input type="time" id="tTrain" value="${esc(tm.train || '')}"></label>
         </div>
+        <div class="daytotal"><span>Durée de sommeil</span><b>${Math.floor(slH)} h ${String(Math.round(sl % 60)).padStart(2, '0')}</b></div>
+        <div class="insight"><span class="ico ${slV[0]}">${ico({ good: 'check', warn: 'warn', bad: 'up', info: 'bulb' }[slV[0]], 18)}</span><div><b>${slV[1]}</b><p>${slV[2]}</p></div></div>
+        <ul class="actions">
+          <li>Garde des heures de lever et de coucher régulières, même le week-end (±1 h).</li>
+          <li>Écrans en luminosité basse et pas de gros repas dans les 2–3 h avant de dormir.</li>
+          <li>Pas de café ni de boisson énergisante après 15 h ; chambre fraîche (18–19 °C) et sombre.</li>
+          <li>Si tu t’entraînes le soir, finis la séance au moins 2 h avant le coucher.</li>
+        </ul>
+      </div>
+      <div class="sec"><h2>Planning de ta journée</h2></div>
+      <div class="card">
+        <div class="grid2"><label class="f full">Heure de la séance<input type="time" id="tTrain" value="${esc(tm.train || '')}"></label></div>
         <p class="hint" style="margin-top:-6px">Laisse « Séance » vide les jours sans sport.</p>
         ${plan.next ? `<div class="daytotal"><span>Prochain repas</span><b>${esc(plan.next.name)} à ${hmLabel(plan.next.hm)}${plan.next.t > plan.now ? ` · dans ${(() => { const d = Math.max(0, Math.round(toMin(plan.next.hm) + (plan.next.t >= 1440 ? 1440 : 0) - plan.now)); return d >= 60 ? `${Math.floor(d / 60)} h${d % 60 ? ' ' + pad(d % 60) : ''}` : `${d} min`; })()}` : ' · maintenant'}</b></div>` : ''}
         <div class="timeline">
@@ -1336,7 +1353,6 @@
         <ul class="actions">
           <li>L’heure compte moins que le total de la journée : si tu rates un créneau, ce n’est pas grave.</li>
           <li>Répartis tes protéines sur 3–4 repas espacés de 3 à 5 h, environ 25–40 g à chaque fois.</li>
-          <li>Évite de manger lourd dans les 2–3 h avant de dormir, et le café après 15 h.</li>
         </ul>
       </div>`;
   }
@@ -1403,13 +1419,20 @@
     };
   }
 
+  let coachTab = 'repas';
   function renderCoach(C) {
+    const tabs = `<div class="seg" role="tablist" aria-label="Conseils">${[['repas', 'Repas & conseils'], ['journee', 'Sommeil & journée']].map(([v, l]) => `<button class="${coachTab === v ? 'on' : ''}" data-act="coachtab" data-arg="${v}">${l}</button>`).join('')}</div>`;
+    if (coachTab === 'journee') {
+      $('#view-coach').innerHTML = `<div><div class="title">Conseils</div><div class="subtitle">Ton sommeil et l’organisation de tes repas</div></div>${tabs}${timingHtml(dayC(todayKey(), C))}`;
+      return;
+    }
     const sg = suggestions(day === todayKey() ? day : todayKey(), C, S.coachLevel, 3);
     const tip = activityTip();
     const ins = insights(C);
     const icoFor = { good: 'check', warn: 'warn', bad: 'up', info: 'bulb' };
     $('#view-coach').innerHTML = `
       <div><div class="title">Conseils</div><div class="subtitle">Basés sur tes 7 derniers jours et ton objectif</div></div>
+      ${tabs}
       <div class="card hero">
         <div class="row"><h3>${esc(sg.meal.label)}</h3><span class="muted">reste ${fmt(Math.max(sg.R, 0))} kcal · ${fmt(sg.Pleft)} g prot.</span></div>
         ${sg.light ? '<p class="soft">Tu as atteint ta cible du jour. Si tu as vraiment faim, choisis une collation légère et protéinée.</p>' : ''}
@@ -1425,7 +1448,6 @@
       <button class="tip" data-act="fridge"><span class="ico">${ico('box', 20)}</span><span><b>Qu'est-ce que je peux faire avec ce que j'ai ?</b><span>${(S.fridge || []).length ? `${S.fridge.length} ingrédient${S.fridge.length > 1 ? 's' : ''} dans ton frigo · ${fridgeMatches('tous').filter(x => !x.miss.length).length} plat(s) faisable(s) direct` : 'Coche ce que tu as dans ton frigo et tes placards'}</span></span></button>
       <div class="sec"><h2>Ce que je te conseille</h2></div>
       <div class="card">${ins.map(([k, t, p]) => `<div class="insight"><span class="ico ${k}">${ico(icoFor[k], 18)}</span><div><b>${t}</b><p>${p}</p></div></div>`).join('')}</div>
-      ${timingHtml(dayC(todayKey(), C))}
       <div class="sec"><h2>Bouger aujourd'hui</h2></div>
       <div class="card"><div class="insight"><span class="ico info">${ico('run', 18)}</span><div><b>${tip.t}</b><p>${tip.p}</p></div></div></div>`;
   }
@@ -2115,6 +2137,7 @@
     del: id => { S.log[day] = entries(day).filter(x => x.id !== id); if (!S.log[day].length) delete S.log[day]; save(); render(); toastUndo('Supprimé du journal'); },
     food: k => S.foods[k] && openFood(S.foods[k]),
     fridge: () => openFridge(),
+    coachtab: v => { coachTab = v; window.scrollTo(0, 0); render(); fixNav(); },
     recipe: a => { const [id, f] = a.split('|'); openRecipe(id, num(f) || 1); },
     gocal: k => { calSel = k; calMonth = new Date(parseKey(k).getFullYear(), parseKey(k).getMonth(), 1); go('calendar'); },
     calday: k => { calSel = k; render(); },
