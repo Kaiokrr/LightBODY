@@ -48,7 +48,7 @@ svg { flex-shrink: 0; }
 .round:disabled { color: #4a3f63; }
 .daylbl { font-size: 13px; font-weight: 600; color: var(--soft); min-width: 78px; text-align: center; }
 
-main { padding: 6px 16px 0; max-width: 640px; margin: 0 auto; }
+main { padding: 6px 16px 0; max-width: 640px; margin: 0 auto; min-height: 100vh; min-height: 100dvh; }
 .view { display: none; flex-direction: column; gap: 16px; }
 .view.active { display: flex; animation: fade .22s ease; }
 @keyframes fade { from { opacity: 0; transform: translateY(5px); } }
@@ -883,3 +883,15 @@ html.kb-open .sheet { transition: none; }
 .reg input { outline: none !important; box-shadow: none !important; border: 0 !important; -moz-appearance: textfield; appearance: textfield; }
 .reg input::-webkit-outer-spin-button, .reg input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .reg:focus-within { box-shadow: 0 0 0 2px var(--accent); }
+/* Mon frigo */
+.frchips { flex-wrap: wrap; gap: 6px; }
+.frchips .chip { font-size: 13px; padding: 7px 11px; }
+.frrec { display: flex; flex-direction: column; gap: 6px; }
+.frrec .btn { align-self: flex-start; margin: -2px 0 4px 4px; }
+.frok { font-size: 13px; color: #5ee3a1; font-weight: 600; }
+.frmiss { font-size: 13px; color: #ffb36b; }
+.frtabs { position: sticky; top: 0; z-index: 2; }
+.frtabs button span { opacity: .7; font-weight: 500; }
+#frPaneIng, #frPanePlats { display: flex; flex-direction: column; gap: 12px; }
+#frPaneIng[hidden], #frPanePlats[hidden] { display: none; }
+#frClear { align-self: center; }

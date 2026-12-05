@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '63';
+  const APP_VERSION = '64';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -96,7 +96,7 @@
     };
   }
   const ICON = {
-    check: '<path d="M5 12l5 5L20 7"/>', warn: '<path d="M12 4l9 16H3zM12 10v4M12 17v.5"/>',
+    check: '<path d="M5 12l5 5L20 7"/>', box: '<rect x="6" y="3" width="12" height="18" rx="2"/><path d="M6 10h12M9 6.5v1.5M9 13v2.5"/>', warn: '<path d="M12 4l9 16H3zM12 10v4M12 17v.5"/>',
     down: '<path d="M12 5v14M6 13l6 6 6-6"/>', up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
     bulb: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/>',
     run: '<circle cx="14" cy="4.5" r="1.8"/><path d="M8 21l3-6 3 2 1 4M10 11l2-4 4 2 2 3M6 12l3-3"/>',
@@ -766,7 +766,8 @@
     if (R < 150) { meal = { type: 'collation', label: 'Si tu as faim', share: 0 }; target = 150; light = true; }
     if (target < 200 && !light && meal.type === 'repas') meal = { type: 'collation', label: 'Collation', share: 0 };
     const recent = recentlyEaten(2);
-    let pool = RECIPES.filter(r => recipeOk(r) && r.meal === meal.type && (level === 'tous' || r.level === level || meal.type !== 'repas'));
+    let pool = RECIPES.filter(r => recipeOk(r) && r.meal === meal.type && (level === 'tous' || r.level === level));
+    if (pool.length < count) pool = RECIPES.filter(r => recipeOk(r) && r.meal === meal.type);
     if (!pool.length) pool = RECIPES.filter(r => recipeOk(r) && r.meal === meal.type);
     if (!pool.length) pool = RECIPES.filter(r => !r.pork && r.meal === meal.type);
     const rnd = seeded(hash(k) + coachOffset * 977);
@@ -901,7 +902,7 @@
     4: [['pdj', 'Petit-déj', 0.22], ['repas', 'Déjeuner', 0.33], ['collation', 'Collation', 0.12], ['repas', 'Dîner', 0.33]]
   };
   // Halal / porc / ingrédients refusés
-  const HALAL_MEAT = ['poulet', 'dinde', 'boeuf', 'blancdinde'];
+  const HALAL_MEAT = ['poulet', 'dinde', 'boeuf', 'blancdinde', 'steakhache', 'merguez'];
   const porkOk = () => S.shop.pork && !S.shop.halal;
   const recipeOk = r => (!r.pork || porkOk()) && !Object.keys(r.ing).some(id => (S.shop.ban || []).includes(id));
   const ingName = id => ING[id].name + (S.shop.halal && HALAL_MEAT.includes(id) ? ' halal' : '');
@@ -999,6 +1000,8 @@
       return `<button type="button" data-group="${n.id}" class="${cur ? 'active' : ''}" aria-haspopup="menu" aria-expanded="false">${navSvg(cur ? cur[0] : n.id)}<span>${cur ? cur[1] : n.label}<i class="caret">▴</i></span></button>`;
     }).join('');
   }
+  // iOS : quand la page raccourcit d'un coup, Safari peut laisser la barre du bas décalée jusqu'au prochain défilement
+  function fixNav() { const n = document.querySelector('nav.tabs'); if (!n) return; requestAnimationFrame(() => { window.scrollTo(0, window.scrollY); n.style.transform = 'translateZ(0)'; requestAnimationFrame(() => { n.style.transform = ''; }); }); }
   function closeNavMenu() { document.querySelector('.navmenu')?.remove(); document.querySelectorAll('nav.tabs [aria-expanded=true]').forEach(b => b.setAttribute('aria-expanded', 'false')); }
   function openNavMenu(btn) {
     const g = NAV.find(n => n.id === btn.dataset.group); if (!g) return;
@@ -1021,7 +1024,7 @@
     const same = v === view;
     view = v; profDraft = null; closeNavMenu(); drawNav();
     document.querySelectorAll('.view').forEach(x => x.classList.toggle('active', x.id === 'view-' + v));
-    render(); window.scrollTo({ top: 0, behavior: same ? 'smooth' : 'instant' });
+    render(); window.scrollTo({ top: 0, behavior: same ? 'smooth' : 'instant' }); fixNav();
     if (!same) stagger($('#view-' + v), 'enter');
   }
   drawNav();
@@ -1338,6 +1341,68 @@
       </div>`;
   }
 
+  // « Mon frigo » : l'utilisateur coche ce qu'il a, on classe les plats selon ce qu'il manque
+  const STAPLES = ['huile', 'ail'];
+  function fridgeMatches(meal) {
+    const have = new Set([...(S.fridge || []), ...STAPLES]), mine = new Set(S.fridge || []);
+    return RECIPES.filter(r => recipeOk(r) && (meal === 'tous' || r.meal === meal)).map(r => {
+      const ids = Object.keys(r.ing), miss = ids.filter(i => !have.has(i)), use = ids.filter(i => mine.has(i));
+      return { r, miss, use, score: miss.length * 10 - use.length * 3 - r.prot / Math.max(r.kcal, 1) * 20 };
+    }).filter(x => x.use.length && x.miss.length <= 3).sort((a, b) => a.score - b.score);
+  }
+  let fridgeMeal = 'tous', fridgeQ = '', fridgeTab = null;
+  function openFridge() {
+    S.fridge = S.fridge || [];
+    fridgeTab = S.fridge.length ? 'plats' : 'ing';
+    openSheet(`<h3>Mon frigo & mes placards</h3>
+      <div class="seg frtabs" role="tablist"><button data-frt="ing">Ce que j'ai <span id="frN"></span></button><button data-frt="plats">Plats possibles <span id="frP"></span></button></div>
+      <div id="frPaneIng">
+      <p class="hint">Coche ce que tu as chez toi. Huile, ail, sel et épices sont comptés comme toujours dispo.</p>
+      <label class="searchbox">${ico('search', 18)}<input id="frQ" type="search" placeholder="Filtrer (poulet, œufs, riz…)" autocomplete="off" value="${esc(fridgeQ)}"></label>
+      <div id="frIng"></div>
+      <button class="linkbtn" id="frClear">Tout décocher</button>
+      </div>
+      <div id="frPanePlats">
+      <div class="seg" role="group" aria-label="Repas">${[['tous', 'Tous'], ['pdj', 'Petit-déj'], ['repas', 'Repas'], ['collation', 'Collation']].map(([v, l]) => `<button class="${fridgeMeal === v ? 'on' : ''}" data-frm="${v}">${l}</button>`).join('')}</div>
+      <div class="list" id="frRes"></div></div>`); $('#sheet').classList.add('tall');
+    const setTab = t => { fridgeTab = t; $('#frPaneIng').hidden = t !== 'ing'; $('#frPanePlats').hidden = t !== 'plats'; document.querySelectorAll('[data-frt]').forEach(b => b.classList.toggle('on', b.dataset.frt === t)); $('#sheet').scrollTop = 0; };
+    const drawIng = () => {
+      const q = norm(fridgeQ.trim()), sel = new Set(S.fridge);
+      const by = {};
+      for (const x of Object.values(ING)) { if (STAPLES.includes(x.id)) continue; if (!porkOk() && ['jambon', 'porcfilet', 'lardons'].includes(x.id)) continue;
+        if (q && !norm(x.name).includes(q)) continue; (by[x.rayon] = by[x.rayon] || []).push(x); }
+      $('#frIng').innerHTML = Object.entries(D.rayons).filter(([r]) => by[r]).map(([r, name]) => `
+        <div class="rayon">${name}</div><div class="chips frchips">${by[r].map(x => `<button type="button" class="chip ${sel.has(x.id) ? 'on' : ''}" data-fr="${x.id}">${esc(x.name)}</button>`).join('')}</div>`).join('') || '<p class="hint">Aucun ingrédient ne correspond.</p>';
+    };
+    const drawRes = () => {
+      $('#frN').textContent = S.fridge.length ? `(${S.fridge.length})` : ''; $('#frP').textContent = S.fridge.length ? `(${fridgeMatches('tous').length})` : '';
+      if (!S.fridge.length) { $('#frRes').innerHTML = '<p class="hint">Coche au moins un ingrédient.</p>'; return; }
+      const res = fridgeMatches(fridgeMeal).slice(0, 15);
+      $('#frRes').innerHTML = res.length ? res.map(({ r, miss, use }) => `
+        <div class="frrec"><button class="recipe" data-act="recipe" data-arg="${r.id}|1">
+          <span class="name">${esc(r.name)}</span>
+          <span class="${miss.length ? 'frmiss' : 'frok'}">${miss.length ? `Il manque : ${esc(miss.map(i => ING[i].name.toLowerCase()).join(', '))}` : '✓ Tu as tout'}</span>
+          <span class="meta"><b>${fmt(r.kcal)} kcal</b><span class="p">${fmt(r.prot)} g prot.</span><span>${r.time} min</span><span>${LEVEL_NAME[r.level]}</span></span></button>
+          ${miss.length ? `<button class="btn sm ghost" data-frshop="${r.id}">+ Ajouter aux courses</button>` : ''}</div>`).join('')
+        : '<p class="hint">Pas de plat avec ces ingrédients (il manquerait plus de 3 choses). Coche d\'autres ingrédients.</p>';
+    };
+    drawIng(); drawRes(); setTab(fridgeTab);
+    const sh = $('#sheetBody');
+    $('#frQ').oninput = e => { fridgeQ = e.target.value; drawIng(); };
+    sh.onclick = e => {
+      const c = e.target.closest('[data-fr]');
+      if (c) { const id = c.dataset.fr, i = S.fridge.indexOf(id); if (i >= 0) S.fridge.splice(i, 1); else S.fridge.push(id); c.classList.toggle('on', i < 0); save(); drawRes(); return; }
+      const tb = e.target.closest('[data-frt]'); if (tb) return setTab(tb.dataset.frt);
+      const m = e.target.closest('[data-frm]');
+      if (m) { fridgeMeal = m.dataset.frm; sh.querySelectorAll('[data-frm]').forEach(b => b.classList.toggle('on', b === m)); drawRes(); return; }
+      const sp = e.target.closest('[data-frshop]');
+      if (sp) { const r = RBY[sp.dataset.frshop], ex = S.shop.extra = S.shop.extra || [], have = new Set([...S.fridge, ...STAPLES]);
+        let n = 0; for (const i of Object.keys(r.ing)) if (!have.has(i) && !ex.some(x => norm(x.name) === norm(ING[i].name))) { ex.push({ name: ING[i].name, got: false }); n++; }
+        save(); sp.textContent = '✓ Ajouté aux courses'; sp.disabled = true; toast(n ? `${n} article${n > 1 ? 's' : ''} ajouté${n > 1 ? 's' : ''} à ta liste` : 'Déjà dans ta liste'); return; }
+      if (e.target.closest('#frClear')) { S.fridge = []; save(); drawIng(); drawRes(); }
+    };
+  }
+
   function renderCoach(C) {
     const sg = suggestions(day === todayKey() ? day : todayKey(), C, S.coachLevel, 3);
     const tip = activityTip();
@@ -1357,6 +1422,7 @@
           </button>`).join('')}</div>
         <button class="btn sm ghost" data-act="moreideas">Autres idées</button>
       </div>
+      <button class="tip" data-act="fridge"><span class="ico">${ico('box', 20)}</span><span><b>Qu'est-ce que je peux faire avec ce que j'ai ?</b><span>${(S.fridge || []).length ? `${S.fridge.length} ingrédient${S.fridge.length > 1 ? 's' : ''} dans ton frigo · ${fridgeMatches('tous').filter(x => !x.miss.length).length} plat(s) faisable(s) direct` : 'Coche ce que tu as dans ton frigo et tes placards'}</span></span></button>
       <div class="sec"><h2>Ce que je te conseille</h2></div>
       <div class="card">${ins.map(([k, t, p]) => `<div class="insight"><span class="ico ${k}">${ico(icoFor[k], 18)}</span><div><b>${t}</b><p>${p}</p></div></div>`).join('')}</div>
       ${timingHtml(dayC(todayKey(), C))}
@@ -2035,7 +2101,7 @@
     measure: k => openMeasure(k),
     progtab: v => { progTab = v; render(); },
     foodsort: v => { foodSort = v; render(); },
-    foodcat: v => { foodCat = v; foodQual = 'tous'; if (v === 'tous') foodQuery = ''; render(); window.scrollTo(0, 0); },
+    foodcat: v => { foodCat = v; foodQual = 'tous'; if (v === 'tous') foodQuery = ''; document.activeElement?.blur?.(); window.scrollTo(0, 0); render(); fixNav(); },
     foodview: v => { foodView = v; try { localStorage.setItem('lightbody.foodview', v); } catch {} render(); },
     foodqual: v => { foodQual = v; render(); },
     discard: () => { profDraft = null; render(); toast('Modifications annulées'); },
@@ -2048,6 +2114,7 @@
     entry: a => { const [k, id] = a.split('|'); openEntry(k, id); },
     del: id => { S.log[day] = entries(day).filter(x => x.id !== id); if (!S.log[day].length) delete S.log[day]; save(); render(); toastUndo('Supprimé du journal'); },
     food: k => S.foods[k] && openFood(S.foods[k]),
+    fridge: () => openFridge(),
     recipe: a => { const [id, f] = a.split('|'); openRecipe(id, num(f) || 1); },
     gocal: k => { calSel = k; calMonth = new Date(parseKey(k).getFullYear(), parseKey(k).getMonth(), 1); go('calendar'); },
     calday: k => { calSel = k; render(); },
@@ -2162,7 +2229,7 @@
   let onClose = null;
   function openSheet(html, close) {
     const prev = onClose; onClose = null; if (prev) prev();
-    $('#sheetBody').innerHTML = html; $('#sheet').scrollTop = 0; $('#sheet').classList.remove('tall');
+    $('#sheetBody').onclick = null; $('#sheetBody').innerHTML = html; $('#sheet').scrollTop = 0; $('#sheet').classList.remove('tall');
     stagger($('#sheetBody'), 'enter');
     $('#sheet').classList.add('open'); $('#sheetBg').classList.add('open');
     document.documentElement.classList.add('sheet-open'); // bloque la page derrière : seul le panneau défile
