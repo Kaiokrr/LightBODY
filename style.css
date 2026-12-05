@@ -1044,3 +1044,8 @@ html.kb-open .sheet { transition: none; }
 @media (prefers-reduced-motion: reduce) {
   .bestp, .wizq h2, .wizq .soft, .wizopts > *, .wopt.on, .wother, .dishing[open] .ingrow, .verdict, .rb, .kp > div, .chip.pop, .frrec, .catpick:not([hidden]), .reitem, .macros, #riRepls > * { animation: none !important; }
 }
+.opt summary .l, .optbtn .l { flex: none; }
+.opt summary .v, .optbtn .v { flex: 1; min-width: 0; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.opt .cook > .row:first-child { display: none; }
+.opt .cook { margin: 0 14px 14px; }
+.cook .seg button { white-space: nowrap; }

@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '69';
+  const APP_VERSION = '70';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -2690,7 +2690,7 @@
 
 
   // ---------- Cuisson (mode + matière grasse) ----------
-  const COOK_MODES = [['none', 'Sans'], ['airfryer', 'Air fryer'], ['four', 'Four'], ['poele', 'Poêle / gaz']];
+  const COOK_MODES = [['none', 'Sans'], ['airfryer', 'Air fryer'], ['four', 'Four'], ['poele', 'Poêle']];
   const FATS = [['aucune', 'Aucune', 0], ['olive', 'Huile d\'olive', 9], ['huile', 'Autre huile', 9], ['beurre', 'Beurre', 7.45], ['spray', 'Spray', 9]];
   const FAT = Object.fromEntries(FATS.map(([id, n, k]) => [id, { n, k }]));
   const FAT_QTY = [[5, '1 c. à café', '5 g'], [10, '1 c. à soupe', '10 g'], [20, '2 c. à soupe', '20 g']];
@@ -3895,7 +3895,7 @@
       if (pc() && !pieceG()) { $('#total').textContent = `poids d’une ${{ cas: 'c. à café', tranche: 'tranche', piece: 'pièce' }[unit]} ?`; return; }
       const c = calc(), x = cookKcal(cook);
       $('#total').innerHTML = `${fmt(c.kcal + x)} kcal · ${fmt(c.prot, 1)} g prot.${pc() ? ` · ${fmt(c.grams)} ${UU()}` : ''}`;
-      const cs = $('#cookSum'); if (cs) cs.textContent = cookLabel(cook) || 'sans';
+      const cs = $('#cookSum'); if (cs) cs.textContent = cook.mode === 'none' && !cookKcal(cook) ? 'sans' : `${cook.mode === 'none' ? FATS.find(f => f[0] === cook.fat)?.[1] : COOK_MODES.find(m => m[0] === cook.mode)[1]}${cookKcal(cook) ? ` · +${cookKcal(cook)} kcal` : ''}`;
     };
     bindCook(cook, upd);
     $('#qty').addEventListener('input', upd); $('#piece').addEventListener('input', upd);
