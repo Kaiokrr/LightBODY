@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '71';
+  const APP_VERSION = '72';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -1316,8 +1316,8 @@
             <div class="bar"><div class="row"><span class="soft">Calories</span><b class="num">${fmt(t.kcal)} <span class="muted">/ ${fmt(C.K)}</span></b></div><div class="track"><i data-m="kbar" class="${t.kcal > C.K ? 'over' : ''}" style="width:${kp}%"></i></div></div>
             <div class="bar"><div class="row"><span class="soft">Protéines</span><b class="num">${fmt(t.prot)} <span class="muted">/ ${fmt(C.P)} g</span></b></div><div class="track prot ${t.prot >= C.Pmin ? 'okmin' : ''}"><i data-m="pbar" style="width:${pp}%"></i>${C.Pmin < C.P ? `<b class="minmark" style="left:${C.Pmin / C.P * 100}%" title="Minimum ${fmt(C.Pmin)} g"></b>` : ''}</div>
               ${C.Pmin < C.P ? `<span class="minlbl">min ${fmt(C.Pmin)} g${t.prot >= C.Pmin ? ' ✓' : ''}</span>` : ''}</div>
+            ${t.withMacros ? `<p class="macros" style="margin:2px 0 0">Glucides <b>${fmt(t.carbs)} g</b> · Lipides <b>${fmt(t.fat)} g</b>${t.withMacros < t.n ? ` <span class="muted">(${t.withMacros}/${t.n} aliments connus)</span>` : ''}</p>` : ''}
           </div>
-          ${t.withMacros ? `<p class="macros" style="margin:6px 2px 0">Glucides <b>${fmt(t.carbs)} g</b> · Lipides <b>${fmt(t.fat)} g</b>${t.withMacros < t.n ? ` <span class="muted">(${t.withMacros}/${t.n} aliments connus)</span>` : ''}</p>` : ''}
         </div>
         ${activityCard(day, C)}
       </div>

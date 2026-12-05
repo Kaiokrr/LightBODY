@@ -1051,3 +1051,4 @@ html.kb-open .sheet { transition: none; }
 .cook .seg button { white-space: nowrap; }
 .actask .soft { flex: 1 0 100%; white-space: nowrap; }
 @media (min-width: 400px) { .actask .soft { flex: 1 1 auto; } }
+.herobars .macros { font-size: 12px; line-height: 1.4; }
