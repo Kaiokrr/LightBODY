@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '70';
+  const APP_VERSION = '71';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -419,7 +419,7 @@
       <div class="mealcard"><div class="meal-h"><b>${g.label}</b><span>${fmt(g.kcal)} kcal · ${fmt(g.prot)} g</span></div>
       <ul class="list">${g.es.map(e => `
         <li class="item ${compact ? 'compact' : ''} ${e.id === justAdded ? 'justadded' : ''}">
-          <span class="time">${esc(e.time || '–')}</span>
+          ${e.time ? `<span class="time">${esc(e.time)}</span>` : ''}
           <button class="info linkish" data-act="entry" data-arg="${esc(k)}|${esc(e.id)}"><div class="name">${(() => { const v = entryVerdict(e); return v ? `<i class="vdot ${v[0]}" title="${v[1]}"></i>` : ''; })()}${esc(e.name)}</div><div class="sub">${esc(e.qtyLabel || '')}</div></button>
           <div class="val">${fmt(e.kcal)} kcal<small>${fmt(e.prot, 1)} g prot.</small></div>
           </li>`).join('')}</ul></div>`).join('');
@@ -823,7 +823,7 @@
       const d = w1 - w2, exp = C.w * S.profile.rate;
       if (d < -exp * 2) out.push(['warn', 'Perte trop rapide', `${sgn(d, 1)} kg en une semaine. Au-delà de ~1 % par semaine tu risques de perdre du muscle : ajoute 100–150 kcal.`]);
       else if (d <= -exp * 0.5) out.push(['good', 'Pile dans le rythme', `${sgn(d, 1)} kg sur la moyenne de la semaine. Continue.`]);
-      else if (w3 != null && w1 >= w3 - 0.1 && st.logged >= 5 && st.avgK <= KT * 1.05) out.push(['warn', 'Plateau de 2 semaines', 'Ton poids moyen ne bouge plus alors que tu suis ta cible : retire 150 kcal ou ajoute 2 000 pas par jour.']);
+      else if (w3 != null && w1 >= w3 - 0.1 && st.logged >= 5 && st.avgK <= (st.avgT ?? C.K) * 1.05) out.push(['warn', 'Plateau de 2 semaines', 'Ton poids moyen ne bouge plus alors que tu suis ta cible : retire 150 kcal ou ajoute 2 000 pas par jour.']);
     }
     const lastM = [...S.measures].sort((a, b) => b.d.localeCompare(a.d))[0];
     if (!lastM || lastM.d < addDays(today, -7)) out.push(['info', 'Mesure-toi', 'Poids et tour de taille un matin à jeun, avant de manger. Une fois par semaine suffit, plus souvent c\'est encore mieux pour la moyenne.']);

@@ -1049,3 +1049,5 @@ html.kb-open .sheet { transition: none; }
 .opt .cook > .row:first-child { display: none; }
 .opt .cook { margin: 0 14px 14px; }
 .cook .seg button { white-space: nowrap; }
+.actask .soft { flex: 1 0 100%; white-space: nowrap; }
+@media (min-width: 400px) { .actask .soft { flex: 1 1 auto; } }
