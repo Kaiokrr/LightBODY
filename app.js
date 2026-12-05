@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '65';
+  const APP_VERSION = '66';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -35,12 +35,14 @@
     coachLevel: 'rapide',
     photos: {},              // jour -> {front: 1, side: 1} (les images sont dans IndexedDB, sur le téléphone)
     photoSkip: null,
-    shop: { budget: 50, days: 7, meals: 3, levels: ['rapide', 'simple'], pantry: true, seed: 1, plan: null, store: null, halal: false, pork: false, ban: [], got: {}, extra: [] }
+    shop: { budget: 0, days: 7, meals: 3, levels: ['rapide', 'simple'], pantry: true, seed: 1, plan: null, store: null, halal: false, pork: false, ban: [], got: {}, extra: [], tier: null, mode: 'single', useFridge: true, paid: {}, unavail: {}, hist: [], step: 'setup' }
   });
   const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') || d; } catch { return d; } };
   let S = load(KEY, null);
   S = S ? Object.assign(blank(), S) : blank();
+  const hadStep = S.shop && 'step' in S.shop;
   S.shop = Object.assign(blank().shop, S.shop || {});
+  if (S.shop.plan) { for (const d of S.shop.plan.days) for (const m of d) if (!m.type) m.type = D.recipes.find(r => r.id === m.id)?.meal || 'repas'; if (!hadStep) S.shop.step = 'list'; if (!S.shop.tier) S.shop.tier = 'normal'; }
   // v45 : « c. à soupe » remplacée par « c. à café » ; les poids entrés à la main étaient des cuillères à café
   for (const f of Object.values(S.foods || {})) if (f.tbsp != null && f.tsp == null) { if (f.tbspSrc === 'perso') { f.tsp = f.tbsp; f.tspSrc = 'perso'; } else f.tsp = Math.round(f.tbsp / 3 * 10) / 10; delete f.tbsp; delete f.tbspSrc; }
   S.activity = S.activity || {};
@@ -96,7 +98,7 @@
     };
   }
   const ICON = {
-    check: '<path d="M5 12l5 5L20 7"/>', box: '<rect x="6" y="3" width="12" height="18" rx="2"/><path d="M6 10h12M9 6.5v1.5M9 13v2.5"/>', warn: '<path d="M12 4l9 16H3zM12 10v4M12 17v.5"/>',
+    check: '<path d="M5 12l5 5L20 7"/>',  cart: '<path d="M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 8H6"/><circle cx="10" cy="20.5" r="1"/><circle cx="17" cy="20.5" r="1"/>', box: '<rect x="6" y="3" width="12" height="18" rx="2"/><path d="M6 10h12M9 6.5v1.5M9 13v2.5"/>', warn: '<path d="M12 4l9 16H3zM12 10v4M12 17v.5"/>',
     down: '<path d="M12 5v14M6 13l6 6 6-6"/>', up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
     bulb: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/>',
     run: '<circle cx="14" cy="4.5" r="1.8"/><path d="M8 21l3-6 3 2 1 4M10 11l2-4 4 2 2 3M6 12l3-3"/>',
@@ -906,34 +908,81 @@
   const porkOk = () => S.shop.pork && !S.shop.halal;
   const recipeOk = r => (!r.pork || porkOk()) && !Object.keys(r.ing).some(id => (S.shop.ban || []).includes(id));
   const ingName = id => ING[id].name + (S.shop.halal && HALAL_MEAT.includes(id) ? ' halal' : '');
-  function genPlan(lambda, C) {
+  // Menu adapté à l'objectif : chaque jour vise les kcal de la cible et le minimum de protéines
+  const TIERS = [['serre', 'Serré', 30, 'Plats simples et économiques, un peu plus de répétitions'], ['normal', 'Normal', 2, 'Le bon équilibre prix / variété'], ['large', 'Large', 0, 'Plus de variété : poisson, plats élaborés']];
+  const fridgeSet = () => new Set(S.shop.useFridge ? S.fridge || [] : []);
+  function mealScore(r, lambda, ctx) {
+    const goal = GOAL(), protW = goal === 'seche' ? 160 : goal === 'masse' ? 70 : 110;
+    let sc = r.prot / r.kcal * protW - lambda * r.cost / (r.kcal / 500) + ctx.rnd() * 4 + tasteBonus(r).b * .6;
+    if (goal === 'masse') sc += Math.min(r.kcal, 900) / 120;
+    const ids = Object.keys(r.ing), fr = ids.filter(i => ctx.fridge.has(i)).length; sc += fr * 2.5;
+    // petit budget : réutiliser des ingrédients déjà achetés (moins de paquets entamés) ; gros budget : varier, poisson, plats élaborés
+    if (lambda >= 10) sc += ids.filter(i => ctx.used?.has(i)).length * 2.2 - ids.filter(i => !ctx.used?.has(i)).length * 1.2;
+    if (lambda < 0.5) { sc += ids.some(i => ING[i].rayon === 'poisson') ? 4 : 0; sc += r.level === 'elabore' ? 3 : r.level === 'simple' ? 1.5 : 0; sc -= ids.filter(i => ctx.used?.has(i)).length * 0.6; }
+    return sc;
+  }
+  function fitDay(day, C) {
+    // portions : chaque repas reçoit sa part des kcal du jour
+    const share = m => m.type === 'pdj' ? 0.25 : m.type === 'collation' ? 0.12 : 0.375, tot = day.reduce((a, m) => a + share(m), 0);
+    for (const m of day) m.f = roundF(clamp(C.K * share(m) / tot / RBY[m.id].kcal, 0.6, 2.2));
+    const sum = day.reduce((a, m) => a + RBY[m.id].kcal * m.f, 0), k = C.K / Math.max(sum, 1);
+    for (const m of day) m.f = roundF(clamp(m.f * k, 0.5, 2.4));
+    return day;
+  }
+  const dayTot = day => day.reduce((a, m) => { const s = scaled(RBY[m.id], m.f); return { k: a.k + s.kcal, p: a.p + s.prot }; }, { k: 0, p: 0 });
+  function pickMeal(type, ctx, d, day, lambda, exclude) {
+    const sh = S.shop, allowed = RECIPES.filter(recipeOk);
+    let pool = allowed.filter(r => r.meal === type && sh.levels.includes(r.level));
+    if (pool.length < 3) pool = allowed.filter(r => r.meal === type);
+    if (!pool.length) pool = RECIPES.filter(r => r.meal === type && !r.pork);
+    let best = null;
+    for (const r of pool) {
+      if (exclude?.has(r.id)) continue;
+      const gap = ctx.last[r.id] != null ? d * 10 + day.length - ctx.last[r.id] : 999;
+      let sc = mealScore(r, lambda, ctx);
+      if (gap < (type === 'repas' ? 25 : 12)) sc -= (lambda < 0.5 ? 60 : 40 / (1 + lambda / 6));
+      if (day.some(x => x.id === r.id)) sc -= 60;
+      if (!best || sc > best.sc) best = { r, sc };
+    }
+    return best?.r || pool[0];
+  }
+  function genPlan(lambda, C, keep) {
     const sh = S.shop, N = clamp(Math.round(sh.days) || 7, 1, 60), slots = SLOTS[sh.meals];
-    const rnd = seeded(sh.seed * 7919 + Math.round(lambda * 100));
-    const days = [], lastUsed = {};
+    const ctx = { rnd: seeded(sh.seed * 7919 + Math.round(lambda * 100)), last: {}, fridge: fridgeSet(), used: new Set() };
+    const days = [];
     for (let d = 0; d < N; d++) {
       const day = [];
-      for (const [type, label, share] of slots) {
-        const allowed = RECIPES.filter(recipeOk);
-        let pool = allowed.filter(r => r.meal === type && (type !== 'repas' || sh.levels.includes(r.level)));
-        if (!pool.length) pool = allowed.filter(r => r.meal === type);
-        if (!pool.length) pool = RECIPES.filter(r => r.meal === type && !r.pork);
-        const target = C.K * share;
-        let best = null;
-        for (const r of pool) {
-          const gap = lastUsed[r.id] != null ? d * 10 + day.length - lastUsed[r.id] : 999;
-          const minGap = type === 'repas' ? 25 : 12; // ~2 jours entre deux mêmes plats
-          let score = r.prot / r.kcal * 100 - lambda * r.cost / (r.kcal / 500) + rnd() * 4 + tasteBonus(r).b * .6;
-          if (gap < minGap) score -= 40 / (1 + lambda / 6); // petit budget : on accepte plus de répétition
-          if (day.some(x => x.id === r.id)) score -= 60;
-          if (!best || score > best.score) best = { r, score };
-        }
-        const f = roundF(clamp(target / best.r.kcal, 0.6, 1.8));
-        lastUsed[best.r.id] = d * 10 + day.length;
-        day.push({ id: best.r.id, f, label });
+      slots.forEach(([type, label], i) => {
+        const k = keep?.[d]?.[i];
+        const r = k?.lock ? RBY[k.id] : pickMeal(type, ctx, d, day, lambda);
+        ctx.last[r.id] = d * 10 + day.length; Object.keys(r.ing).forEach(i => ctx.used.add(i));
+        day.push({ id: r.id, f: 1, label, type, lock: !!k?.lock });
+      });
+      fitDay(day, C);
+      // prise de masse : si les portions plafonnent, une collation en plus
+      if (GOAL() === 'masse' && dayTot(day).k < C.K * 0.93 && !day.some(m => m.type === 'collation')) {
+        const r = pickMeal('collation', ctx, d, day, lambda); day.splice(day.length - 1, 0, { id: r.id, f: 1, label: 'Collation', type: 'collation', extra: true }); fitDay(day, C);
+      }
+      // pas assez de protéines : on remplace le repas le moins protéiné (hors repas verrouillés)
+      for (let t = 0; t < 3 && dayTot(day).p < C.Pmin; t++) {
+        const cand = day.map((m, i) => ({ m, i })).filter(x => !x.m.lock).sort((a, b) => RBY[a.m.id].prot / RBY[a.m.id].kcal - RBY[b.m.id].prot / RBY[b.m.id].kcal)[0];
+        if (!cand) break;
+        const pool = RECIPES.filter(r => recipeOk(r) && r.meal === cand.m.type && !day.some(x => x.id === r.id) && r.prot / r.kcal > RBY[cand.m.id].prot / RBY[cand.m.id].kcal)
+          .sort((a, b) => b.prot / b.kcal - a.prot / a.kcal);
+        if (!pool.length) break;
+        day[cand.i] = { ...cand.m, id: pool[Math.min(pool.length - 1, Math.floor(ctx.rnd() * 3))].id }; fitDay(day, C);
       }
       days.push(day);
     }
-    return { days, ndays: N, meals: sh.meals, start: todayKey(), lambda };
+    return { days, ndays: N, meals: sh.meals, start: todayKey(), lambda, goal: GOAL() };
+  }
+  function swapMeal(d, i) {
+    const C = compute(), plan = S.shop.plan, day = plan.days[d], m = day[i];
+    const ctx = { rnd: seeded(Date.now() % 100000), last: {}, fridge: fridgeSet() };
+    const ex = new Set([m.id, ...(m.tried || [])]);
+    const r = pickMeal(m.type, ctx, d, day.filter((_, j) => j !== i), plan.lambda ?? 2, ex);
+    if (!r || r.id === m.id) return toast('Pas d’autre plat possible ici');
+    day[i] = { ...m, id: r.id, tried: [...ex].slice(-8) }; fitDay(day, C); save(); render();
   }
   function planNeeds(plan) {
     const need = {};
@@ -941,37 +990,68 @@
     return need;
   }
   function planCosts(plan) {
-    const need = planNeeds(plan), perStore = {};
+    const need = planNeeds(plan), perStore = {}, fr = fridgeSet();
     for (const s of STORES) {
       let total = 0; const src = { reel: 0, estime: 0, perso: 0 }; const lines = [];
       for (const [id, g] of Object.entries(need)) {
         const x = ING[id], pr = priceFor(id, s.id);
-        const pantry = S.shop.pantry && PANTRY.includes(id);
+        const pantry = S.shop.pantry && PANTRY.includes(id), have = fr.has(id);
         const packs = plan.days.length === 1 ? g / x.pack : Math.ceil(g / x.pack - 1e-9);
         const cost = packs * pr.p;
-        lines.push({ id, g, packs, cost, pr, pantry });
-        if (!pantry) { total += cost; src[pr.src]++; }
+        lines.push({ id, g, packs, cost, pr, pantry: pantry || have, have });
+        if (!pantry && !have) { total += cost; src[pr.src]++; }
       }
       perStore[s.id] = { total, src, lines };
     }
     return { need, perStore };
   }
-  function planTotalsKcal(plan) {
-    const days = plan.days.map(day => day.reduce((a, m) => { const s = scaled(RBY[m.id], m.f); return { k: a.k + s.kcal, p: a.p + s.prot }; }, { k: 0, p: 0 }));
-    return { k: days.reduce((s, d) => s + d.k, 0) / days.length, p: days.reduce((s, d) => s + d.p, 0) / days.length };
-  }
-  function buildPlan() {
-    const C = compute(), budget = num(S.shop.budget);
-    let best = null;
-    for (const lambda of [0.2, 0.6, 1.5, 3, 6, 12, 25]) {
-      const plan = genPlan(lambda, C);
-      const costs = planCosts(plan);
-      const min = Math.min(...STORES.map(s => costs.perStore[s.id].total));
-      if (!best || min < best.min) best = { plan, min };
-      if (!budget || min <= budget) { best = { plan, min }; break; }
+  // Mix malin : un 2e magasin seulement si l'économie dépasse 3 €, ou si un article n'est pas dispo dans le magasin choisi
+  function splitStores(costs, base) {
+    const un = S.shop.unavail || {}, baseLines = costs.perStore[base].lines.filter(l => !l.pantry);
+    const assign = {}; let best = null;
+    for (const s of STORES) {
+      if (s.id === base) continue;
+      let save = 0; const ids = [];
+      for (const l of baseLines) { const o = costs.perStore[s.id].lines.find(x => x.id === l.id); if (!o || un[s.id]?.[l.id]) continue;
+        // les prix estimés ne diffèrent que par un indice global : on ne déplace un article que si on connaît un vrai prix (relevé ou perso)
+        const known = l.pr.src !== 'estime' || o.pr.src !== 'estime';
+        if (un[base]?.[l.id] || (known && o.cost < l.cost - Math.max(0.3, l.cost * 0.08))) { save += Math.max(0, l.cost - o.cost); ids.push(l.id); } }
+      const forced = baseLines.filter(l => un[base]?.[l.id]).length;
+      if ((save > 3 || forced) && (!best || save + forced * 100 > best.save + best.forced * 100)) best = { s: s.id, save, ids, forced };
     }
-    best.plan.overBudget = budget ? best.min > budget : false;
-    S.shop.plan = best.plan; S.shop.store = null; S.shop.got = {}; save();
+    if (best) for (const id of best.ids) assign[id] = best.s;
+    return { assign, other: best?.s || null, save: best?.save || 0 };
+  }
+  // Liste finale : une ligne par article, dans le magasin où on l'achète
+  function shopLines(plan, costs) {
+    const sh = S.shop, base = sh.store || cheapestStore(costs);
+    const sp = sh.mode === 'mix' ? splitStores(costs, base) : { assign: {}, other: null, save: 0 };
+    const lines = costs.perStore[base].lines.map(l => { const st = sp.assign[l.id] || base; return st === base ? { ...l, store: base } : { ...costs.perStore[st].lines.find(x => x.id === l.id), store: st }; });
+    const total = lines.filter(l => !l.pantry).reduce((a, l) => a + l.cost, 0);
+    return { base, lines, split: sp, total };
+  }
+  const cheapestStore = costs => [...STORES].sort((a, b) => costs.perStore[a.id].total - costs.perStore[b.id].total)[0].id;
+  let tierCache = null;
+  function computeTiers() {
+    const sh = S.shop, key = JSON.stringify([sh.days, sh.meals, sh.levels, sh.halal, sh.pork, sh.ban, sh.pantry, sh.useFridge, sh.seed, GOAL(), (S.fridge || []).length]);
+    if (tierCache?.key === key) return tierCache;
+    const C = compute(), out = { key };
+    for (const [id, , lambda] of TIERS) { const plan = genPlan(lambda, C), costs = planCosts(plan), st = cheapestStore(costs); out[id] = { plan, costs, store: st, min: costs.perStore[st].total }; }
+    // garde un ordre cohérent : serré ≤ normal ≤ large
+    if (out.normal.min < out.serre.min) out.serre = out.normal; if (out.large.min < out.normal.min) out.large = out.normal;
+    tierCache = out; return out;
+  }
+  function choosePlan(tier, store) {
+    const t = computeTiers()[tier], sh = S.shop;
+    sh.tier = tier; sh.budget = Math.ceil(t.costs.perStore[store].total); sh.plan = JSON.parse(JSON.stringify(t.plan)); sh.store = store; sh.got = {}; sh.paid = {}; sh.step = 'menu'; save();
+  }
+  function buildPlan() { // recalcul après un changement (exclusion d'un ingrédient, halal…) en gardant palier, magasin et plats verrouillés
+    const sh = S.shop, C = compute(), lambda = TIERS.find(t => t[0] === sh.tier)?.[2] ?? 2;
+    sh.plan = genPlan(lambda, C, sh.plan?.days); tierCache = null; save();
+  }
+  function planTotalsKcal(plan) {
+    const days = plan.days.map(dayTot);
+    return { k: days.reduce((s, d) => s + d.k, 0) / days.length, p: days.reduce((s, d) => s + d.p, 0) / days.length, days };
   }
 
   // ---------- Navigation ----------
@@ -1465,87 +1545,141 @@
   }
   function renderShop(C) {
     const sh = S.shop, plan = sh.plan;
-    let res = '';
-    if (plan) {
-      const costs = planCosts(plan);
-      const ranked = [...STORES].sort((a, b) => costs.perStore[a.id].total - costs.perStore[b.id].total);
-      const sel = sh.store || ranked[0].id, cur = costs.perStore[sel], max = costs.perStore[ranked[ranked.length - 1].id].total;
-      const budget = num(sh.budget);
-      const kp = planTotalsKcal(plan);
-      const byRayon = {};
-      for (const l of cur.lines) (byRayon[ING[l.id].rayon] = byRayon[ING[l.id].rayon] || []).push(l);
-      const dayKeys = plan.days.map((_, i) => addDays(plan.start, i));
-      const got = sh.got || {}, extra = sh.extra || [];
-      const toBuy = cur.lines.filter(l => !l.pantry), nGot = toBuy.filter(l => got[l.id]).length + extra.filter(x => x.got).length, nAll = toBuy.length + extra.length;
-      const extraCost = extra.reduce((a, x) => a + (num(x.price) || 0), 0);
-      res = `
-      <div class="card">
-        <div class="row"><h3>Où acheter</h3><span class="muted">${plan.days.length === 1 ? 'quantités utilisées' : 'paquets entiers'}</span></div>
-        <div class="cmp">${ranked.map((s, i) => { const ps = costs.perStore[s.id]; return `
-          <button class="${i === 0 ? 'best' : ''} ${s.id === sel ? 'sel' : ''}" data-act="store" data-arg="${s.id}">
-            <span class="lbl">${s.name}</span><span class="tr"><i style="width:${Math.max(ps.total / max * 100, 4)}%"></i></span><span class="v">${eur(ps.total)}</span>
-          </button>`; }).join('')}</div>
-        <p class="hint">Prix chez ${STORES.find(s => s.id === sel).name} : ${cur.src.reel} réel${cur.src.reel > 1 ? 's' : ''} (Open Prices), ${cur.src.perso} perso, ${cur.src.estime} estimé${cur.src.estime > 1 ? 's' : ''}.${priceLoading ? ' Recherche de prix réels…' : ''} Touche un article pour entrer ton prix.</p>
-        ${budget ? `<p style="font-size:14px">${plan.overBudget
-          ? `<b class="red">Budget trop serré :</b> le minimum possible avec ces réglages est ${eur(ranked.length ? costs.perStore[ranked[0].id].total : 0)}. Essaie la difficulté « Rapide », moins de repas par jour ou un budget plus haut.`
-          : `<b class="green">Dans ton budget</b> : ${eur(costs.perStore[ranked[0].id].total)} chez ${ranked[0].name} pour ${eur(budget)} sur ${plan.days.length} jour${plan.days.length > 1 ? 's' : ''} (${eur(costs.perStore[ranked[0].id].total / plan.days.length)}/jour)${ranked[0].id !== ranked[ranked.length - 1].id ? `, soit ${eur(max - costs.perStore[ranked[0].id].total)} de moins qu'au plus cher.` : '.'}`}</p>` : ''}
-        <p class="hint">Moyenne du plan : ${fmt(kp.k)} kcal et ${fmt(kp.p)} g de protéines par jour (cible ${fmt(C.K)} kcal / ${fmt(C.P)} g).</p>
-      </div>
-      <div class="sec"><h2>Liste de courses</h2><span>${STORES.find(s => s.id === sel).name} · ${eur(cur.total + extraCost)}</span></div>
-      <div class="shopbar">
-        <div class="row"><span class="soft">${nGot} / ${nAll} au caddie</span>${nGot ? '<button class="linkbtn" data-act="shopreset">Tout décocher</button>' : ''}</div>
-        <div class="track"><i style="width:${nAll ? nGot / nAll * 100 : 0}%"></i></div>
-      </div>
-      ${Object.entries(D.rayons).filter(([r]) => byRayon[r]).map(([r, name]) => `
-        <div class="rayon">${name}</div>
-        <ul class="list">${byRayon[r].sort((a, b) => ingName(a.id).localeCompare(ingName(b.id))).map(l => `
-          <li class="shopline ${got[l.id] ? 'got' : ''}">${l.pantry ? '<span class="chk off"></span>' : `<button class="chk ${got[l.id] ? 'on' : ''}" data-act="shopgot" data-arg="${l.id}" aria-label="Dans le caddie">${got[l.id] ? ico('check', 16) : ''}</button>`}
-          <button class="item" data-act="price" data-arg="${l.id}|${sel}" ${l.pantry ? 'style="opacity:.55"' : ''}>
-            <div class="info"><div class="name">${esc(ingName(l.id))}</div>
-            <div class="sub">${l.pantry ? 'dans ton placard · ' : ''}${plan.days.length === 1 ? gramsLabel(l.id, l.g) : `${l.packs} × ${packLabel(l.id)} · besoin ${gramsLabel(l.id, l.g)}`}</div></div>
-            <div class="val">${l.pantry ? '–' : eur(l.cost)}${srcBadge(l.pr.src)}</div>
-          </button></li>`).join('')}</ul>`).join('')}
-      <div class="rayon">Autres articles</div>
-      <ul class="list">${extra.map((x, i) => `<li class="shopline ${x.got ? 'got' : ''}"><button class="chk ${x.got ? 'on' : ''}" data-act="xgot" data-arg="${i}" aria-label="Dans le caddie">${x.got ? ico('check', 16) : ''}</button>
-          <div class="item"><div class="info"><div class="name">${esc(x.name)}</div>${x.qty ? `<div class="sub">${esc(x.qty)}</div>` : ''}</div><div class="val">${num(x.price) ? eur(num(x.price)) : ''}</div>
-          <button class="iconbtn" data-act="xdel" data-arg="${i}" aria-label="Retirer">${ico('trash', 16)}</button></div></li>`).join('')}</ul>
-      <form class="card xform" id="extraForm"><div class="grid3"><input id="xName" placeholder="Article (ex : éponges)" required><input id="xQty" placeholder="Qté"><input id="xPrice" type="number" inputmode="decimal" step="0.01" placeholder="Prix €"></div>
-        <button class="btn sm" type="submit">${ico('plus', 16)}Ajouter à la liste</button></form>
-      <div class="sec"><h2>Menu</h2><span>${plan.days.length} jour${plan.days.length > 1 ? 's' : ''}</span></div>
-      <div class="list">${plan.days.map((d, i) => { const tk = d.reduce((s, m) => s + scaled(RBY[m.id], m.f).kcal, 0); return `
-        <details class="day" ${i === 0 ? 'open' : ''}><summary><b style="text-transform:capitalize">${esc(shortDay(dayKeys[i]))}</b><span>${fmt(tk)} kcal</span></summary>
-          <div class="meals">${d.map(m => { const r = RBY[m.id], s = scaled(r, m.f); return `
-            <button data-act="recipe" data-arg="${r.id}|${m.f}"><em>${m.label}</em><span class="n">${esc(r.name)}</span><span class="k">${fmt(s.kcal)} kcal · ${fmt(s.prot)} g</span></button>`; }).join('')}</div>
-        </details>`; }).join('')}</div>`;
-    }
-    $('#view-shop').innerHTML = `
-      <div class="vhead"><div><div class="title">Courses</div><div class="subtitle">Menu et liste selon ton budget et ton objectif</div></div>
-        ${plan ? `<button class="sqbtn" data-act="shopshare" aria-label="Partager la liste">${ico('share', 20)}</button>` : ''}</div>
-      <details class="shopset" id="shopSet" ${!plan || shopSetOpen ? 'open' : ''}><summary><span class="info"><b>${sh.days} jour${sh.days > 1 ? 's' : ''} · ${sh.meals} repas · ${sh.budget ? eur(num(sh.budget)) : 'sans budget'}</b>
-        <span class="sub">${[sh.levels.map(l => LEVELS.find(x => x[0] === l)?.[1]).join(' + '), sh.halal ? 'halal' : porkOk() ? 'avec porc' : 'sans porc', (sh.ban || []).length ? `${sh.ban.length} exclu${sh.ban.length > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')}</span></span><span class="l">Réglages</span></summary>
+    if (!plan) sh.step = 'setup';
+    const step = sh.step || 'menu';
+    const stName = id => STORES.find(s => s.id === id)?.name || id;
+    const steps = [['setup', 'Réglages'], ['menu', 'Menu'], ['list', 'Liste'], ['shop', 'En magasin']];
+    let body = '';
+    const costs = plan ? planCosts(plan) : null, SL = plan ? shopLines(plan, costs) : null;
+    const extra = sh.extra || [], got = sh.got || {}, paid = sh.paid || {};
+    if (step === 'setup') {
+      const t = sh.tiersShown ? computeTiers() : null;
+      body = `
       <form class="card" id="shopForm">
+        <div class="row"><h3>1 · Combien de jours ?</h3></div>
         <div class="grid2">
-          <label class="f">Budget (€)<input id="sBudget" type="number" inputmode="decimal" min="0" step="any" value="${esc(sh.budget ?? '')}" placeholder="ex : 50"></label>
-          <label class="f">Durée (jours)<input id="sDays" type="number" inputmode="numeric" min="1" max="60" step="1" value="${esc(sh.days)}" placeholder="ex : 10"></label>
+          <label class="f">Durée (jours)<input id="sDays" type="number" inputmode="numeric" min="1" max="60" step="1" value="${esc(sh.days)}"></label>
+          <div class="f"><span class="soft">Objectif</span><div class="goalpill">${GOALS[GOAL()]} · ${fmt(C.K)} kcal · ${fmt(C.P)} g prot.</div></div>
         </div>
         <div class="f"><span class="soft">Repas par jour</span>
           <div class="seg">${[[2, '2', 'déj + dîner'], [3, '3', '+ petit-déj'], [4, '4', '+ collation']].map(([v, l, s]) => `<button type="button" class="${sh.meals === v ? 'on' : ''}" data-act="meals" data-arg="${v}">${l}<small>${s}</small></button>`).join('')}</div></div>
         <div class="f"><span class="soft">Difficulté des plats</span>
           <div class="chips">${LEVELS.map(([v, l]) => `<button type="button" class="chip ${sh.levels.includes(v) ? 'on' : ''}" data-act="shoplevel" data-arg="${v}">${l}</button>`).join('')}</div></div>
         <label class="toggle"><input type="checkbox" id="sPantry" ${sh.pantry ? 'checked' : ''}>J'ai déjà huile d'olive, sauce soja et miel</label>
+        <label class="toggle"><input type="checkbox" id="sFridge" ${sh.useFridge ? 'checked' : ''}>Utiliser ce que j'ai dans mon frigo${(S.fridge || []).length ? ` (${S.fridge.length})` : ''}</label>
         <div class="grid2">
           <label class="toggle"><input type="checkbox" id="sHalal" ${sh.halal ? 'checked' : ''}>Viande halal</label>
           <label class="toggle ${sh.halal ? 'dis' : ''}"><input type="checkbox" id="sPork" ${porkOk() ? 'checked' : ''} ${sh.halal ? 'disabled' : ''}>Porc</label>
         </div>
         ${(sh.ban || []).length ? `<div class="f"><span class="soft">Exclus de tes menus (touche pour remettre)</span><div class="chips">${sh.ban.map(id => `<button type="button" class="chip on" data-act="unban" data-arg="${id}">✕ ${esc(ING[id].name)}</button>`).join('')}</div></div>` : ''}
-        <div class="grid2">
-          <button class="btn primary" type="submit">${plan ? 'Recalculer' : 'Créer mon menu'}</button>
-          <button class="btn" type="button" data-act="reroll" ${plan ? '' : 'disabled'}>Autres plats</button>
-        </div>
-        <p class="hint">Touche un article de la liste pour entrer ton prix ou l’exclure des menus. Prix : le tien d’abord, sinon réel (Open Prices), sinon estimé.</p>
-      </form></details>
-      ${res}`;
+        <button class="btn primary" type="submit">${t ? 'Recalculer les budgets' : 'Calculer mon budget'}</button>
+      </form>
+      ${t ? `
+      <div class="card">
+        <div class="row"><h3>2 · Ton budget</h3><span class="muted">${sh.days} jour${sh.days > 1 ? 's' : ''}</span></div>
+        <p class="soft" style="margin:0">Budget classique pour ${sh.days} jour${sh.days > 1 ? 's' : ''} avec tes cibles : <b>~${eur(t.normal.min)}</b>.</p>
+        <div class="tiers">${TIERS.map(([id, l, , d]) => `<button class="tier ${sh.tier === id ? 'on' : ''}" data-act="tier" data-arg="${id}">
+          <span class="tl">${l}</span><b>${eur(t[id].min)}</b><span class="td">${eur(t[id].min / sh.days)}/jour</span><span class="tx">${d}</span></button>`).join('')}</div>
+      </div>
+      ${sh.tier ? (() => { const tc = t[sh.tier].costs, rk = [...STORES].sort((a, b) => tc.perStore[a.id].total - tc.perStore[b.id].total), mx = tc.perStore[rk[rk.length - 1].id].total; return `
+      <div class="card">
+        <div class="row"><h3>3 · Ton magasin</h3><span class="muted">pour ce menu</span></div>
+        <div class="cmp">${rk.map((s, i) => { const v = tc.perStore[s.id].total; return `
+          <button class="${i === 0 ? 'best' : ''} ${sh.store === s.id ? 'sel' : ''}" data-act="pickstore" data-arg="${s.id}">
+            <span class="lbl">${s.name}${i === 0 ? ' <em>conseillé</em>' : ''}</span><span class="tr"><i style="width:${Math.max(v / mx * 100, 4)}%"></i></span><span class="v">${eur(v)}</span></button>`; }).join('')}</div>
+        <label class="toggle"><input type="checkbox" id="sMix" ${sh.mode === 'mix' ? 'checked' : ''}>Mix malin : me dire quand un article vaut le coup ailleurs (économie de plus de 3 €)</label>
+        <p class="hint">Touche le magasin où tu vas : tu peux choisir un autre que celui conseillé.</p>
+      </div>`; })() : ''}` : ''}
+      ${histHtml()}`;
+    } else if (step === 'menu') {
+      const kp = planTotalsKcal(plan), dayKeys = plan.days.map((_, i) => addDays(plan.start, i));
+      const okDays = kp.days.filter(d => Math.abs(d.k - C.K) <= C.K * 0.07 && d.p >= C.Pmin).length;
+      const prep = {}; for (const day of plan.days) for (const m of day) for (const [id, g] of Object.entries(RBY[m.id].ing)) if (['riz', 'pates', 'quinoa', 'semoule', 'lentilles', 'poulet', 'dinde', 'boeuf', 'patatedouce', 'pdt'].includes(id)) prep[id] = (prep[id] || 0) + g * m.f;
+      body = `
+      <div class="card">
+        <div class="row"><h3>${GOALS[plan.goal || GOAL()]}</h3><span class="muted">${plan.days.length} jour${plan.days.length > 1 ? 's' : ''} · ${TIERS.find(t => t[0] === sh.tier)?.[1] || ''}</span></div>
+        <div class="kp"><div><b>${fmt(kp.k)}</b><span>kcal / jour<br>cible ${fmt(C.K)}</span></div><div><b class="green">${fmt(kp.p)} g</b><span>prot. / jour<br>min. ${fmt(C.Pmin)} g</span></div><div><b>${okDays}/${plan.days.length}</b><span>jours dans<br>la cible</span></div></div>
+        <p class="hint">↻ change un plat, 🔒 le garde quand tu relances. Touche un plat pour la recette pas à pas.</p>
+        <button class="btn sm" data-act="reroll">↻ Autres plats (garde les 🔒)</button>
+      </div>
+      ${Object.keys(prep).length && plan.days.length > 2 ? `<div class="card"><b style="font-size:15px">À préparer en avance</b>
+        ${Object.entries(prep).map(([id, g]) => `<div class="ing"><span>${esc(ING[id].name)}</span><span>${gramsLabel(id, g)} ${['riz', 'pates', 'quinoa', 'semoule', 'lentilles'].includes(id) ? 'cru' : ''}</span></div>`).join('')}
+        <p class="hint" style="margin:0">Cuis les féculents et la viande en 2 fois (début et milieu de semaine) : ça tient 3–4 jours au frigo en boîte fermée.</p></div>` : ''}
+      <div class="list">${plan.days.map((d, di) => { const tt = kp.days[di], ok = Math.abs(tt.k - C.K) <= C.K * 0.07 && tt.p >= C.Pmin; return `
+        <details class="day" ${di === 0 ? 'open' : ''}><summary><b style="text-transform:capitalize">${esc(shortDay(dayKeys[di]))}</b><span>${fmt(tt.k)} kcal · <span class="${ok ? 'green' : 'orange'}">${fmt(tt.p)} g</span></span></summary>
+          <div class="pmeals">${d.map((m, mi) => { const r = RBY[m.id], s = scaled(r, m.f); return `
+            <div class="pmeal"><div class="pmh"><em>${m.label}${m.extra ? ' · en plus' : ''}</em>
+              <span class="pma"><button class="iconbtn ${m.lock ? 'on' : ''}" data-act="lockmeal" data-arg="${di}|${mi}" aria-label="Garder ce plat">${m.lock ? '🔒' : '🔓'}</button><button class="iconbtn" data-act="swapmeal" data-arg="${di}|${mi}" aria-label="Changer de plat">↻</button></span></div>
+              <button class="pmb" data-act="recipe" data-arg="${r.id}|${m.f}"><span class="n">${esc(r.name)}</span><span class="k">${fmt(s.kcal)} kcal · ${fmt(s.prot)} g prot. · ${r.time} min</span>
+              <span class="pg">${Object.entries(r.ing).map(([k, g]) => `${esc(ING[k].name.replace(/ \(.*\)/, ''))} ${gramsLabel(k, g * m.f)}`).join(' · ')}</span></button></div>`; }).join('')}</div>
+        </details>`; }).join('')}</div>`;
+    } else {
+      const byStore = {}; for (const l of SL.lines) (byStore[l.store] = byStore[l.store] || []).push(l);
+      const stores = [SL.base, ...Object.keys(byStore).filter(s => s !== SL.base)];
+      const toBuy = SL.lines.filter(l => !l.pantry), nGot = toBuy.filter(l => got[l.id]).length + extra.filter(x => x.got).length, nAll = toBuy.length + extra.length;
+      const spent = toBuy.reduce((a, l) => a + (num(paid[l.id]) || 0), 0) + extra.reduce((a, x) => a + (x.got ? num(x.price) || 0 : 0), 0);
+      const estimate = SL.total + extra.reduce((a, x) => a + (num(x.price) || 0), 0);
+      const inShop = step === 'shop';
+      const rank = [...STORES].sort((a, b) => costs.perStore[a.id].total - costs.perStore[b.id].total);
+      const lineHtml = l => inShop ? `
+          <li class="shopline big ${got[l.id] ? 'got' : ''}"><button class="chk ${got[l.id] ? 'on' : ''}" data-act="shopgot" data-arg="${l.id}" aria-label="Dans le caddie">${got[l.id] ? ico('check', 18) : ''}</button>
+            <div class="info"><div class="name">${esc(ingName(l.id))}</div><div class="sub">${plan.days.length === 1 ? gramsLabel(l.id, l.g) : `${l.packs} × ${packLabel(l.id)}`} · estimé ${eur(l.cost)}</div></div>
+            <label class="paid"><input type="number" inputmode="decimal" step="0.01" min="0" data-paid="${l.id}" value="${paid[l.id] ?? ''}" placeholder="${fmt(l.cost, 2)}" aria-label="Prix payé pour ${esc(ING[l.id].name)}"><span>€</span></label></li>`
+        : `
+          <li class="shopline ${got[l.id] ? 'got' : ''}">${l.pantry ? '<span class="chk off"></span>' : `<button class="chk ${got[l.id] ? 'on' : ''}" data-act="shopgot" data-arg="${l.id}" aria-label="Dans le caddie">${got[l.id] ? ico('check', 16) : ''}</button>`}
+          <button class="item" data-act="price" data-arg="${l.id}|${l.store}" ${l.pantry ? 'style="opacity:.55"' : ''}>
+            <div class="info"><div class="name">${esc(ingName(l.id))}</div>
+            <div class="sub">${l.have ? 'dans ton frigo · ' : l.pantry ? 'dans ton placard · ' : ''}${plan.days.length === 1 ? gramsLabel(l.id, l.g) : `${l.packs} × ${packLabel(l.id)} · besoin ${gramsLabel(l.id, l.g)}`}${SL.split.assign[l.id] && (S.shop.unavail?.[SL.base]?.[l.id]) ? ' · pas dispo chez ' + stName(SL.base) : ''}</div></div>
+            <div class="val">${l.pantry ? '–' : eur(l.cost)}${l.pantry ? '' : srcBadge(l.pr.src)}</div>
+          </button></li>`;
+      body = `
+      ${inShop ? `<div class="card shopsum">
+          <div class="kp"><div><b>${eur(spent)}</b><span>dépensé</span></div><div><b>${eur(estimate)}</b><span>estimé</span></div><div><b class="${sh.budget && estimate > sh.budget ? 'red' : ''}">${sh.budget ? eur(sh.budget) : '–'}</b><span>budget</span></div></div>
+          <div class="track"><i style="width:${nAll ? nGot / nAll * 100 : 0}%"></i></div>
+          <p class="hint" style="margin:0">${nGot} / ${nAll} au caddie. Tape le prix payé : il est retenu pour ce magasin et rend les prochaines listes plus justes.</p></div>`
+      : `<div class="card">
+          <div class="row"><h3>Magasin</h3><span class="muted">${SL.split.other ? `${stName(SL.base)} + ${stName(SL.split.other)}` : stName(SL.base)}</span></div>
+          <div class="chips">${rank.map((s, i) => `<button class="chip ${s.id === SL.base ? 'on' : ''}" data-act="store" data-arg="${s.id}">${s.name} · ${eur(costs.perStore[s.id].total)}${i === 0 ? ' ★' : ''}</button>`).join('')}</div>
+          <label class="toggle"><input type="checkbox" id="sMix" ${sh.mode === 'mix' ? 'checked' : ''}>Mix malin (2e magasin si ça fait gagner plus de 3 €)</label>
+          ${sh.mode === 'mix' ? `<p class="soft" style="margin:0">${SL.split.other ? `<b class="green">${eur(SL.split.save)} d'économie</b> en prenant ${Object.keys(SL.split.assign).length} article${Object.keys(SL.split.assign).length > 1 ? 's' : ''} chez ${stName(SL.split.other)}.` : `Aucun article nettement moins cher ailleurs d'après les prix connus (relevés ou tes prix) : reste chez ${stName(SL.base)}.`}</p>` : ''}
+          <p class="hint">Total ${eur(estimate)}${sh.budget ? ` pour un budget de ${eur(sh.budget)}` : ''} · prix : ${costs.perStore[SL.base].src.perso} perso, ${costs.perStore[SL.base].src.reel} réels, ${costs.perStore[SL.base].src.estime} estimés${priceLoading ? ' · recherche de prix réels…' : ''}. Touche un article pour son prix ou « pas dispo ici ».</p>
+        </div>`}
+      ${stores.map(st => { const ls = byStore[st] || [], br = {}; for (const l of ls) (br[ING[l.id].rayon] = br[ING[l.id].rayon] || []).push(l);
+        const sub = ls.filter(l => !l.pantry).reduce((a, l) => a + l.cost, 0); return `
+        ${stores.length > 1 ? `<div class="sec"><h2>${stName(st)}</h2><span>${eur(sub)}</span></div>` : ''}
+        ${Object.entries(D.rayons).filter(([r]) => br[r]).map(([r, name]) => { const xs = br[r].filter(l => !inShop || !l.pantry); return xs.length ? `
+          <div class="rayon">${name}</div>
+          <ul class="list">${xs.sort((a, b) => (got[a.id] ? 1 : 0) - (got[b.id] ? 1 : 0) || ingName(a.id).localeCompare(ingName(b.id))).map(lineHtml).join('')}</ul>` : ''; }).join('')}`; }).join('')}
+      <div class="rayon">Autres articles</div>
+      <ul class="list">${extra.map((x, i) => `<li class="shopline ${x.got ? 'got' : ''}"><button class="chk ${x.got ? 'on' : ''}" data-act="xgot" data-arg="${i}" aria-label="Dans le caddie">${x.got ? ico('check', 16) : ''}</button>
+          <div class="item"><div class="info"><div class="name">${esc(x.name)}</div>${x.qty ? `<div class="sub">${esc(x.qty)}</div>` : ''}</div>
+          ${inShop ? `<label class="paid"><input type="number" inputmode="decimal" step="0.01" min="0" data-xprice="${i}" value="${x.price || ''}" placeholder="0,00"><span>€</span></label>` : `<div class="val">${num(x.price) ? eur(num(x.price)) : ''}</div>`}
+          <button class="iconbtn" data-act="xdel" data-arg="${i}" aria-label="Retirer">${ico('trash', 16)}</button></div></li>`).join('')}</ul>
+      <form class="card xform" id="extraForm"><div class="grid3"><input id="xName" placeholder="Article (ex : éponges)" required><input id="xQty" placeholder="Qté"><input id="xPrice" type="number" inputmode="decimal" step="0.01" placeholder="Prix €"></div>
+        <button class="btn sm" type="submit">${ico('plus', 16)}Ajouter à la liste</button></form>
+      ${inShop ? `<button class="btn primary" data-act="shopdone">${ico('check', 18)}Terminer les courses</button>` : `<button class="btn primary" data-act="shopstep" data-arg="shop">${ico('cart', 18)}Je suis au magasin</button>${nGot ? '<button class="linkbtn" data-act="shopreset" style="align-self:center">Tout décocher</button>' : ''}`}`;
+    }
+    $('#view-shop').innerHTML = `
+      <div class="vhead"><div><div class="title">Courses</div><div class="subtitle">${plan ? `${plan.days.length} jour${plan.days.length > 1 ? 's' : ''} · ${stName(sh.store || cheapestStore(costs))}${sh.budget ? ' · ' + eur(sh.budget) : ''}` : 'Menu, budget et liste selon ton objectif'}</div></div>
+        ${plan ? `<button class="sqbtn" data-act="shopshare" aria-label="Partager la liste">${ico('share', 20)}</button>` : ''}</div>
+      <div class="seg steps4" role="tablist">${steps.map(([v, l]) => `<button class="${step === v ? 'on' : ''}" data-act="shopstep" data-arg="${v}" ${!plan && v !== 'setup' ? 'disabled' : ''}>${l}</button>`).join('')}</div>
+      ${body}`;
+    $('#view-shop').querySelectorAll('[data-paid]').forEach(el => el.onchange = () => {
+      const id = el.dataset.paid, v = num(el.value), l = SL.lines.find(x => x.id === id);
+      sh.paid = sh.paid || {};
+      if (v > 0) { sh.paid[id] = v; sh.got[id] = 1; if (l?.packs >= 1) (S.prices[id] = S.prices[id] || {})[l.store] = { p: Math.round(v / l.packs * 100) / 100, d: todayKey() }; }
+      else delete sh.paid[id];
+      save(); const y = window.scrollY; render(); window.scrollTo(0, y);
+    });
+    $('#view-shop').querySelectorAll('[data-xprice]').forEach(el => el.onchange = () => { const x = extra[+el.dataset.xprice]; x.price = num(el.value) || 0; if (x.price) x.got = true; save(); const y = window.scrollY; render(); window.scrollTo(0, y); });
     if (plan) loadRealPrices(Object.keys(planNeeds(plan)));
+  }
+  function histHtml() {
+    const h = S.shop.hist || []; if (!h.length) return '';
+    const last = h.slice(-6).reverse(), meals = h.reduce((a, x) => a + (x.meals || 0), 0), tot = h.reduce((a, x) => a + x.total, 0), days = h.reduce((a, x) => a + (x.days || 0), 0);
+    return `<div class="card"><div class="row"><h3>Mes dépenses</h3><span class="muted">${h.length} courses</span></div>
+      <div class="kp"><div><b>${eur(days ? tot / days * 7 : 0)}</b><span>par semaine</span></div><div><b>${eur(meals ? tot / meals : 0)}</b><span>par repas</span></div><div><b>${eur(tot)}</b><span>au total</span></div></div>
+      ${last.map(x => `<div class="ing"><span>${esc(shortDate(x.d))} · ${esc(x.store)}</span><span>${eur(x.total)}${x.est ? ` <span class="muted">(estimé ${eur(x.est)})</span>` : ''}</span></div>`).join('')}</div>`;
   }
 
   let foodQuery = '', foodSort = 'recent', foodCat = 'tous', foodQual = 'tous';
@@ -2147,8 +2281,20 @@
     moreideas: () => { coachOffset++; render(); },
     meals: v => { S.shop.meals = Number(v); readShopForm(); save(); render(); },
     shoplevel: v => { readShopForm(); const l = S.shop.levels; S.shop.levels = l.includes(v) ? (l.length > 1 ? l.filter(x => x !== v) : l) : [...l, v]; save(); render(); },
-    reroll: () => { readShopForm(); S.shop.seed++; buildPlan(); render(); toast('Nouveau menu'); },
+    reroll: () => { S.shop.seed++; buildPlan(); render(); toast('Nouveau menu (plats 🔒 gardés)'); },
     store: id => { S.shop.store = id; save(); render(); },
+    shopstep: v => { S.shop.step = v; save(); window.scrollTo(0, 0); render(); fixNav(); },
+    tier: v => { readShopForm(); S.shop.tier = v; save(); render(); setTimeout(() => document.querySelector('.cmp')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60); },
+    pickstore: id => { choosePlan(S.shop.tier, id); window.scrollTo(0, 0); render(); fixNav(); toast('Menu créé'); },
+    swapmeal: a => { const [d, i] = a.split('|').map(Number); swapMeal(d, i); },
+    lockmeal: a => { const [d, i] = a.split('|').map(Number), m = S.shop.plan.days[d][i]; m.lock = !m.lock; save(); render(); },
+    shopdone: () => {
+      const sh = S.shop, C = compute(), costs = planCosts(sh.plan), SL = shopLines(sh.plan, costs), paid = sh.paid || {};
+      const toBuy = SL.lines.filter(l => !l.pantry), real = toBuy.reduce((a, l) => a + (num(paid[l.id]) || (sh.got[l.id] ? l.cost : 0)), 0) + (sh.extra || []).reduce((a, x) => a + (x.got ? num(x.price) || 0 : 0), 0);
+      if (!real) return toast('Rien au caddie pour l’instant');
+      (sh.hist = sh.hist || []).push({ d: todayKey(), store: [SL.base, SL.split.other].filter(Boolean).map(id => STORES.find(s => s.id === id).name).join(' + '), total: Math.round(real * 100) / 100, est: Math.round(SL.total * 100) / 100, days: sh.plan.days.length, meals: sh.plan.days.reduce((a, d) => a + d.length, 0) });
+      sh.got = {}; sh.paid = {}; sh.extra = (sh.extra || []).filter(x => !x.got); sh.step = 'menu'; save(); window.scrollTo(0, 0); render(); toast(`Courses enregistrées : ${eur(real)}`);
+    },
     price: a => { const [id, st] = a.split('|'); openPrice(id, st); },
     shopgot: id => { const g = S.shop.got = S.shop.got || {}; g[id] ? delete g[id] : g[id] = 1; save(); render(); document.querySelector(`[data-act=shopgot][data-arg="${id}"]`)?.classList.add('pop'); },
     xgot: i => { const x = S.shop.extra[+i]; x.got = !x.got; save(); render(); },
@@ -2188,8 +2334,8 @@
     ACT[el.dataset.act](el.dataset.arg);
   });
   function readShopForm() {
-    if (!$('#sBudget')) return;
-    S.shop.budget = num($('#sBudget').value); S.shop.days = clamp(Math.round(num($('#sDays').value) || 7), 1, 60); S.shop.pantry = $('#sPantry').checked;
+    if (!$('#sDays')) return;
+    S.shop.days = clamp(Math.round(num($('#sDays').value) || 7), 1, 60); S.shop.pantry = $('#sPantry').checked; S.shop.useFridge = $('#sFridge').checked;
     if ($('#sHalal')) { S.shop.halal = $('#sHalal').checked; S.shop.pork = !S.shop.halal && $('#sPork').checked; }
   }
   // Brouillon du profil : rien n'est enregistré avant « Enregistrer », « Annuler » revient en arrière
@@ -2204,7 +2350,7 @@
   function draft() { if (!profDraft) profDraft = { ...S.profile }; readProfileForm(profDraft); return profDraft; }
   document.addEventListener('submit', e => {
     const id = e.target.id; e.preventDefault();
-    if (id === 'shopForm') { readShopForm(); buildPlan(); shopSetOpen = false; save(); render(); toast('Menu créé'); }
+    if (id === 'shopForm') { readShopForm(); S.shop.tiersShown = true; tierCache = null; save(); render(); setTimeout(() => document.querySelector('.tiers')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60); }
     if (id === 'extraForm') {
       const name = $('#xName').value.trim(); if (!name) return;
       (S.shop.extra = S.shop.extra || []).push({ name, qty: $('#xQty').value.trim(), price: num($('#xPrice').value) });
@@ -2227,6 +2373,8 @@
   document.addEventListener('change', e => { if (e.target.type === 'checkbox') e.target.classList.add('ticked'); }, true);
   document.addEventListener('change', e => {
     if (e.target.id === 'shareToggle') { S.share = e.target.checked; save(); toast(S.share ? 'Partage activé, merci !' : 'Partage désactivé'); return; }
+    if (e.target.id === 'sMix') { S.shop.mode = e.target.checked ? 'mix' : 'single'; save(); render(); return; }
+    if (['sFridge', 'sPantry'].includes(e.target.id)) { readShopForm(); save(); render(); return; }
     if (['sHalal', 'sPork'].includes(e.target.id)) { readShopForm(); if (S.shop.plan) buildPlan(); save(); render(); toast(S.shop.halal ? 'Viande halal, sans porc' : S.shop.pork ? 'Porc inclus' : 'Sans porc'); return; }
     if (!['pAge', 'pHeight', 'pWeight'].includes(e.target.id)) return;
     setTimeout(() => { const id = document.activeElement?.id; draft(); render(); if (id) $('#' + id)?.focus(); }, 0);
@@ -2477,7 +2625,11 @@
       <form id="priceForm" class="qty"><label class="f">Ton prix pour ${packLabel(id)} (€)<input id="pVal" type="number" inputmode="decimal" step="0.01" value="${S.prices[id]?.[storeId]?.p ?? ''}" placeholder="${fmt(pr.p, 2)}"></label>
         <button class="btn primary" type="submit" style="height:52px">OK</button></form>
       <div class="grid2"><button class="btn ghost" type="button" data-close>Annuler</button>${S.prices[id]?.[storeId] ? '<button class="btn danger" id="pDel">Supprimer mon prix</button>' : ''}</div>
+      <button class="btn ghost" type="button" id="pUn">${S.shop.unavail?.[storeId]?.[id] ? '✓ Remettre comme dispo chez ' + st.name : '❌ Pas dispo chez ' + st.name}</button>
       <button class="btn ghost" type="button" id="pBan">🚫 Je n’en veux pas dans mes menus</button>`);
+    $('#pUn').addEventListener('click', () => { const u = S.shop.unavail = S.shop.unavail || {}; u[storeId] = u[storeId] || {};
+      if (u[storeId][id]) delete u[storeId][id]; else { u[storeId][id] = 1; S.shop.mode = 'mix'; }
+      save(); closeSheet(); render(); toast(u[storeId][id] ? `Noté : je te le mets dans un autre magasin` : `${x.name} remis chez ${st.name}`); });
     $('#pBan').addEventListener('click', () => { S.shop.ban = [...new Set([...(S.shop.ban || []), id])]; buildPlan(); closeSheet(); render(); toastUndo(`${x.name} retiré des menus`); });
     $('#priceForm').addEventListener('submit', e => {
       e.preventDefault(); e.stopPropagation();
