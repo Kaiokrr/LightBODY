@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '67';
+  const APP_VERSION = '68';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -1046,9 +1046,12 @@
     const sh = S.shop, key = JSON.stringify([sh.days, sh.meals, sh.levels, sh.halal, sh.pork, sh.ban, sh.pantry, sh.useFridge, sh.seed, PG(), (S.fridge || []).length]);
     if (tierCache?.key === key) return tierCache;
     const C = shopC(), out = { key };
-    for (const [id, , lambda] of TIERS) { const plan = genPlan(lambda, C), costs = planCosts(plan), st = cheapestStore(costs); out[id] = { plan, costs, store: st, min: costs.perStore[st].total }; }
-    // garde un ordre cohérent : serré ≤ normal ≤ large
-    if (out.normal.min < out.serre.min) out.serre = out.normal; if (out.large.min < out.normal.min) out.large = out.normal;
+    // plusieurs menus du plus économe au plus « plaisir » (lambda négatif = privilégie poisson, plats élaborés, ingrédients plus chers)
+    const cands = [60, 30, 12, 5, 2, 0.6, 0, -1, -2.5, -5].map(lambda => { const plan = genPlan(lambda, C), costs = planCosts(plan), st = cheapestStore(costs); return { plan, costs, store: st, min: costs.perStore[st].total, lambda }; })
+      .sort((a, b) => a.min - b.min);
+    const lo = cands[0], hi = cands[cands.length - 1], mid = (lo.min + hi.min) / 2;
+    out.serre = lo; out.large = hi;
+    out.normal = cands.slice(1, -1).sort((a, b) => Math.abs(a.min - mid) - Math.abs(b.min - mid))[0] || lo;
     tierCache = out; return out;
   }
   function choosePlan(tier, store) {
@@ -1056,7 +1059,7 @@
     sh.tier = tier; sh.budget = Math.ceil(t.costs.perStore[store].total); sh.plan = JSON.parse(JSON.stringify(t.plan)); sh.store = store; sh.got = {}; sh.paid = {}; sh.step = 'menu'; save();
   }
   function buildPlan() { // recalcul après un changement (exclusion d'un ingrédient, halal…) en gardant palier, magasin et plats verrouillés
-    const sh = S.shop, C = shopC(), lambda = TIERS.find(t => t[0] === sh.tier)?.[2] ?? 2;
+    const sh = S.shop, C = shopC(), lambda = sh.plan?.lambda ?? TIERS.find(t => t[0] === sh.tier)?.[2] ?? 2;
     sh.plan = genPlan(lambda, C, sh.plan?.days); tierCache = null; save();
   }
   function planTotalsKcal(plan) {
