@@ -1052,3 +1052,23 @@ html.kb-open .sheet { transition: none; }
 .actask .soft { flex: 1 0 100%; white-space: nowrap; }
 @media (min-width: 400px) { .actask .soft { flex: 1 1 auto; } }
 .herobars .macros { font-size: 12px; line-height: 1.4; }
+/* Mesure hebdo + estimation */
+.estcard { display: flex; flex-direction: column; gap: 10px; border: 1.5px solid transparent; animation: rise .45s var(--out) both; }
+button.estcard { flex-direction: row; align-items: center; gap: 12px; text-align: left; color: var(--ink); width: 100%; }
+.estcard .ico { font-size: 26px; width: 46px; height: 46px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 18%, transparent); display: grid; place-items: center; flex: none; }
+button.estcard > span:last-child { display: flex; flex-direction: column; gap: 3px; }
+button.estcard span span { font-size: 13px; color: var(--muted); }
+.estcard.due { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
+.estcard.ok { border-color: color-mix(in srgb, #5ee3a1 40%, transparent); }
+.estcard.near { border-color: color-mix(in srgb, #ffb36b 40%, transparent); }
+.estcard.bad { border-color: color-mix(in srgb, #ff7a8a 40%, transparent); }
+.estmain { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.estmain > div { background: var(--well); border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+.estmain strong { font-family: Sora, Inter, sans-serif; font-size: 20px; }
+.estmain span { font-size: 12px; color: var(--muted); line-height: 1.35; }
+.bvtable { background: var(--well); border-radius: 16px; padding: 6px 12px; }
+.bvrow { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1.1fr; gap: 6px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 14px; align-items: center; animation: rise .4s var(--out) both; }
+.bvrow span:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+.bvrow.bvhead { display: grid; border-top: 0; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
+.bvrow:nth-child(3) { animation-delay: 40ms; } .bvrow:nth-child(4) { animation-delay: 80ms; } .bvrow:nth-child(n+5) { animation-delay: 120ms; }
+.red { color: #ff7a8a; }

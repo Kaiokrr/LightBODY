@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '72';
+  const APP_VERSION = '73';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -43,6 +43,7 @@
   const hadStep = S.shop && 'step' in S.shop;
   S.shop = Object.assign(blank().shop, S.shop || {});
   for (const cs of S.customStores || []) if (!STORES.some(x => x.id === cs.id)) STORES.push(cs);
+  setTimeout(() => { if (!S.weeklyMigrated) { migrateWeekly(); save(); render(); } }, 0);
   if (S.shop.plan) { for (const d of S.shop.plan.days) for (const m of d) if (!m.type) m.type = D.recipes.find(r => r.id === m.id)?.meal || 'repas'; if (!hadStep) S.shop.step = 'list'; if (!S.shop.tier) S.shop.tier = 'normal'; }
   // v45 : « c. à soupe » remplacée par « c. à café » ; les poids entrés à la main étaient des cuillères à café
   for (const f of Object.values(S.foods || {})) if (f.tbsp != null && f.tsp == null) { if (f.tbspSrc === 'perso') { f.tsp = f.tbsp; f.tspSrc = 'perso'; } else f.tsp = Math.round(f.tbsp / 3 * 10) / 10; delete f.tbsp; delete f.tbspSrc; }
@@ -136,6 +137,11 @@
     }
     return bf > 2 && bf < 70 ? bf : null;
   }
+  // Rythme de sèche : soit doux/normal/rapide, soit « en X semaines » (calculé pour atteindre le % visé, borné à 0,25–1 %/sem)
+  function effRate(p, w, lbm) {
+    if (p.weeksGoal > 0 && lbm && p.targetBf && w) { const tw = lbm / (1 - p.targetBf / 100); if (tw < w) return clamp(1 - Math.pow(tw / w, 1 / p.weeksGoal), 0.0025, 0.01); }
+    return p.rate || 0.005;
+  }
   function compute(pp) {
     const p = pp || S.profile, L = latest();
     const w = (pp && pp._w != null ? pp._w : L.w) ?? null;
@@ -146,9 +152,9 @@
     if (w && p.height && p.age) {
       // Avec le % de gras : Katch-McArdle (basé sur la masse maigre, plus juste). Sinon Mifflin-St Jeor (poids, taille, âge).
       bmr = lbm ? 370 + 21.6 * lbm : 10 * w + 6.25 * p.height - 5 * p.age + (p.sex === 'f' ? -161 : 5);
-      tdee = bmr * p.activity;
+      tdee = bmr * p.activity + (S.tdeeAdj || 0);
       // deficit > 0 en sèche, 0 en maintien, < 0 (surplus) en prise de masse
-      deficit = goal === 'seche' ? w * p.rate * 7700 / 7 : goal === 'masse' ? -w * (p.gainRate || 0.0025) * 7700 / 7 : 0;
+      deficit = goal === 'seche' ? w * effRate(p, w, lbm) * 7700 / 7 : goal === 'masse' ? -w * (p.gainRate || 0.0025) * 7700 / 7 : 0;
       kcal = Math.round(Math.max(tdee - deficit, bmr, p.sex === 'f' ? 1200 : 1500) / 10) * 10;
     }
     if (goal === 'masse') { if (lbm) prot = Math.round(lbm * 2.2 / 5) * 5; else if (w) prot = Math.round(w * 1.8 / 5) * 5; }
@@ -164,12 +170,156 @@
     } else if (goal === 'seche') {
       targetW = lbm && p.targetBf ? lbm / (1 - p.targetBf / 100) : null;
       toLose = targetW && w ? w - targetW : null;
-      weeks = toLose > 0 ? Math.log(targetW / w) / Math.log(1 - p.rate) : null;
+      weeks = toLose > 0 ? Math.log(targetW / w) / Math.log(1 - effRate(p, w, lbm)) : null;
     }
     const K = S.override.kcal || kcal, P = S.override.prot || prot;
     // Minimum de protéines (~1,45 g/kg de poids) : au-dessus, la journée compte comme réussie même sous la cible
     const Pmin = P && w ? Math.min(P, Math.round(w * 1.45 / 5) * 5) : P ? Math.round(P * 0.85 / 5) * 5 : null;
     return { Pmin: Pmin || Math.round((P || 130) * 0.85), goal, bmrSrc: lbm ? 'bf' : 'std', w, bf, lbm, bmr, tdee, deficit, targetW, toLose, toGain, weeks, kcalAuto: kcal, protAuto: prot, kcal: K, prot: P, K: K || 2000, P: P || 130, hasTargets: !!K };
+  }
+
+  // ---------- Mesure hebdomadaire + estimation quotidienne ----------
+  const sortedM = () => [...S.measures].sort((a, b) => a.d.localeCompare(b.d));
+  const lastMeasure = () => { const a = sortedM(); return a[a.length - 1] || null; };
+  const daysBetween = (a, b) => Math.round((parseKey(b) - parseKey(a)) / 864e5);
+  const nextMeasureDay = () => { const L = lastMeasure(); return L ? addDays(L.d, 7) : todayKey(); };
+  const measureDue = () => nextMeasureDay() <= todayKey();
+  // une mesure par semaine : pas d'autre mesure à moins de 7 jours de celle-ci
+  const canMeasureOn = k => k <= todayKey() && !S.measures.some(m => m.d !== k && Math.abs(daysBetween(m.d, k)) < 7);
+  const NEEDS = () => GOAL() === 'seche' ? ['w', 'waist', 'neck', ...(S.profile.sex === 'f' ? ['hip'] : [])] : ['w'];
+  const bfAt = d => { const L = latest(d), p = S.profile; return bodyFat(p.sex, p.height, L.waist, L.neck, L.hip); };
+  // Bilan énergétique entre une mesure et une date : ce que tu as mangé − ce que tu as dépensé
+  function energyBetween(from, to, C) {
+    let D = 0, n = 0, skipped = 0, intake = 0, burnSum = 0;
+    for (let k = from; k < to; k = addDays(k, 1)) {
+      const t = totals(k);
+      if (!t.n) { skipped++; continue; }
+      const dc = dayC(k, C), burn = dc.act ? dc.act.base + dc.act.counted : C.tdee;
+      D += t.kcal - burn; intake += t.kcal; burnSum += burn; n++;
+    }
+    return { D, n, skipped, intake, burnSum };
+  }
+  const fatShare = (goal, D) => D < 0 ? 1 : goal === 'masse' ? 0.5 : 0.75;
+  function estimate(C) {
+    const L = lastMeasure(); if (!L || L.w == null || !C.tdee) return null;
+    const today = todayKey(), el = daysBetween(L.d, today), goal = C.goal;
+    const e = energyBetween(L.d, today, C);
+    const dW = e.D < 0 ? e.D / 7700 : e.D / 7000, dF = dW * fatShare(goal, e.D);
+    const perDay = goal === 'seche' ? -C.deficit / 7700 : goal === 'masse' ? -C.deficit / 7000 : 0, exp = perDay * e.n;
+    const bf0 = bfAt(L.d), fm0 = bf0 != null ? L.w * bf0 / 100 : null;
+    const w = L.w + dW, fm = fm0 != null ? fm0 + dF : null, bf = fm != null ? fm / w * 100 : null;
+    let st = null;
+    if (e.n) {
+      if (goal === 'seche') { const r = exp ? dW / exp : 0; st = r >= 0.8 ? 'ok' : r >= 0.4 ? 'near' : 'bad'; }
+      else if (goal === 'masse') { const r = exp ? dW / exp : 0; st = r >= 0.6 && r <= 1.6 ? 'ok' : r >= 0.3 && r <= 2.2 ? 'near' : 'bad'; }
+      else { const wk = Math.abs(dW) / Math.max(e.n, 1) * 7; st = wk <= 0.25 ? 'ok' : wk <= 0.5 ? 'near' : 'bad'; }
+    }
+    return { L, el, ...e, dW, dF, exp, w, bf, bf0, fm, st, next: nextMeasureDay() };
+  }
+  const ST_TXT = { ok: ['✓', 'dans les temps'], near: ['≈', 'un peu à côté'], bad: ['✗', 'pas dans le rythme'] };
+  function estimateHtml(C, compact) {
+    const E = estimate(C);
+    if (!S.measures.length) return `<button class="card estcard due" data-act="measure" data-arg="${todayKey()}"><span class="ico">📏</span><span><b>Fais ta mesure de départ</b><span>${GOAL() === 'seche' ? 'Poids, tour de taille et tour de cou' : 'Ton poids'} : c’est la base pour suivre ta progression chaque semaine.</span></span></button>`;
+    if (measureDue()) return `<button class="card estcard due" data-act="measure" data-arg="${todayKey()}"><span class="ico">📏</span><span><b>C’est le jour de ta mesure</b><span>Le matin, à jeun, après être passé aux toilettes. Ensuite : ton bilan de la semaine.</span></span></button>`;
+    if (!E) return '';
+    const left = daysBetween(todayKey(), E.next), g = C.goal;
+    const fat = Math.abs(E.dF) >= 0.05 ? `${E.dF < 0 ? '−' : '+'}${fmt(Math.abs(E.dF), 1)} kg de gras` : 'gras stable';
+    const expTxt = g === 'maintien' ? 'objectif : stable' : `prévu ${E.exp < 0 ? '−' : '+'}${fmt(Math.abs(E.exp), 1)} kg`;
+    return `<div class="card estcard ${E.st || ''}">
+      <div class="row"><b>Estimation du jour</b><span class="muted">mesure dans ${left} j</span></div>
+      ${E.n ? `<div class="estmain"><div><strong>${E.bf != null ? fmt(E.bf, 1) + ' %' : fmt(E.w, 1) + ' kg'}</strong><span>${E.bf != null ? `de gras · ~${fmt(E.w, 1)} kg` : 'poids estimé'}</span></div>
+        <div><strong class="${E.st === 'ok' ? 'green' : E.st === 'bad' ? 'red' : 'orange'}">${ST_TXT[E.st][0]} ${E.dW < 0 ? '−' : '+'}${fmt(Math.abs(E.dW), 1)} kg</strong><span>${g === 'masse' ? `dont ${fat}` : fat} · ${expTxt}</span></div></div>
+        ${compact ? '' : `<p class="hint" style="margin:0">Depuis ta mesure du ${esc(shortDate(E.L.d))} : ${E.n} jour${E.n > 1 ? 's' : ''} comptés${E.skipped ? `, ${E.skipped} sans journal (pas comptés)` : ''}. ${ST_TXT[E.st][1][0].toUpperCase() + ST_TXT[E.st][1].slice(1)} d’après ce que tu as mangé. C’est une estimation : la vraie réponse, c’est la mesure.</p>`}`
+      : `<p class="soft" style="margin:0">Remplis ton journal : chaque journée complète affine l’estimation jusqu’à ta prochaine mesure (dans ${left} j).</p>`}
+    </div>`;
+  }
+  // Bilan de la semaine : comparaison avec la mesure précédente, réel vs estimé, conseil
+  function weeklyBilan(prev, cur) {
+    const C = compute(), g = C.goal, days = daysBetween(prev.d, cur.d), e = energyBetween(prev.d, cur.d, C);
+    const bfA = bfAt(prev.d), bfB = bfAt(cur.d), La = latest(prev.d), Lb = latest(cur.d);
+    const dW = cur.w != null && La.w != null ? cur.w - La.w : null;
+    const fmA = bfA != null && La.w ? La.w * bfA / 100 : null, fmB = bfB != null && Lb.w ? Lb.w * bfB / 100 : null;
+    const pred = e.D < 0 ? e.D / 7700 : e.D / 7000;
+    const wkRate = dW != null && La.w ? dW / La.w / days * 7 : null; // part du poids par semaine
+    let realTdee = null, adj = 0, verdict = 'ok', msg = '', tips = [];
+    if (dW != null && e.n >= 4) realTdee = e.intake / e.n - dW * (dW < 0 ? 7700 : 7000) / days;
+    const model = e.n ? e.burnSum / e.n : C.tdee;
+    if (g === 'seche') {
+      const want = S.profile.rate || 0.005;
+      if (wkRate == null) verdict = 'na';
+      else if (-wkRate > Math.max(want * 1.6, 0.01)) { verdict = 'fast'; msg = 'Tu perds trop vite : risque de perdre du muscle et d’être à plat.'; adj = 150; }
+      else if (-wkRate < want * 0.5) { verdict = 'slow'; msg = 'Ça avance moins vite que prévu.'; adj = -150; }
+      else msg = 'Rythme bon : continue comme ça.';
+      if (fmA != null && fmB != null && La.w && Lb.w) { const dL = (Lb.w - fmB) - (La.w - fmA); if (dL < -0.5 * days / 7) tips.push('Ta masse maigre baisse : vise ta cible de protéines tous les jours et garde des séances lourdes.'); }
+      if (dW != null && Math.abs(dW) < 0.2 && Lb.waist != null && La.waist != null && Lb.waist - La.waist <= -0.5) tips.push('Poids stable mais tour de taille en baisse : tu perds du gras et gagnes du muscle, c’est très bien.');
+    } else if (g === 'masse') {
+      const want = S.profile.gainRate || 0.0025;
+      if (wkRate == null) verdict = 'na';
+      else if (wkRate > Math.max(want * 1.8, 0.0075)) { verdict = 'fast'; msg = 'Tu prends trop vite : une bonne partie risque d’être du gras.'; adj = -150; }
+      else if (wkRate < want * 0.4) { verdict = 'slow'; msg = 'Tu ne prends presque pas : il faut manger un peu plus.'; adj = 150; }
+      else msg = 'Rythme bon : continue comme ça.';
+      if (Lb.waist != null && La.waist != null && Lb.waist - La.waist >= 1) tips.push('Ton tour de taille monte vite : ralentis un peu le surplus.');
+    } else {
+      if (dW == null) verdict = 'na';
+      else if (Math.abs(dW / days * 7) > 0.5) { verdict = dW > 0 ? 'fast' : 'slow'; msg = dW > 0 ? 'Tu prends du poids : on réduit un peu.' : 'Tu perds du poids : on remonte un peu.'; adj = dW > 0 ? -100 : 100; }
+      else msg = 'Poids stable : parfait pour un maintien.';
+    }
+    // si on a assez de journées, la vraie dépense remplace la règle simple
+    if (realTdee != null && verdict !== 'ok' && verdict !== 'na') {
+      const ratePlan = g === 'seche' ? -C.deficit : g === 'masse' ? -C.deficit : 0;
+      const wantK = realTdee + ratePlan; adj = clamp(Math.round((wantK - C.K) / 50) * 50, -250, 250) || adj; // une semaine de mesure reste bruitée : on corrige par petits pas
+    }
+    if (e.n < 4) tips.push(`Seulement ${e.n} jour${e.n > 1 ? 's' : ''} de journal sur ${days} : l’estimation est peu fiable. Note tout pour un bilan précis.`);
+    return { d: cur.d, prev: prev.d, days, dW, wkRate, bfA, bfB, fmA, fmB, waistA: La.waist, waistB: Lb.waist, wA: La.w, wB: Lb.w, pred, n: e.n, realTdee, model, verdict, msg, tips, adj, K: C.K, applied: null };
+  }
+  const nearPhoto = d => { for (const o of [0, -1, 1, -2, 2]) { const k = addDays(d, o); if ((S.photos[k] || {}).front || (S.photos[k] || {}).side) return k; } return null; };
+  function openBilan(b) {
+    const row = (l, a, c, u, dec = 1, good) => { if (a == null && c == null) return ''; const R = v => v == null ? v : Math.round(v * 10 ** dec) / 10 ** dec; a = R(a); c = R(c); const d = a != null && c != null ? R(c - a) : null;
+      return `<div class="bvrow"><span>${l}</span><span>${a != null ? fmt(a, dec) : '–'}</span><span>${c != null ? fmt(c, dec) : '–'}</span><span class="${d == null ? '' : (good === 'down' ? d < 0 : good === 'up' ? d > 0 : Math.abs(d) < 0.3) ? 'green' : 'orange'}">${d != null ? (d > 0 ? '+' : d < 0 ? '−' : '') + fmt(Math.abs(d), dec) + ' ' + u : ''}</span></div>`; };
+    const g = GOAL(), lbA = b.fmA != null ? b.wA - b.fmA : null, lbB = b.fmB != null ? b.wB - b.fmB : null;
+    const pa = nearPhoto(b.prev), pb = nearPhoto(b.d);
+    openSheet(`<h3>Bilan de la semaine</h3>
+      <p class="soft" style="margin:0">Du ${esc(shortDate(b.prev))} au ${esc(shortDate(b.d))} · ${b.days} jours</p>
+      <div class="bvtable"><div class="bvrow bvhead"><span></span><span>Avant</span><span>Après</span><span>Écart</span></div>
+        ${row('Poids', b.wA, b.wB, 'kg', 1, g === 'masse' ? 'up' : g === 'seche' ? 'down' : null)}
+        ${row('Tour de taille', b.waistA, b.waistB, 'cm', 1, g === 'masse' ? null : 'down')}
+        ${row('% de gras', b.bfA, b.bfB, 'pts', 1, g === 'masse' ? null : 'down')}
+        ${row('Masse grasse', b.fmA, b.fmB, 'kg', 1, 'down')}
+        ${row('Masse maigre', lbA, lbB, 'kg', 1, 'up')}</div>
+      ${pa && pb && pa !== pb ? `<button class="btn" data-bvphoto="${pa}|${pb}">📸 Comparer les photos</button>` : ''}
+      ${b.dW != null ? `<p class="soft" style="margin:0">Estimé d’après ton journal : <b>${b.pred < 0 ? '−' : '+'}${fmt(Math.abs(b.pred), 1)} kg</b> · réel : <b>${b.dW < 0 ? '−' : '+'}${fmt(Math.abs(b.dW), 1)} kg</b>${b.realTdee ? `<br>Ta dépense réelle semble être <b>~${fmt(Math.round(b.realTdee / 10) * 10)} kcal/jour</b> (l’appli comptait ~${fmt(Math.round(b.model / 10) * 10)}).` : ''}</p>` : ''}
+      <div class="verdict ${b.verdict === 'ok' ? 'ok' : b.verdict === 'na' ? 'near' : 'bad'}"><b>${b.verdict === 'na' ? 'Pas assez de mesures' : b.msg}</b>${b.adj ? `<span>Conseil : ta cible passe de ${fmt(b.K)} à <b>${fmt(b.K + b.adj)} kcal</b> (${b.adj > 0 ? '+' : '−'}${fmt(Math.abs(b.adj))}).</span>` : ''}</div>
+      ${b.tips.map(t => `<p class="hint" style="margin:0">💡 ${esc(t)}</p>`).join('')}
+      ${b.adj && b.applied == null ? `<div class="grid2"><button class="btn" data-bv="keep">Garder ${fmt(b.K)}</button><button class="btn primary" data-bv="apply">Appliquer ${fmt(b.K + b.adj)}</button></div>`
+        : b.applied != null ? `<p class="hint" style="margin:0">${b.applied ? 'Changement appliqué.' : 'Tu as gardé ta cible.'}</p><button class="btn primary" data-close>OK</button>` : '<button class="btn primary" data-close>OK</button>'}`);
+    $('#sheet').classList.add('tall');
+    $('#sheetBody').onclick = e => {
+      const ph = e.target.closest('[data-bvphoto]'); if (ph) { const [a, c] = ph.dataset.bvphoto.split('|'); return openCompare('front', a, c); }
+      const x = e.target.closest('[data-bv]'); if (!x) return;
+      const stored = (S.bilans || []).find(y => y.d === b.d);
+      if (x.dataset.bv === 'apply') { S.tdeeAdj = (S.tdeeAdj || 0) + b.adj; if (stored) stored.applied = true; toast(`Nouvelle cible : ${fmt(b.K + b.adj)} kcal`); }
+      else { if (stored) stored.applied = false; toast('Cible gardée'); }
+      save(); closeSheet(); render();
+    };
+  }
+  function bilansHtml() {
+    const bs = (S.bilans || []).slice().reverse();
+    if (!bs.length) return '';
+    return `<div class="sec"><h2>Bilans de la semaine</h2></div><ul class="list">${bs.slice(0, 12).map(b => `<li><button class="item" data-act="bilan" data-arg="${b.d}"><div class="info"><div class="name">Semaine du ${esc(shortDate(b.prev))}</div>
+      <div class="sub">${b.dW != null ? `${b.dW < 0 ? '−' : '+'}${fmt(Math.abs(b.dW), 1)} kg` : ''}${b.bfA != null && b.bfB != null ? ` · ${fmt(b.bfA, 1)} → ${fmt(b.bfB, 1)} %` : ''}</div></div>
+      <span class="val ${b.verdict === 'ok' ? 'green' : b.verdict === 'na' ? '' : 'orange'}">${b.verdict === 'ok' ? '✓ bon rythme' : b.verdict === 'fast' ? 'trop vite' : b.verdict === 'slow' ? 'trop lent' : '—'}</span></button></li>`).join('')}</ul>`;
+  }
+  // Ancienne façon (une mesure par jour) : on garde une mesure par semaine, la plus récente, complétée par les autres valeurs de la semaine
+  function migrateWeekly() {
+    if (S.weeklyMigrated) return; S.weeklyMigrated = true;
+    const a = sortedM(); if (a.length < 2) return;
+    const keep = []; let cur = null;
+    for (let i = a.length - 1; i >= 0; i--) {
+      const m = a[i];
+      if (!cur || daysBetween(m.d, cur.d) >= 7) { cur = { ...m }; keep.push(cur); }
+      else for (const k of ['w', 'waist', 'neck', 'hip']) if (cur[k] == null && m[k] != null) cur[k] = m[k];
+    }
+    if (keep.length !== a.length) { S.measuresOld = a; S.measures = keep.reverse(); }
   }
 
   // ---------- Bilan corporel (IMC + % de gras) et objectif ----------
@@ -233,7 +383,7 @@
   function dayC(k, C) {
     if (C.dayK === k) return C;
     if (!hasActivity(k) || S.override.kcal || !C.bmr || !C.w) return { ...C, dayK: k, act: null };
-    const base = C.bmr * 1.2, ak = activityKcal(k, C.w);
+    const base = C.bmr * 1.2 + (S.tdeeAdj || 0), ak = activityKcal(k, C.w);
     const floor = Math.max(C.bmr, S.profile.sex === 'f' ? 1200 : 1500);
     const K = Math.round(Math.max(base + ak.counted - C.deficit, floor) / 10) * 10;
     return { ...C, K, kcal: K, dayK: k, act: { base, ...ak, deficit: C.deficit } };
@@ -1321,6 +1471,7 @@
         </div>
         ${activityCard(day, C)}
       </div>
+      ${estimateHtml(C, true)}
       ${photoNudge()}
       <div class="actrow">
         <button class="cta" data-act="scan">${ico('scan', 22)}Scanner</button>
@@ -2263,7 +2414,7 @@
     const circ = 2 * Math.PI * 42;
     $('#view-progress').innerHTML = `
       <div class="vhead"><div><div class="title">Progrès</div><div class="subtitle">${S.measures.length ? `Dernière mesure : ${esc(dayLabel([...S.measures].sort((a, b) => b.d.localeCompare(a.d))[0].d).toLowerCase())}` : 'Aucune mesure pour l’instant'}</div></div>
-        <button class="btn primary sm" data-act="measure" data-arg="${todayKey()}">${ico('plus', 18)}Mesure</button></div>
+        ${measureDue() ? `<button class="btn primary sm" data-act="measure" data-arg="${todayKey()}">${ico('plus', 18)}${S.measures.length ? 'Mesure' : 'Départ'}</button>` : `<button class="btn sm" data-act="measure" data-arg="${todayKey()}">${ico('clock', 16)}Dans ${daysBetween(todayKey(), nextMeasureDay())} j</button>`}</div>
       <div class="card hero">
         <div class="ringbox">
           <div class="ring"><svg viewBox="0 0 100 100" role="img" aria-label="${C.bf != null ? fmt(C.bf, 1) + ' % de gras' : 'pas encore estimé'}"><circle class="t" cx="50" cy="50" r="42"/><circle class="b" cx="50" cy="50" r="42" stroke-dasharray="${circ}" stroke-dashoffset="${circ * (1 - ringPct)}"/></svg>
@@ -2287,17 +2438,22 @@
         ${G !== 'seche' && C.bf != null ? `<p class="hint">% de gras : ${fmt(C.bf, 1)} %. ${G === 'masse' ? 'Surveille-le : s’il monte trop, l’appli te le dira.' : ''}</p>` : ''}
         ${C.bf != null ? '<p class="hint">Estimation US Navy (±3–4 points) : regarde surtout la tendance.</p>' : ''}
       </div>
+      ${estimateHtml(C)}
+      ${bilansHtml()}
       <div class="seg progseg"><button type="button" class="${progTab === 'charts' ? 'on' : ''}" data-act="progtab" data-arg="charts">Courbes</button><button type="button" class="${progTab === 'list' ? 'on' : ''}" data-act="progtab" data-arg="list">Mesures</button></div>
       ${progTab === 'charts' ? `
       <div class="card"><div class="row"><h3>Tour de taille</h3><span class="muted">l'indicateur clé</span></div><div class="chart" id="waistChart"></div></div>
-      <div class="card"><div class="row"><h3>Poids</h3><span class="muted">moyenne 7 jours</span></div><div class="chart" id="weightChart"></div></div>` : `
+      <div class="card"><div class="row"><h3>Poids</h3><span class="muted">pointillés : estimation</span></div><div class="chart" id="weightChart"></div></div>
+      ${C.goal === 'seche' ? '<div class="card"><div class="row"><h3>% de gras</h3><span class="muted">pointillés : estimation</span></div><div class="chart" id="bfChart"></div></div>' : ''}` : `
       <ul class="list mlist">${[...S.measures].sort((a, b) => b.d.localeCompare(a.d)).slice(0, 20).map(x => `
         <li><button class="item" data-act="measure" data-arg="${x.d}"><div class="info"><div class="name" style="text-transform:capitalize">${esc(shortDay(x.d))}</div>
           <div class="sub">${[x.waist != null ? `tour de taille ${fmt(x.waist, 1)} cm` : '', x.neck != null ? `tour de cou ${fmt(x.neck, 1)} cm` : '', x.hip != null ? `tour de hanches ${fmt(x.hip, 1)} cm` : ''].filter(Boolean).join(' · ') || '—'}</div></div>
           <span class="val">${x.w != null ? fmt(x.w, 1) + ' kg' : ''}</span></button></li>`).join('') || '<li class="empty">Aucune mesure pour l’instant.</li>'}</ul>`}`;
     if (progTab !== 'charts') return;
     drawChart($('#waistChart'), S.measures.filter(x => x.waist != null).map(x => ({ d: x.d, v: x.waist })), 'cm', false);
-    drawChart($('#weightChart'), S.measures.filter(x => x.w != null).map(x => ({ d: x.d, v: x.w })), 'kg', true);
+    const E = estimate(C);
+    drawChart($('#weightChart'), S.measures.filter(x => x.w != null).map(x => ({ d: x.d, v: x.w })), 'kg', false, E && E.n ? [{ d: E.L.d, v: E.L.w }, { d: todayKey(), v: E.w }] : null);
+    if ($('#bfChart')) drawChart($('#bfChart'), sortedM().map(x => ({ d: x.d, v: bfAt(x.d) })).filter(x => x.v != null), '%', false, E && E.n && E.bf != null ? [{ d: E.L.d, v: E.bf0 }, { d: todayKey(), v: E.bf }] : null);
   }
 
   function renderProfile(C) {
@@ -2322,7 +2478,7 @@
         <div class="grid3">
           <label class="f">Âge<input id="pAge" type="number" inputmode="numeric" value="${p.age ?? ''}"></label>
           <label class="f">Taille (cm)<input id="pHeight" type="number" inputmode="numeric" value="${p.height ?? ''}"></label>
-          <label class="f">Poids (kg)<input id="pWeight" type="number" inputmode="decimal" step="any" value="${p._w ?? latest().w ?? ''}"></label>
+          <label class="f">Poids (kg)<input id="pWeight" type="number" inputmode="decimal" step="any" value="${p._w ?? latest().w ?? ''}" ${S.measures.length ? 'readonly title="Se met à jour avec ta mesure de la semaine"' : ''}></label>
         </div>
         <div class="f"><span class="soft">Ton objectif</span><div class="seg">${segBtns('pgoal', p.goal || 'seche', [['seche', 'Sèche', 'perdre du gras'], ['maintien', 'Maintien', 'garder'], ['masse', 'Prise de masse', 'muscle']])}</div></div>
         <div class="grid2">
@@ -2331,7 +2487,9 @@
         </div>
         ${(p.goal || 'seche') !== 'seche' ? '<p class="hint">Pas besoin du % de gras pour ton objectif : poids, taille, âge et activité suffisent. Les mensurations (Progrès) restent utiles pour surveiller le gras.</p>' : '<p class="hint">En sèche, ajoute tour de taille et tour de cou dans Progrès : le % de gras affine tes protéines et ton poids cible.</p>'}
         <div class="f"><span class="soft">Activité</span><div class="seg">${segBtns('pact', p.activity, [[1.2, 'Sédent.'], [1.375, 'Léger'], [1.55, 'Modéré'], [1.725, 'Élevé']])}</div></div>
-        ${(p.goal || 'seche') === 'seche' ? `<div class="f"><span class="soft">Rythme de perte</span><div class="seg">${segBtns('prate', p.rate, [[0.0025, 'Doux', '−0,25 %/sem'], [0.005, 'Normal', '−0,5 %/sem'], [0.0075, 'Rapide', '−0,75 %/sem']])}</div></div>`
+        ${(p.goal || 'seche') === 'seche' ? `<div class="f"><span class="soft">Rythme de perte</span><div class="seg">${segBtns('prate', p.weeksGoal ? '' : p.rate, [[0.0025, 'Doux', '−0,25 %/sem'], [0.005, 'Normal', '−0,5 %/sem'], [0.0075, 'Rapide', '−0,75 %/sem']])}</div></div>
+          <label class="f">Ou en un nombre de semaines<input id="pWeeks" type="number" inputmode="numeric" min="2" max="52" placeholder="ex : 8" value="${p.weeksGoal || ''}"></label>
+          ${p.weeksGoal && C.lbm && p.targetBf ? `<p class="hint" style="margin:-6px 0 0">${(() => { const r = effRate(p, C.w, C.lbm), raw = C.w && C.targetW ? 1 - Math.pow(C.targetW / C.w, 1 / p.weeksGoal) : r; return raw > 0.01 ? `⚠️ Trop rapide pour ${p.weeksGoal} semaines : rythme limité à −1 %/sem, il faudra plutôt ~${fmt(Math.ceil(Math.log(C.targetW / C.w) / Math.log(0.99)))} semaines.` : `Rythme calculé : −${fmt(r * 100, 2)} % du poids par semaine (≈ −${fmt(C.w * r, 2)} kg/sem).`; })()}</p>` : p.weeksGoal ? '<p class="hint" style="margin:-6px 0 0">Il faut ton % de gras (mesure de départ) et un % visé pour calculer le rythme.</p>' : ''}`
           : (p.goal || 'seche') === 'masse' ? `<div class="f"><span class="soft">Rythme de prise</span><div class="seg">${segBtns('pgrate', p.gainRate || 0.0025, [[0.0025, 'Lent', '+0,25 %/sem · peu de gras'], [0.005, 'Normal', '+0,5 %/sem']])}</div></div>` : ''}
         <div class="f"><span class="soft">Protéines</span><div class="seg">${segBtns('pprot', p.protLevel || 'standard', [['standard', 'Standard', C.lbm ? '2,2 g/kg maigre' : '1,8 g/kg'], ['modere', 'Modéré', '1,6 g/kg de poids']])}</div></div>
         <div class="grid2"><button class="btn ghost" type="button" data-act="discard">Annuler</button><button class="btn primary" type="submit">Enregistrer</button></div>
@@ -2355,20 +2513,20 @@
 
   // ---------- Graphiques ----------
   const charts = new Map();
-  function drawChart(el, pts, unit, smooth) { if (!el) return; charts.set(el, { pts, unit, smooth }); ro.observe(el); paintChart(el); }
+  function drawChart(el, pts, unit, smooth, est) { if (!el) return; charts.set(el, { pts, unit, smooth, est }); ro.observe(el); paintChart(el); }
   function paintChart(el) {
     const c = charts.get(el); if (!c || !el.isConnected) return;
-    const { unit, smooth } = c;
+    const { unit, smooth } = c, est = c.est && c.est[1].d > c.est[0].d ? c.est : null;
     const pts = [...c.pts].sort((a, b) => a.d.localeCompare(b.d));
-    if (pts.length < 2) { el.innerHTML = `<div class="nodata">${pts.length ? 'Encore une mesure pour voir la courbe' : 'Aucune mesure pour l’instant'}</div>`; return; }
+    if (pts.length < 2 && !(pts.length && est)) { el.innerHTML = `<div class="nodata">${pts.length ? 'Encore une mesure pour voir la courbe' : 'Aucune mesure pour l’instant'}</div>`; return; }
     const W = el.clientWidth || 300, H = el.clientHeight || 150, padL = 36, padR = 8, padT = 10, padB = 22;
-    const t = pts.map(p => parseKey(p.d).getTime());
+    const t = pts.map(p => parseKey(p.d).getTime()), te = est ? est.map(p => parseKey(p.d).getTime()) : [];
     const avg = pts.map((p, i) => { const w = pts.filter((q, j) => t[j] <= t[i] && t[j] > t[i] - 7 * 864e5); return w.reduce((s, q) => s + q.v, 0) / w.length; });
-    const vs = pts.map(p => p.v);
-    let lo = Math.min(...vs), hi = Math.max(...vs);
+    const vs = pts.map(p => p.v), all = [...vs, ...(est ? est.map(p => p.v) : [])];
+    let lo = Math.min(...all), hi = Math.max(...all);
     if (hi - lo < 2) { const mid = (hi + lo) / 2; lo = mid - 1; hi = mid + 1; }
     const span = hi - lo; lo -= span * .1; hi += span * .1;
-    const t0 = t[0], t1 = t[t.length - 1] === t0 ? t0 + 1 : t[t.length - 1];
+    const tEnd = Math.max(t[t.length - 1], ...te), t0 = t[0], t1 = tEnd === t0 ? t0 + 1 : tEnd;
     const X = x => padL + (x - t0) / (t1 - t0) * (W - padL - padR), Y = v => padT + (1 - (v - lo) / (hi - lo)) * (H - padT - padB);
     const main = smooth ? avg : vs;
     const line = main.map((v, i) => `${i ? 'L' : 'M'}${X(t[i]).toFixed(1)},${Y(v).toFixed(1)}`).join('');
@@ -2380,9 +2538,11 @@
       <path d="${line}L${X(t[t.length - 1])},${H - padB}L${X(t[0])},${H - padB}Z" fill="url(#${id})"/>
       ${smooth ? vs.map((v, i) => `<circle cx="${X(t[i])}" cy="${Y(v)}" r="2.5" fill="#8f84ad" opacity=".6"/>`).join('') : ''}
       <path d="${line}" fill="none" stroke="#b38bff" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+      ${pts.length > 1 ? vs.map((v, i) => `<circle cx="${X(t[i])}" cy="${Y(v)}" r="3.5" fill="#b38bff"/>`).join('') : ''}
+      ${est ? `<path d="M${X(te[0]).toFixed(1)},${Y(est[0].v).toFixed(1)}L${X(te[1]).toFixed(1)},${Y(est[1].v).toFixed(1)}" stroke="#5ee3a1" stroke-width="2" stroke-dasharray="5 5" fill="none"/><circle cx="${X(te[1])}" cy="${Y(est[1].v)}" r="4" fill="none" stroke="#5ee3a1" stroke-width="2"/>` : ''}
       <circle cx="${X(t[t.length - 1])}" cy="${Y(main[main.length - 1])}" r="4.5" fill="#b38bff" stroke="#150f22" stroke-width="2"/>
       <text x="${padL}" y="${H - 4}" fill="#8f84ad" font-size="11">${dl(pts[0].d)}</text>
-      <text x="${W - padR}" y="${H - 4}" fill="#8f84ad" font-size="11" text-anchor="end">${dl(pts[pts.length - 1].d)} · ${fmt(main[main.length - 1], 1)} ${unit}</text></svg>`;
+      <text x="${W - padR}" y="${H - 4}" fill="#8f84ad" font-size="11" text-anchor="end">${est ? `estimé auj. ${fmt(est[1].v, 1)} ${unit}` : `${dl(pts[pts.length - 1].d)} · ${fmt(main[main.length - 1], 1)} ${unit}`}</text></svg>`;
   }
   const ro = new ResizeObserver(es => es.forEach(e => paintChart(e.target)));
 
@@ -2391,6 +2551,7 @@
     scan: () => { stockMode = false; scanHook = null; openScanner(); }, search: () => { stockMode = false; openSearch(); }, manual: () => { stockMode = false; manualForm({}); },
     scanstock: () => { stockMode = true; scanHook = null; openScanner(); }, searchstock: () => { stockMode = true; openSearch(); }, manualstock: () => { stockMode = true; manualForm({}); },
     measure: k => openMeasure(k),
+    bilan: d => { const b = (S.bilans || []).find(x => x.d === d); if (b) openBilan(b); },
     progtab: v => { progTab = v; render(); },
     foodsort: v => { foodSort = v; render(); },
     foodcat: v => { const back = v === 'tous'; foodCat = v; foodQual = 'tous'; if (back) foodQuery = ''; document.activeElement?.blur?.(); window.scrollTo(0, 0); render(); fixNav(); slideView(back ? 'slide-r' : 'slide-l'); },
@@ -2454,7 +2615,7 @@
     shopshare: () => shareShopList(),
     psex: v => { draft().sex = v; render(); },
     pact: v => { draft().activity = Number(v); render(); },
-    prate: v => { draft().rate = Number(v); render(); },
+    prate: v => { const d = draft(); d.rate = Number(v); d.weeksGoal = null; render(); },
     pgrate: v => { draft().gainRate = Number(v); render(); },
     pgoal: v => { draft().goal = v; render(); },
     pprot: v => { draft().protLevel = v; render(); },
@@ -2496,6 +2657,7 @@
     if ($('#pWeight')) target._w = num($('#pWeight').value);
     if ($('#pTargetBf')) target.targetBf = num($('#pTargetBf').value);
     if ($('#pTargetW')) target.targetW = num($('#pTargetW').value);
+    if ($('#pWeeks')) target.weeksGoal = num($('#pWeeks').value) ? clamp(Math.round(num($('#pWeeks').value)), 2, 52) : null;
   }
   function draft() { if (!profDraft) profDraft = { ...S.profile }; readProfileForm(profDraft); return profDraft; }
   document.addEventListener('submit', e => {
@@ -2514,7 +2676,7 @@
     }
     if (id === 'profileForm') {
       const d = { ...draft() }, w = d._w; delete d._w;
-      if (w != null && w !== latest().w) { let m = S.measures.find(x => x.d === todayKey()); if (!m) { m = { d: todayKey() }; S.measures.push(m); } m.w = w; }
+      if (w != null && !S.measures.length) S.measures.push({ d: todayKey(), w });
       S.profile = d; profDraft = null; save(); render(); toastUndo('Profil enregistré');
     }
     if (id === 'overrideForm') { S.override = { kcal: num($('#oKcal').value), prot: num($('#oProt').value) }; save(); render(); toastUndo('Objectifs mis à jour'); }
@@ -2532,7 +2694,7 @@
     if (e.target.id === 'sMix') { S.shop.mode = e.target.checked ? 'mix' : 'single'; save(); render(); return; }
     if (['sFridge', 'sPantry'].includes(e.target.id)) { readShopForm(); save(); render(); return; }
     if (['sHalal', 'sPork'].includes(e.target.id)) { readShopForm(); if (S.shop.plan) buildPlan(); save(); render(); toast(S.shop.halal ? 'Viande halal, sans porc' : S.shop.pork ? 'Porc inclus' : 'Sans porc'); return; }
-    if (!['pAge', 'pHeight', 'pWeight'].includes(e.target.id)) return;
+    if (!['pAge', 'pHeight', 'pWeight', 'pWeeks', 'pTargetBf'].includes(e.target.id)) return;
     setTimeout(() => { const id = document.activeElement?.id; draft(); render(); if (id) $('#' + id)?.focus(); }, 0);
   });
   document.addEventListener('change', async e => {
@@ -2634,8 +2796,17 @@
   }
   function openMeasure(k) {
     const m = S.measures.find(x => x.d === k) || {}, f = S.profile.sex === 'f';
+    if (!m.d && !canMeasureOn(k)) {
+      const L = lastMeasure(), nx = nextMeasureDay(), left = daysBetween(todayKey(), nx);
+      return openSheet(`<h3>Une mesure par semaine</h3>
+        <p class="soft">Le poids bouge de ±1 kg d’un jour à l’autre (eau, sel, repas) : une mesure tous les 7 jours montre la vraie évolution.</p>
+        <div class="verdict near"><b>Prochaine mesure : ${esc(longDay(nx))}</b><span>${left > 0 ? `dans ${left} jour${left > 1 ? 's' : ''}` : 'aujourd’hui'}. En attendant, l’estimation du jour te dit si tu es dans le rythme.</span></div>
+        ${L ? `<button class="btn" data-act="measure" data-arg="${L.d}">Corriger la mesure du ${esc(shortDate(L.d))}</button>` : ''}
+        <button class="btn primary" data-close>OK</button>`);
+    }
+    const need = NEEDS(), first = !S.measures.length || (m.d && sortedM()[0].d === m.d);
     openSheet(`
-      <div><h3>Mesure du ${esc(longDay(k))}</h3><p class="soft">Laisse vide ce que tu n’as pas mesuré.</p></div>
+      <div><h3>${first ? 'Mesure de départ' : m.d ? `Mesure du ${esc(longDay(k))}` : 'Mesure de la semaine'}</h3><p class="soft">${GOAL() === 'seche' ? 'Poids, tour de taille et tour de cou : ils donnent ton % de gras.' : 'Ton poids suffit. Le tour de taille est conseillé pour surveiller le gras.'}</p></div>
       <form id="mEdit" class="grid2" style="gap:12px">
         <label class="f">Poids (kg)<input id="xW" type="number" step="any" inputmode="decimal" value="${m.w ?? ''}"></label>
         <label class="f">Tour de taille (cm)<input id="xWaist" type="number" step="any" inputmode="decimal" value="${m.waist ?? ''}"></label>
@@ -2648,9 +2819,17 @@
     $('#mEdit').addEventListener('submit', ev => {
       ev.preventDefault(); ev.stopPropagation();
       const vals = { w: num($('#xW').value), waist: num($('#xWaist').value), neck: num($('#xNeck').value), hip: $('#xHip') ? num($('#xHip').value) : (m.hip ?? null) };
+      const miss = need.filter(x => vals[x] == null);
+      if (miss.length) return toast(`Il manque : ${miss.map(x => ({ w: 'poids', waist: 'tour de taille', neck: 'tour de cou', hip: 'hanches' })[x]).join(', ')}`);
+      const isNew = !m.d;
       S.measures = S.measures.filter(x => x.d !== k);
-      if (Object.values(vals).some(v => v != null)) S.measures.push({ d: k, ...vals });
-      save(); closeSheet(); render(); toastUndo('Mesure enregistrée');
+      S.measures.push({ d: k, ...vals });
+      const a = sortedM(), i = a.findIndex(x => x.d === k), prev = a[i - 1];
+      S.bilans = (S.bilans || []).filter(b => b.d !== k);
+      let b = null;
+      if (prev) { b = weeklyBilan(prev, a[i]); S.bilans.push(b); S.bilans.sort((x, y) => x.d.localeCompare(y.d)); }
+      save(); closeSheet(); render();
+      if (b && isNew) setTimeout(() => openBilan(b), 350); else toastUndo(isNew ? 'Mesure de départ enregistrée' : 'Mesure corrigée');
     });
     $('#xDel')?.addEventListener('click', () => { S.measures = S.measures.filter(x => x.d !== k); save(); closeSheet(); render(); toastUndo('Mesure supprimée'); });
   }
