@@ -5,75 +5,100 @@
 # lightBODY
 
 **Perds du gras, pas du muscle.**
-Une web app gratuite pour suivre tes calories et tes protéines, scanner tes produits et suivre ton % de gras.
+Une appli gratuite pour suivre tes calories et tes protéines, scanner tes produits, suivre ton % de gras semaine après semaine et préparer tes courses.
 
 [**Ouvrir l'app →**](https://kaiokrr.github.io/LightBODY/)
 
 </div>
 
-<p align="center"><img src="docs/screens.png" alt="Écrans Jour, Calendrier, Conseils et Courses (données d'exemple)" width="100%"></p>
-
-- Objectif au choix : sèche, maintien ou prise de masse, avec bilan IMC + % de gras et qualité des aliments adaptée.
-- Onglet Photos : face + côté chaque soir, horodatées, avec calque d’alignement et avant / après.
-- Mes prix par aliment : plusieurs magasins, comparaison en %, lecture du prix sur photo de l’étiquette.
-- Courses : viande halal, porc au choix, cases à cocher, articles libres, ingrédients exclus, partage de la liste.
-- Base lightBODY partagée (Firebase) : produits à code-barres complétés et prix, partagés entre utilisateurs (règles dans firebase/database.rules.json).
-- Aliments : scanner pour stocker des produits sans les ajouter au journal.
+<p align="center"><img src="docs/screens.png" alt="Écrans Jour, Progrès, Bilan de la semaine, Courses et En magasin (données d'exemple)" width="100%"></p>
 
 ## Pourquoi
 
-Le poids sur la balance ne dit pas tout. lightBODY part de ton **% de gras** : il calcule le poids que tu devrais atteindre pour le % visé, en gardant ta masse musculaire. Il met en avant le **tour de taille**, l'indicateur le plus fiable pour savoir si tu perds vraiment du gras.
+Le poids sur la balance ne dit pas tout, et il bouge de ±1 kg d'un jour à l'autre avec l'eau et le sel. lightBODY part de ton **% de gras** : il calcule le poids à atteindre pour le % visé en gardant ta masse musculaire, te fait mesurer **une fois par semaine**, et entre deux mesures il **estime chaque jour** où tu en es d'après ce que tu as mangé.
 
 ## Fonctionnalités
 
+### Suivi
+
 | | |
 |---|---|
-| 📷 **Scan de codes-barres** | Avec la caméra en direct, depuis une photo, ou en lisant les chiffres sous le code. Les valeurs viennent d'[Open Food Facts](https://world.openfoodfacts.org), avec les prix vus en magasin quand ils existent. Un produit inconnu est saisi une seule fois, puis mémorisé. |
-| 🗓️ **Calendrier** | Chaque jour a une couleur (dans la cible, un peu à côté, loin). En touchant un jour, tu vois ses stats et un commentaire détaillé : trop ou pas assez de calories, protéines, l'aliment qui a fait déraper la journée, l'évolution des mesures. |
-| 📊 **Récap de la semaine** | Moyennes, jours dans la cible, évolution du poids moyen et du tour de taille, un verdict, et 2 ou 3 actions pour la semaine suivante. |
-| 💡 **Conseils du jour** | Des idées de repas qui comblent ce qu'il te reste en kcal et en protéines, au choix *rapide*, *simple* ou *élaboré*. Plus des conseils tirés de tes 7 derniers jours (déficit, protéines, plateau…) et quoi faire comme activité aujourd'hui. |
-| ⭐ **Qualité des aliments** | Chaque produit scanné reçoit une note (Excellent, Bon, Moyen, Faible, Mauvais) et des étiquettes : riche en protéines, faible en calories, très sucré, gras, Nutri-Score… La qualité de chaque journée est aussi calculée. |
-| 🥫 **Onglet Aliments** | Tous tes aliments enregistrés avec leurs apports pour 100 g, par portion, par tranche ou par cuillère, triables par qualité ou protéines. |
-| 🏃 **Activité du jour** | Séances (type, durée, intensité) et pas ajustent ta cible du jour (sport compté à 75 %). |
-| 🕐 **Heures des repas** | Planning des repas selon ton lever, ton coucher et ta séance, avec le prochain repas. |
-| 🛒 **Courses avec budget** | Tu donnes un budget et le nombre de jours à couvrir : lightBODY crée un menu sans porc adapté à ton objectif, la liste de courses par rayon, et compare Lidl, Aldi, Leclerc, Auchan, Intermarché et Carrefour. |
-| 🏷️ **Prix** | D'abord ton prix perso s'il existe, sinon le prix réel relevé sur [Open Prices](https://prices.openfoodfacts.org), sinon un prix estimé. Chaque prix porte un badge *perso*, *réel* ou *estimé*. |
-| 🎯 **Cibles automatiques** | Calories selon Mifflin-St Jeor × activité − déficit au rythme choisi. Protéines à 2,2 g par kg de masse maigre. |
-| 📉 **% de gras** | Estimation US Navy, poids cible pour le % visé, gras restant à perdre et durée estimée. Courbes du poids lissé sur 7 jours et du tour de taille. |
-| 📱 **Appli installable** | Ajout à l'écran d'accueil, fonctionne hors ligne (sauf les recherches en ligne). |
-| 🔒 **Vie privée** | Aucun compte, aucun serveur : tout reste sur ton téléphone. Export et import d'une sauvegarde JSON. |
+| 🎯 **Trois objectifs** | Sèche, maintien ou prise de masse. Bilan de départ (IMC + % de gras), cibles de calories et de protéines calculées, qualité des aliments jugée selon ton objectif. |
+| 📏 **Mesure de la semaine** | Mesure de départ (poids, tour de taille et tour de cou en sèche), puis une mesure tous les 7 jours, pas avant. Rythme au choix : doux, normal, rapide, ou « en 8 semaines ». |
+| 🔮 **Estimation du jour** | Entre deux mesures, l'appli estime ton poids et ton % de gras d'après ton journal (≈ 7 700 kcal = 1 kg de gras) et te dit si tu es dans le rythme. |
+| 📊 **Bilan de la semaine** | Avant / après (poids, taille, % de gras, masse grasse, masse maigre), réel contre estimé, ta vraie dépense calculée, un verdict et une nouvelle cible proposée — que tu valides ou non. |
+| 🍽️ **Journal du jour** | Calories, protéines, glucides et lipides, minimum de protéines, activité (séances, pas) qui ajuste la cible, cuisson (huile, beurre) comptée. |
+| 🗓️ **Agenda** | Chaque jour coloré selon la cible, avec le détail et un commentaire. |
+| 📸 **Photos** | Face + côté, horodatées, avec calque d'alignement et comparaison avant / après. |
+
+### Aliments
+
+| | |
+|---|---|
+| 📷 **Scan** | Code-barres en direct, depuis une photo ou en lisant les chiffres. Photo de l'étiquette nutritionnelle lue automatiquement (avec correction des virgules mal lues grâce aux calories). |
+| 🗂️ **Catégories** | Produits laitiers, viandes, whey & compléments, féculents & pain… en grille ou en liste, avec tri et filtre par qualité. |
+| 🔎 **Recherche** | Tes aliments, la table Ciqual (Anses), la base lightBODY partagée et Open Food Facts. |
+| 🧁 **Recettes maison** | Catalogue (cookies, crêpes, gaufres, bolognaise, pizza…) ou ta recette ingrédient par ingrédient : valeurs par pièce, poids cuit et nombre de pièces estimés. |
+| 🏷️ **Mes prix** | Plusieurs magasins par produit, prix en photo, et « meilleur prix ailleurs » même quand tu as choisi ton magasin. |
+
+### Plan
+
+| | |
+|---|---|
+| 💡 **Conseils** | Idées de repas rapides, simples ou élaborées (85 plats), conseils sur tes 7 derniers jours, onglet Sommeil & journée. |
+| 🧊 **Mon frigo** | Coche ce que tu as : l'appli propose les plats faisables et ajoute ce qui manque aux courses. |
+| 🛒 **Courses** | 4 questions (jours, objectif, budget serré / normal / large, magasin), un menu calé sur tes kcal et tes protéines, les grammes de chaque ingrédient, puis le mode **En magasin** : scan pour vérifier le produit, prix tapé ou pris en photo, remplacement si introuvable, bilan et tendances de dépenses. Halal et porc au choix. |
+
+### Et aussi
+
+- ✨ Animations façon iOS : anneaux et chiffres qui se remplissent, pastilles glissantes, fiches au ressort (désactivées si « Réduire les animations » est activé).
+- 📱 Installable sur l'écran d'accueil, marche hors ligne.
+- 🔒 Pas de compte : tes données restent sur ton téléphone (export / import JSON). Seuls les produits et prix que tu scannes sont partagés, anonymement, dans la base lightBODY.
+
+## Captures
+
+| Jour | Aliments | Fiche produit | Progrès | Bilan |
+|---|---|---|---|---|
+| <img src="docs/screens/jour.png" width="160" alt="Écran Jour"> | <img src="docs/screens/aliments.png" width="160" alt="Catégories d'aliments"> | <img src="docs/screens/fiche.png" width="160" alt="Fiche d'un produit"> | <img src="docs/screens/progres.png" width="160" alt="Écran Progrès"> | <img src="docs/screens/bilan.png" width="160" alt="Bilan de la semaine"> |
+
+| Agenda | Mon frigo | Budget | Plats | En magasin |
+|---|---|---|---|---|
+| <img src="docs/screens/agenda.png" width="160" alt="Agenda"> | <img src="docs/screens/frigo.png" width="160" alt="Mon frigo"> | <img src="docs/screens/budget.png" width="160" alt="Choix du budget"> | <img src="docs/screens/plats.png" width="160" alt="Plats du menu"> | <img src="docs/screens/magasin.png" width="160" alt="Mode En magasin"> |
+
+<sub>Données d'exemple.</sub>
 
 ## Installer sur ton téléphone
 
 1. Ouvre **https://kaiokrr.github.io/LightBODY/**.
 2. Sur iPhone : **Partager → Sur l'écran d'accueil**. Sur Android : **⋮ → Installer l'application**.
-3. Remplis ton profil, puis ta première mesure dans **Progrès**.
+3. Remplis ton profil, choisis ton objectif, puis fais ta **mesure de départ** dans **Progrès**.
 
 > Pense à exporter une sauvegarde de temps en temps (Profil → Exporter) : si tu vides les données du navigateur, l'historique est perdu.
 
 ## Stack
 
-HTML, CSS et JavaScript vanilla, sans build. Les données sont dans `localStorage`, et un service worker permet l'usage hors ligne. Le scan utilise le détecteur natif du navigateur quand il existe, sinon [ZXing](https://github.com/Sec-ant/zxing-wasm) en WebAssembly (iPhone). Les chiffres imprimés sous le code-barres peuvent aussi être lus par OCR avec [Tesseract.js](https://github.com/naptha/tesseract.js). Ces librairies sont incluses dans `vendor/` pour marcher hors ligne. Les produits viennent de l'API d'Open Food Facts.
+HTML, CSS et JavaScript vanilla, sans build. Les données sont dans `localStorage` (photos dans IndexedDB), un service worker permet l'usage hors ligne. Le scan utilise le détecteur natif du navigateur, sinon [ZXing](https://github.com/Sec-ant/zxing-wasm) en WebAssembly (iPhone). L'OCR (chiffres du code-barres, étiquettes, prix) utilise [Tesseract.js](https://github.com/naptha/tesseract.js). La base partagée passe par l'API REST de Firebase Realtime Database (authentification anonyme).
 
 ```
-index.html             structure de l'app
-style.css              thème sombre violet
-app.js                 logique (calculs, journal, calendrier, conseils, courses, scan)
-data.js                ingrédients, recettes sans porc, magasins
-sw.js                  cache hors ligne
-manifest.webmanifest   installation PWA
-icon-*.png             icônes de l'app (générées depuis icon.svg)
+index.html                  structure de l'app
+style.css                   thème sombre violet + animations
+app.js                      logique (calculs, journal, mesures, conseils, courses, scan, OCR)
+data.js                     ingrédients, recettes, magasins
+ciqual.js                   table Ciqual (chargée à la demande)
+sw.js                       cache hors ligne
+firebase/database.rules.json règles de la base partagée
+docs/                       captures du README
 ```
 
 Pour lancer en local : `python3 -m http.server` puis ouvre `http://localhost:8000`. La caméra demande `localhost` ou du HTTPS.
 
 ## Déploiement
 
-Le workflow `.github/workflows/pages.yml` publie le site sur GitHub Pages à chaque push sur `main` (**Settings → Pages → Source : GitHub Actions**).
+Le workflow `.github/workflows/` publie le site sur GitHub Pages à chaque push sur `main` (**Settings → Pages → Source : GitHub Actions**).
 
 ## Avertissement
 
-Les estimations (% de gras ±3 à 4 points, dépense énergétique, prix estimés) sont des approximations. Les prix réels viennent de relevés de la communauté Open Prices et peuvent varier d'un magasin à l'autre. lightBODY n'est pas un avis médical.
+Les estimations (% de gras ±3 à 4 points, dépense énergétique, estimation du jour, prix estimés) sont des approximations : la mesure de la semaine fait foi. lightBODY n'est pas un avis médical.
 
 ## Crédits
 
