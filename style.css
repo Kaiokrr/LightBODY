@@ -1072,3 +1072,50 @@ button.estcard span span { font-size: 13px; color: var(--muted); }
 .bvrow.bvhead { display: grid; border-top: 0; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
 .bvrow:nth-child(3) { animation-delay: 40ms; } .bvrow:nth-child(4) { animation-delay: 80ms; } .bvrow:nth-child(n+5) { animation-delay: 120ms; }
 .red { color: #ff7a8a; }
+
+/* ---- v74 : mouvement « à la Apple » (maquette validée) ---- */
+:root { --spring: cubic-bezier(.32,.72,0,1); }
+/* pastille glissante de la barre du bas */
+nav.tabs { position: fixed; }
+.navpill { position: absolute; left: 0; border-radius: 999px; background: var(--pill); z-index: 0; pointer-events: none; transition: transform .5s var(--spring), width .3s var(--spring); }
+nav.tabs button { position: relative; z-index: 1; }
+.tabs button.active svg { background: transparent !important; }
+.tabs button.active svg { animation: navIco .45s var(--spring); }
+@keyframes navIco { 40% { transform: scale(.86); } 100% { transform: scale(1); } }
+/* sélecteurs : pastille glissante */
+.seg.pilled { position: relative; }
+.seg.pilled > i.segpill { position: absolute; left: 0; top: 0; border-radius: 10px; background: var(--pill); pointer-events: none; transition: transform .45s var(--spring), width .45s var(--spring), height .3s var(--spring); }
+.seg.pilled > button { position: relative; z-index: 1; transition: color .3s var(--spring), transform .3s var(--spring); }
+.seg.pilled > button.on { background: transparent; }
+.steps4.pilled > i.segpill, .frtabs.pilled > i.segpill { background: var(--card); box-shadow: 0 1px 6px #0005; }
+/* bouton Scanner qui respire */
+#view-today .cta[data-act=scan] { animation: breathe 2.8s ease-in-out infinite 1.2s; }
+@keyframes breathe { 0%, 100% { box-shadow: 0 0 0 0 rgba(179, 139, 255, .45); } 50% { box-shadow: 0 0 0 12px rgba(179, 139, 255, 0); } }
+/* fiches : montée avec ressort, fermeture plus rapide */
+.sheet { transition: transform .32s cubic-bezier(.4, 0, 1, 1), bottom .2s ease; }
+.sheet.open { transition: transform .6s var(--spring), bottom .2s ease; }
+.sheet-bg { transition: opacity .35s var(--spring), backdrop-filter .35s; }
+.sheet-bg.open { backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+html.kb-open .sheet { transition: none; }
+/* toast qui surgit */
+.toast { transition: opacity .3s var(--spring), transform .5s var(--spring); transform: translate(-50%, -16px) scale(.92); }
+.toast.show { transform: translate(-50%, 0) scale(1); }
+/* case cochée : coche dessinée + rebond */
+.chk.pop { animation: chkBump .45s var(--spring); }
+.chk.pop svg path { stroke-dasharray: 24; animation: chkTick .35s ease-out both .05s; }
+@keyframes chkBump { 0% { transform: scale(1); } 40% { transform: scale(.8); } 75% { transform: scale(1.12); } 100% { transform: scale(1); } }
+@keyframes chkTick { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+/* barres : remplissage au ressort */
+.track i, .bar .track i, [data-m] { transition: width 1s var(--spring), stroke-dashoffset 1.2s var(--spring); }
+/* courbes qui se tracent */
+.cdraw { stroke-dasharray: 1; animation: cDraw 1.4s var(--spring) both .25s; }
+@keyframes cDraw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.cdot { transform-box: fill-box; transform-origin: center; animation: cDot .45s var(--spring) both; }
+@keyframes cDot { from { transform: scale(0); opacity: 0; } }
+.cest { animation: cFade .6s ease-out both 1.3s; }
+@keyframes cFade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .navpill, .seg.pilled > i.segpill { transition: none; }
+  #view-today .cta[data-act=scan], .chk.pop, .chk.pop svg path, .cdraw, .cdot, .cest, .tabs button.active svg { animation: none !important; }
+  .sheet, .sheet.open, .toast { transition: opacity .2s; }
+}

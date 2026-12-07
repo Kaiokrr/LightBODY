@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '73';
+  const APP_VERSION = '74';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -71,6 +71,7 @@
   const sgn = (n, d = 0) => (n > 0 ? '+' : n < 0 ? '−' : '±') + fmt(Math.abs(n), d);
   const pad = n => String(n).padStart(2, '0');
   const dkey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const RM = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
   const parseKey = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
   const todayKey = () => dkey(new Date());
   const addDays = (k, n) => { const d = parseKey(k); d.setDate(d.getDate() + n); return dkey(d); };
@@ -1244,13 +1245,22 @@
   };
   const NAV = [['today', 'Jour'], { id: 'suivi', label: 'Suivi', items: [['calendar', 'Agenda'], ['progress', 'Progrès'], ['photos', 'Photos']] }, ['foods', 'Aliments'], { id: 'plan', label: 'Plan', items: [['coach', 'Conseils'], ['shop', 'Courses']] }];
   const navSvg = (k, sz = 22) => `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_ICON[k]}</svg>`;
+  let navX = null;
   function drawNav() {
     const nav = document.querySelector('nav.tabs'); if (!nav) return;
     nav.innerHTML = NAV.map(n => {
       if (Array.isArray(n)) return `<button type="button" data-view="${n[0]}" class="${view === n[0] ? 'active' : ''}">${navSvg(n[0])}${n[1]}</button>`;
       const cur = n.items.find(([v]) => v === view);
       return `<button type="button" data-group="${n.id}" class="${cur ? 'active' : ''}" aria-haspopup="menu" aria-expanded="false">${navSvg(cur ? cur[0] : n.id)}<span>${cur ? cur[1] : n.label}<i class="caret">▴</i></span></button>`;
-    }).join('');
+    }).join('') + '<i class="navpill" aria-hidden="true"></i>';
+    // pastille sous l'onglet actif : elle glisse depuis l'ancien onglet
+    const pill = nav.querySelector('.navpill'), act = nav.querySelector('button.active svg');
+    if (!act) { pill.style.opacity = 0; return; }
+    const r = act.getBoundingClientRect(), nr = nav.getBoundingClientRect(), x = r.left - nr.left;
+    pill.style.width = r.width + 'px'; pill.style.height = r.height + 'px'; pill.style.top = (r.top - nr.top) + 'px';
+    if (navX != null && !RM()) { pill.style.transition = 'none'; pill.style.transform = `translateX(${navX}px)`; void pill.offsetWidth; pill.style.transition = ''; }
+    requestAnimationFrame(() => { pill.style.transform = `translateX(${x}px)`; });
+    navX = x;
   }
   // iOS : quand la page raccourcit d'un coup, Safari peut laisser la barre du bas décalée jusqu'au prochain défilement
   function fixNav() { const n = document.querySelector('nav.tabs'); if (!n) return; requestAnimationFrame(() => { window.scrollTo(0, window.scrollY); n.style.transform = 'translateZ(0)'; requestAnimationFrame(() => { n.style.transform = ''; }); }); }
@@ -1274,7 +1284,7 @@
   }
   function go(v) {
     const same = v === view;
-    view = v; profDraft = null; closeNavMenu(); drawNav();
+    view = v; profDraft = null; closeNavMenu(); drawNav(); if (!same) enterFill = true;
     document.querySelectorAll('.view').forEach(x => x.classList.toggle('active', x.id === 'view-' + v));
     render(); window.scrollTo({ top: 0, behavior: same ? 'smooth' : 'instant' }); fixNav();
     if (!same) stagger($('#view-' + v), 'enter');
@@ -1287,7 +1297,6 @@
   });
   $('#btnProfile').addEventListener('click', () => go('profile'));
   // Animations « à la Apple » pour les changements d'écran internes et les listes qui se réordonnent
-  const RM = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
   function slideView(dir) { const v = $('#view-' + view); if (!v || RM()) return; v.classList.remove('slide-l', 'slide-r', 'enter'); void v.offsetWidth; v.classList.add(dir); setTimeout(() => v.classList.remove(dir), 520); }
   function flipRender(sel, pop) {
     const root = $('#view-' + view), pos = new Map();
@@ -1326,32 +1335,57 @@
 
   // ---------- Rendu ----------
   // Transitions d'une valeur à l'autre (anneau, barres, chiffres) même quand l'écran est redessiné
-  let justAdded = null;
+  let justAdded = null, enterFill = true; // enterFill : à l'ouverture d'un écran, anneaux, barres et chiffres partent de zéro
   const morphPrev = new Map();
   function morph() {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const root = $('#view-' + view); if (!root) return;
     root.querySelectorAll('[data-m]').forEach(el => {
       const k = view + ':' + el.dataset.m, ring = el.tagName === 'circle';
-      const now = ring ? el.getAttribute('stroke-dashoffset') : el.style.width, prev = morphPrev.get(k);
+      const now = ring ? el.getAttribute('stroke-dashoffset') : el.style.width;
+      let prev = morphPrev.get(k);
       morphPrev.set(k, now);
+      if (prev == null && enterFill) prev = ring ? el.getAttribute('stroke-dasharray') : '0%';
       if (prev == null || prev === now) return;
+      if (enterFill) el.style.transitionDelay = ring ? '.12s' : '.25s';
       el.style.transition = 'none';
       if (ring) el.style.strokeDashoffset = prev; else el.style.width = prev;
       void el.getBoundingClientRect();
       el.style.transition = '';
-      requestAnimationFrame(() => { if (ring) el.style.strokeDashoffset = now; else el.style.width = now; });
+      requestAnimationFrame(() => { if (ring) el.style.strokeDashoffset = now; else el.style.width = now; setTimeout(() => { el.style.transitionDelay = ''; }, 1400); });
     });
     root.querySelectorAll('[data-count]').forEach(el => {
-      const k = view + ':count:' + (el.dataset.m || 'n'), to = Number(el.dataset.count), from = morphPrev.get(k);
+      const k = view + ':count:' + (el.dataset.m || 'n'), to = Number(el.dataset.count);
+      let from = morphPrev.get(k);
       morphPrev.set(k, to);
+      if (from == null && enterFill) from = 0;
       if (from == null || from === to || !isFinite(to)) return;
-      const t0 = performance.now(), d = 650;
+      const t0 = performance.now(), d = from === 0 && enterFill ? 1100 : 650;
       const step = t => { const p = Math.min(1, (t - t0) / d), e = 1 - Math.pow(1 - p, 3); el.textContent = fmt(from + (to - from) * e); if (p < 1) requestAnimationFrame(step); };
       requestAnimationFrame(step);
     });
     if (justAdded) setTimeout(() => { justAdded = null; }, 50);
+    enterFill = false;
+    pillSegs();
   }
+  // Sélecteurs (seg) : une pastille qui glisse vers l'option choisie, comme sur iOS
+  const segPrev = new Map();
+  function segKey(sg) { const v = sg.closest('.view, .sheet'); return (v ? v.id : '') + ':' + [...(v || document).querySelectorAll('.seg')].indexOf(sg); }
+  function placePill(sg, animateFrom) {
+    const on = sg.querySelector(':scope > button.on'); if (!on || sg.closest('.ns')) return;
+    sg.classList.add('pilled');
+    let pill = sg.querySelector(':scope > i.segpill'); if (!pill) { pill = document.createElement('i'); pill.className = 'segpill'; sg.prepend(pill); }
+    const to = { x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight };
+    const set = r => { pill.style.transform = `translate(${r.x}px, ${r.y}px)`; pill.style.width = r.w + 'px'; pill.style.height = r.h + 'px'; };
+    if (animateFrom && !RM()) { pill.style.transition = 'none'; set(animateFrom); void pill.offsetWidth; pill.style.transition = ''; }
+    requestAnimationFrame(() => set(to));
+    segPrev.set(segKey(sg), to);
+  }
+  function pillSegs(root = document) {
+    root.querySelectorAll('.seg').forEach(sg => { if (!sg.offsetParent) return; placePill(sg, segPrev.get(segKey(sg))); });
+  }
+  document.addEventListener('click', e => { const sg = e.target.closest('.seg'); if (!sg) return; const from = segPrev.get(segKey(sg)); setTimeout(() => { if (sg.isConnected) placePill(sg, from); else pillSegs(); }, 0); }, true);
+  new MutationObserver(() => requestAnimationFrame(() => pillSegs($('#sheet')))).observe(document.getElementById('sheetBody'), { childList: true });
   function render() {
     try { renderInner(); } finally { morph(); }
   }
@@ -2513,7 +2547,7 @@
 
   // ---------- Graphiques ----------
   const charts = new Map();
-  function drawChart(el, pts, unit, smooth, est) { if (!el) return; charts.set(el, { pts, unit, smooth, est }); ro.observe(el); paintChart(el); }
+  function drawChart(el, pts, unit, smooth, est) { if (!el) return; charts.set(el, { pts, unit, smooth, est, fresh: !RM() }); ro.observe(el); paintChart(el); }
   function paintChart(el) {
     const c = charts.get(el); if (!c || !el.isConnected) return;
     const { unit, smooth } = c, est = c.est && c.est[1].d > c.est[0].d ? c.est : null;
@@ -2531,15 +2565,15 @@
     const main = smooth ? avg : vs;
     const line = main.map((v, i) => `${i ? 'L' : 'M'}${X(t[i]).toFixed(1)},${Y(v).toFixed(1)}`).join('');
     const dl = d => parseKey(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
-    const id = 'g' + Math.random().toString(36).slice(2, 7);
+    const id = 'g' + Math.random().toString(36).slice(2, 7), fr = c.fresh; c.fresh = false;
     const ticks = [lo + (hi - lo) * .15, (lo + hi) / 2, hi - (hi - lo) * .15];
     el.innerHTML = `<svg viewBox="0 0 ${W} ${H}"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b38bff" stop-opacity=".3"/><stop offset="1" stop-color="#b38bff" stop-opacity="0"/></linearGradient></defs>
       ${ticks.map(v => `<line x1="${padL}" x2="${W - padR}" y1="${Y(v)}" y2="${Y(v)}" stroke="#2a2040" stroke-dasharray="3 4"/><text x="${padL - 6}" y="${Y(v) + 4}" fill="#8f84ad" font-size="11" text-anchor="end">${fmt(v, hi - lo < 6 ? 1 : 0)}</text>`).join('')}
       <path d="${line}L${X(t[t.length - 1])},${H - padB}L${X(t[0])},${H - padB}Z" fill="url(#${id})"/>
       ${smooth ? vs.map((v, i) => `<circle cx="${X(t[i])}" cy="${Y(v)}" r="2.5" fill="#8f84ad" opacity=".6"/>`).join('') : ''}
-      <path d="${line}" fill="none" stroke="#b38bff" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
-      ${pts.length > 1 ? vs.map((v, i) => `<circle cx="${X(t[i])}" cy="${Y(v)}" r="3.5" fill="#b38bff"/>`).join('') : ''}
-      ${est ? `<path d="M${X(te[0]).toFixed(1)},${Y(est[0].v).toFixed(1)}L${X(te[1]).toFixed(1)},${Y(est[1].v).toFixed(1)}" stroke="#5ee3a1" stroke-width="2" stroke-dasharray="5 5" fill="none"/><circle cx="${X(te[1])}" cy="${Y(est[1].v)}" r="4" fill="none" stroke="#5ee3a1" stroke-width="2"/>` : ''}
+      <path class="${fr ? 'cdraw' : ''}" pathLength="1" d="${line}" fill="none" stroke="#b38bff" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+      ${pts.length > 1 ? vs.map((v, i) => `<circle class="${fr ? 'cdot' : ''}" style="animation-delay:${(.3 + i / Math.max(1, vs.length - 1) * .9).toFixed(2)}s" cx="${X(t[i])}" cy="${Y(v)}" r="3.5" fill="#b38bff"/>`).join('') : ''}
+      ${est ? `<path class="${fr ? 'cest' : ''}" d="M${X(te[0]).toFixed(1)},${Y(est[0].v).toFixed(1)}L${X(te[1]).toFixed(1)},${Y(est[1].v).toFixed(1)}" stroke="#5ee3a1" stroke-width="2" stroke-dasharray="5 5" fill="none"/><circle class="${fr ? 'cdot' : ''}" style="animation-delay:1.6s" cx="${X(te[1])}" cy="${Y(est[1].v)}" r="4" fill="none" stroke="#5ee3a1" stroke-width="2"/>` : ''}
       <circle cx="${X(t[t.length - 1])}" cy="${Y(main[main.length - 1])}" r="4.5" fill="#b38bff" stroke="#150f22" stroke-width="2"/>
       <text x="${padL}" y="${H - 4}" fill="#8f84ad" font-size="11">${dl(pts[0].d)}</text>
       <text x="${W - padR}" y="${H - 4}" fill="#8f84ad" font-size="11" text-anchor="end">${est ? `estimé auj. ${fmt(est[1].v, 1)} ${unit}` : `${dl(pts[pts.length - 1].d)} · ${fmt(main[main.length - 1], 1)} ${unit}`}</text></svg>`;
