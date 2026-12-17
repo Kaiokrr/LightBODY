@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '75';
+  const APP_VERSION = '76';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -136,6 +136,15 @@
       else if (m.waist != null || m.neck != null || !out) { const v = bodyFat(p.sex, p.height, cum.waist, cum.neck, cum.hip); if (v != null) out = { v, src: 'navy', d: m.d }; }
     }
     return out;
+  }
+  // Inverse de la formule US Navy : avec le % de gras, la taille et le dernier tour de cou (et hanches pour une femme), on retrouve le tour de taille
+  function waistFromBf(sex, h, bf, neck, hip) {
+    if (!h || bf == null || !neck) return null;
+    const k = 495 / (bf + 450);
+    let w;
+    if (sex === 'f') { if (!hip) return null; w = Math.pow(10, (1.29579 + 0.221 * Math.log10(h) - k) / 0.35004) - hip + neck; }
+    else w = Math.pow(10, (1.0324 + 0.15456 * Math.log10(h) - k) / 0.19077) + neck;
+    return isFinite(w) && w > 40 && w < 200 ? Math.round(w * 10) / 10 : null;
   }
   function bodyFat(sex, h, waist, neck, hip) {
     if (!h || !waist || !neck) return null;
@@ -284,7 +293,7 @@
     const sA = bfInfo(prev.d)?.src, sB = bfInfo(cur.d)?.src;
     if (sA && sB && sA !== sB) tips.push('Méthode de % de gras différente de la semaine d’avant (saisi / tour de taille et cou) : l’écart de % n’est pas vraiment comparable. Garde la même méthode chaque semaine.');
     if (e.n < 4) tips.push(`Seulement ${e.n} jour${e.n > 1 ? 's' : ''} de journal sur ${days} : l’estimation est peu fiable. Note tout pour un bilan précis.`);
-    return { d: cur.d, prev: prev.d, days, dW, wkRate, bfA, bfB, fmA, fmB, waistA: La.waist, waistB: cur.waist ?? null, wA: La.w, wB: Lb.w, pred, n: e.n, realTdee, model, verdict, msg, tips, adj, K: C.K, applied: null };
+    return { d: cur.d, prev: prev.d, days, dW, wkRate, bfA, bfB, fmA, fmB, waistA: La.waist, waistB: cur.waist ?? null, waistEstA: !!prev.waistEst, waistEstB: !!cur.waistEst, wA: La.w, wB: Lb.w, pred, n: e.n, realTdee, model, verdict, msg, tips, adj, K: C.K, applied: null };
   }
   const nearPhoto = d => { for (const o of [0, -1, 1, -2, 2]) { const k = addDays(d, o); if ((S.photos[k] || {}).front || (S.photos[k] || {}).side) return k; } return null; };
   function openBilan(b) {
@@ -296,7 +305,7 @@
       <p class="soft" style="margin:0">Du ${esc(shortDate(b.prev))} au ${esc(shortDate(b.d))} · ${b.days} jours</p>
       <div class="bvtable"><div class="bvrow bvhead"><span></span><span>Avant</span><span>Après</span><span>Écart</span></div>
         ${row('Poids', b.wA, b.wB, 'kg', 1, g === 'masse' ? 'up' : g === 'seche' ? 'down' : null)}
-        ${row('Tour de taille', b.waistA, b.waistB, 'cm', 1, g === 'masse' ? null : 'down')}
+        ${row(b.waistEstA || b.waistEstB ? 'Tour de taille ≈' : 'Tour de taille', b.waistA, b.waistB, 'cm', 1, g === 'masse' ? null : 'down')}
         ${row('% de gras', b.bfA, b.bfB, 'pts', 1, g === 'masse' ? null : 'down')}
         ${row('Masse grasse', b.fmA, b.fmB, 'kg', 1, 'down')}
         ${row('Masse maigre', lbA, lbB, 'kg', 1, 'up')}</div>
@@ -2483,7 +2492,7 @@
         </div>
         <div class="grid3">
           <div class="stat"><b>${C.w ? fmt(C.w, 1) : '–'}</b><span>kg actuel</span></div>
-          <div class="stat"><b>${latest().waist != null ? fmt(latest().waist, 1) : '–'}</b><span>cm taille</span></div>
+          <div class="stat"><b>${latest().waist != null ? (lastMeasure()?.waistEst ? '≈' : '') + fmt(latest().waist, 1) : '–'}</b><span>cm taille${lastMeasure()?.waistEst ? ' (estimé)' : ''}</span></div>
           <div class="stat"><b class="green">${C.targetW ? fmt(C.targetW, 1) : '–'}</b><span>kg cible</span></div>
         </div>
         ${G !== 'seche' && C.bf != null ? `<p class="hint">% de gras : ${fmt(C.bf, 1)} %. ${G === 'masse' ? 'Surveille-le : s’il monte trop, l’appli te le dira.' : ''}</p>` : ''}
@@ -2866,14 +2875,23 @@
         ${f ? `<label class="f">Tour de hanches (cm)<input id="xHip" type="number" step="any" inputmode="decimal" value="${m.hip ?? ''}"></label><span></span>` : ''}
         <button class="btn primary full" type="submit">Enregistrer</button>
       </form>
+      <p class="hint" id="xEst" hidden></p>
       <p class="hint">Tu connais ta masse grasse (balance à impédance, DEXA, pince…) ? Mets-la : le tour de taille et le tour de cou deviennent optionnels. Prends toujours la même méthode d’une semaine à l’autre.</p>
       <p class="hint">Le matin, à jeun. Tour de taille : au nombril, ventre relâché. Tour de cou : juste sous la pomme d’Adam.${f ? ' Hanches : à l’endroit le plus large.' : ''}</p>
       <div class="grid2"><button class="btn ghost" type="button" data-close>Annuler</button>${m.d ? `<button class="btn danger" id="xDel">${ico('trash')}Supprimer</button>` : ''}</div>`);
+    const prevL = latest(addDays(k, -1)), P = S.profile;
+    const estW = () => { const bf = num($('#xBf').value), neck = num($('#xNeck').value) ?? prevL.neck, hip = ($('#xHip') ? num($('#xHip').value) : null) ?? prevL.hip;
+      return bf != null && num($('#xWaist').value) == null ? { w: waistFromBf(P.sex, P.height, bf, neck, hip), neck, hip } : null; };
+    const showEst = () => { const e = estW(), el = $('#xEst'); if (!e) { el.hidden = true; return; } el.hidden = false;
+      el.textContent = e.w ? `→ Tour de taille estimé : ≈ ${fmt(e.w, 1)} cm (avec ton tour de cou de ${fmt(e.neck, 1)} cm). Il sera enregistré comme estimation.` : `Pas de tour de cou connu${P.sex === 'f' ? ' ni de hanches' : ''} : je ne peux pas estimer ton tour de taille. Mets-le une fois pour que je puisse le faire les semaines suivantes.`; };
+    ['#xBf', '#xWaist', '#xNeck', '#xHip'].forEach(id => $(id)?.addEventListener('input', showEst)); showEst();
     $('#mEdit').addEventListener('submit', ev => {
       ev.preventDefault(); ev.stopPropagation();
       const vals = { w: num($('#xW').value), waist: num($('#xWaist').value), neck: num($('#xNeck').value), hip: $('#xHip') ? num($('#xHip').value) : (m.hip ?? null), bf: num($('#xBf').value) };
       if (vals.bf != null && (vals.bf < 3 || vals.bf > 60)) return toast('Masse grasse : entre 3 et 60 %');
       if (vals.bf == null) delete vals.bf;
+      else if (vals.waist == null) { const e = estW(); if (e?.w) { vals.waist = e.w; vals.waistEst = true; } }
+      if (m.waistEst && vals.waist === m.waist) vals.waistEst = true;
       const miss = need.filter(x => vals[x] == null && !(vals.bf != null && ['waist', 'neck', 'hip'].includes(x)));
       if (miss.length) return toast(`Il manque : ${miss.map(x => ({ w: 'poids', waist: 'tour de taille', neck: 'tour de cou', hip: 'hanches' })[x]).join(', ')}`);
       const isNew = !m.d;
