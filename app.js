@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '76';
+  const APP_VERSION = '77';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -71,6 +71,14 @@
   const sgn = (n, d = 0) => (n > 0 ? '+' : n < 0 ? '−' : '±') + fmt(Math.abs(n), d);
   const pad = n => String(n).padStart(2, '0');
   const dkey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const THEMES = [['violet', 'Violet', '#b38bff', '#0b0814'], ['noir', 'Noir', '#f2f2f2', '#000000'], ['rouge', 'Rouge', '#ff5a6e', '#120709'], ['bleu', 'Bleu', '#5aa9ff', '#070b14'], ['jaune', 'Jaune', '#ffd23f', '#0f0d06'], ['vert', 'Vert', '#3ddc97', '#06100c'], ['rose', 'Rose', '#ff7ac6', '#12070f'], ['orange', 'Orange', '#ff9a3d', '#120b05']];
+  function applyTheme(id) {
+    const t = THEMES.find(x => x[0] === id) || THEMES[0];
+    if (t[0] === 'violet') document.documentElement.removeAttribute('data-theme'); else document.documentElement.dataset.theme = t[0];
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content', t[3]);
+    try { localStorage.setItem('lightbody.theme', t[0]); } catch {}
+  }
+  applyTheme(S.theme || 'violet');
   const RM = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
   const parseKey = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
   const todayKey = () => dkey(new Date());
@@ -2563,6 +2571,8 @@
         <div class="grid2"><button class="btn ghost" type="button" data-act="discard">Annuler</button><button class="btn" type="submit">Appliquer</button></div>
         <p class="hint">Laisse vide pour le calcul automatique.</p>
       </form></details>
+      <div class="card"><b style="font-size:15px">Thème</b>
+        <div class="themes" role="group" aria-label="Couleur de l’appli">${THEMES.map(([id, l, c]) => `<button type="button" class="${(S.theme || 'violet') === id ? 'on' : ''}" data-act="theme" data-arg="${id}" aria-pressed="${(S.theme || 'violet') === id}"><span class="sw" style="background:${c}"></span>${l}</button>`).join('')}</div></div>
       <div class="card sharecard"><label class="toggle"><input type="checkbox" id="shareToggle" ${S.share !== false ? 'checked' : ''}><span><b>Partager avec la communauté lightBODY</b><br><span class="muted">Les produits à code-barres que tu complètes (valeurs, portions, photo) et leurs prix vont dans la base commune. Jamais ton journal, ton poids ni tes photos de corps.</span></span></label></div>
       <details class="shopset"><summary><span class="info"><b>Sauvegarde</b><span class="sub">tes données restent sur ce téléphone · version ${APP_VERSION}</span></span><span class="l">Ouvrir</span></summary>
       <div class="card">
@@ -2593,16 +2603,16 @@
     const dl = d => parseKey(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
     const id = 'g' + Math.random().toString(36).slice(2, 7), fr = c.fresh; c.fresh = false;
     const ticks = [lo + (hi - lo) * .15, (lo + hi) / 2, hi - (hi - lo) * .15];
-    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b38bff" stop-opacity=".3"/><stop offset="1" stop-color="#b38bff" stop-opacity="0"/></linearGradient></defs>
-      ${ticks.map(v => `<line x1="${padL}" x2="${W - padR}" y1="${Y(v)}" y2="${Y(v)}" stroke="#2a2040" stroke-dasharray="3 4"/><text x="${padL - 6}" y="${Y(v) + 4}" fill="#8f84ad" font-size="11" text-anchor="end">${fmt(v, hi - lo < 6 ? 1 : 0)}</text>`).join('')}
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="color:var(--accent)"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".3"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
+      ${ticks.map(v => `<line x1="${padL}" x2="${W - padR}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--pill)" style="stroke:var(--pill)" stroke-dasharray="3 4"/><text x="${padL - 6}" y="${Y(v) + 4}" fill="currentColor" style="color:var(--muted)" font-size="11" text-anchor="end">${fmt(v, hi - lo < 6 ? 1 : 0)}</text>`).join('')}
       <path d="${line}L${X(t[t.length - 1])},${H - padB}L${X(t[0])},${H - padB}Z" fill="url(#${id})"/>
-      ${smooth ? vs.map((v, i) => `<circle cx="${X(t[i])}" cy="${Y(v)}" r="2.5" fill="#8f84ad" opacity=".6"/>`).join('') : ''}
-      <path class="${fr ? 'cdraw' : ''}" pathLength="1" d="${line}" fill="none" stroke="#b38bff" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
-      ${pts.length > 1 ? vs.map((v, i) => `<circle class="${fr ? 'cdot' : ''}" style="animation-delay:${(.3 + i / Math.max(1, vs.length - 1) * .9).toFixed(2)}s" cx="${X(t[i])}" cy="${Y(v)}" r="3.5" fill="#b38bff"/>`).join('') : ''}
+      ${smooth ? vs.map((v, i) => `<circle cx="${X(t[i])}" cy="${Y(v)}" r="2.5" fill="currentColor" style="color:var(--muted)" opacity=".6"/>`).join('') : ''}
+      <path class="${fr ? 'cdraw' : ''}" pathLength="1" d="${line}" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+      ${pts.length > 1 ? vs.map((v, i) => `<circle class="${fr ? 'cdot' : ''}" style="animation-delay:${(.3 + i / Math.max(1, vs.length - 1) * .9).toFixed(2)}s" cx="${X(t[i])}" cy="${Y(v)}" r="3.5" fill="currentColor"/>`).join('') : ''}
       ${est ? `<path class="${fr ? 'cest' : ''}" d="M${X(te[0]).toFixed(1)},${Y(est[0].v).toFixed(1)}L${X(te[1]).toFixed(1)},${Y(est[1].v).toFixed(1)}" stroke="#5ee3a1" stroke-width="2" stroke-dasharray="5 5" fill="none"/><circle class="${fr ? 'cdot' : ''}" style="animation-delay:1.6s" cx="${X(te[1])}" cy="${Y(est[1].v)}" r="4" fill="none" stroke="#5ee3a1" stroke-width="2"/>` : ''}
-      <circle cx="${X(t[t.length - 1])}" cy="${Y(main[main.length - 1])}" r="4.5" fill="#b38bff" stroke="#150f22" stroke-width="2"/>
-      <text x="${padL}" y="${H - 4}" fill="#8f84ad" font-size="11">${dl(pts[0].d)}</text>
-      <text x="${W - padR}" y="${H - 4}" fill="#8f84ad" font-size="11" text-anchor="end">${est ? `estimé auj. ${fmt(est[1].v, 1)} ${unit}` : `${dl(pts[pts.length - 1].d)} · ${fmt(main[main.length - 1], 1)} ${unit}`}</text></svg>`;
+      <circle cx="${X(t[t.length - 1])}" cy="${Y(main[main.length - 1])}" r="4.5" fill="currentColor" style="stroke:var(--card)" stroke-width="2"/>
+      <text x="${padL}" y="${H - 4}" fill="currentColor" style="color:var(--muted)" font-size="11">${dl(pts[0].d)}</text>
+      <text x="${W - padR}" y="${H - 4}" fill="currentColor" style="color:var(--muted)" font-size="11" text-anchor="end">${est ? `estimé auj. ${fmt(est[1].v, 1)} ${unit}` : `${dl(pts[pts.length - 1].d)} · ${fmt(main[main.length - 1], 1)} ${unit}`}</text></svg>`;
   }
   const ro = new ResizeObserver(es => es.forEach(e => paintChart(e.target)));
 
@@ -2611,6 +2621,7 @@
     scan: () => { stockMode = false; scanHook = null; openScanner(); }, search: () => { stockMode = false; openSearch(); }, manual: () => { stockMode = false; manualForm({}); },
     scanstock: () => { stockMode = true; scanHook = null; openScanner(); }, searchstock: () => { stockMode = true; openSearch(); }, manualstock: () => { stockMode = true; manualForm({}); },
     measure: k => openMeasure(k),
+    theme: id => { S.theme = id; save(); applyTheme(id); const y = window.scrollY; render(); window.scrollTo(0, y); },
     bilan: d => { const b = (S.bilans || []).find(x => x.d === d); if (b) openBilan(b); },
     progtab: v => { progTab = v; render(); },
     foodsort: v => { foodSort = v; render(); },
