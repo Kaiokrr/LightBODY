@@ -11,11 +11,11 @@
   --muted: #8f84ad;
   --accent: #b38bff;
   --accent-ink: #12091f;
-  --accent-soft: var(--accent-soft);
-  --accent-deep: var(--accent-deep);
-  --accent-rgb: var(--accent-rgb);
-  --track: var(--track);
-  --tint: var(--tint);
+  --accent-soft: #d2b8ff;
+  --accent-deep: #7c5cff;
+  --accent-rgb: 179, 139, 255;
+  --track: #231b38;
+  --tint: #261c3a;
   --green: #5fe3b0;
   --orange: #ffb35c;
   --red: #ff6b8b;
