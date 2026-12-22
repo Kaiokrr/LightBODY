@@ -29,6 +29,8 @@ Le poids sur la balance ne dit pas tout, et il bouge de ±1 kg d'un jour à l'au
 | 📊 **Bilan de la semaine** | Avant / après (poids, taille, % de gras, masse grasse, masse maigre), réel contre estimé, ta vraie dépense calculée, un verdict et une nouvelle cible proposée — que tu valides ou non. |
 | 🍽️ **Journal du jour** | Calories, protéines, glucides et lipides, activité (séances, pas) qui ajuste la cible, cuisson (huile, beurre) comptée. |
 | ⚖️ **Marges logiques** | Pas besoin d'être pile sur la cible : pour 2 000 kcal, tout est bon entre 1 700 et 2 200, et les protéines sont validées dès ~85 % de la cible. Les journées à moitié notées ne comptent pas dans les moyennes. |
+| 🥚 **Protéines du soir** | S'il en manque en fin de journée, 3 idées avec ce que tu as chez toi, la bonne quantité et un bouton pour ajouter. |
+| 🏋️ **Muscu** | Tes charges et répétitions, déjà remplies avec la dernière séance. L'appli suit ta force sur 8 semaines et te prévient si elle baisse pendant ta sèche. |
 | 🗓️ **Agenda** | Chaque jour coloré selon la cible, avec le détail et un commentaire. |
 | 📸 **Photos** | Face + côté, horodatées, avec calque d'alignement et comparaison avant / après. |
 
@@ -36,7 +38,8 @@ Le poids sur la balance ne dit pas tout, et il bouge de ±1 kg d'un jour à l'au
 
 | | |
 |---|---|
-| 📷 **Scan** | Code-barres en direct, depuis une photo ou en lisant les chiffres. Photo de l'étiquette nutritionnelle lue automatiquement (avec correction des virgules mal lues grâce aux calories). Les fiches incohérentes (kJ à la place des kcal, calories manquantes) sont corrigées ou signalées. |
+| 📷 **Scan** | Code-barres en direct, depuis une photo ou en lisant les chiffres. Une photo du dos du paquet suffit pour remplir toutes les valeurs, même de travers, sur un pot rond ou avec plusieurs colonnes : l'appli prend celle pour 100 g et vérifie avec les calories. |
+| ✅ **Bons chiffres** | Les valeurs estimées par Open Food Facts sont écartées, les fiches incohérentes corrigées ou signalées, et comparées à la photo de l'étiquette quand elle existe. Une tape pour confirmer avec le paquet, une photo pour corriger. |
 | 🗂️ **Catégories** | Produits laitiers, viandes, whey & compléments, féculents & pain… en grille ou en liste, avec tri et filtre par qualité. |
 | 🔎 **Recherche** | Tes aliments, une soixantaine de produits courants (fast-food, barres, boissons, produits protéinés), la table Ciqual (3 300 aliments, Anses), la base lightBODY partagée et Open Food Facts. Fautes de frappe, pluriels et synonymes compris, avec les calories d'une portion courante (1 pot, 1 verre, 1 tranche…). |
 | 🧁 **Recettes maison** | Catalogue (cookies, crêpes, gaufres, bolognaise, pizza…) ou ta recette ingrédient par ingrédient : valeurs par pièce, poids cuit et nombre de pièces estimés. |
@@ -79,7 +82,7 @@ Le poids sur la balance ne dit pas tout, et il bouge de ±1 kg d'un jour à l'au
 
 ## Stack
 
-HTML, CSS et JavaScript vanilla, sans build. Les données sont dans `localStorage` (photos dans IndexedDB), un service worker permet l'usage hors ligne. Le scan utilise le détecteur natif du navigateur, sinon [ZXing](https://github.com/Sec-ant/zxing-wasm) en WebAssembly (iPhone). L'OCR (chiffres du code-barres, étiquettes, prix) utilise [Tesseract.js](https://github.com/naptha/tesseract.js). La base partagée passe par l'API REST de Firebase Realtime Database (authentification anonyme).
+HTML, CSS et JavaScript vanilla, sans build. Les données sont dans `localStorage` (photos dans IndexedDB), un service worker permet l'usage hors ligne. Le scan utilise le détecteur natif du navigateur, sinon [ZXing](https://github.com/Sec-ant/zxing-wasm) en WebAssembly (iPhone). La lecture des étiquettes, des prix et des chiffres du code-barres se fait sur le téléphone, avec les modèles PP-OCRv6 de [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) et [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) (environ 20 Mo, téléchargés à la première photo puis gardés) : aucune photo n'est envoyée. La base partagée passe par l'API REST de Firebase Realtime Database (authentification anonyme).
 
 ```
 index.html                  structure de l'app
@@ -87,6 +90,8 @@ style.css                   thèmes + animations
 app.js                      logique (calculs, journal, mesures, conseils, courses, scan, OCR)
 data.js                     ingrédients, recettes, magasins, aliments courants, portions, synonymes
 ciqual.js                   table Ciqual (chargée à la demande)
+ocr-worker.js               lecture de texte dans une photo (dans un worker)
+etiquette.js                comprendre un tableau nutritionnel : lignes, colonnes, 100 g ou portion
 sw.js                       cache hors ligne
 firebase/database.rules.json règles de la base partagée
 docs/                       captures du README
@@ -105,7 +110,7 @@ Les estimations (% de gras ±3 à 4 points, dépense énergétique, estimation d
 ## Crédits
 
 - [barcode-detector](https://github.com/Sec-ant/barcode-detector) et [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) (MIT)
-- [Tesseract.js](https://github.com/naptha/tesseract.js) (Apache-2.0)
+- [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR), modèles PP-OCRv6 (Apache-2.0), et [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) (MIT) : détails dans `vendor/ocr/`
 - Données produits : [Open Food Facts](https://world.openfoodfacts.org) (ODbL)
 - Aliments génériques : [table Ciqual 2025 de l'Anses](https://ciqual.anses.fr/) (Licence Ouverte Etalab) — « Anses. 2025. Table de composition nutritionnelle des aliments Ciqual »
 - Prix : [Open Prices](https://prices.openfoodfacts.org) (ODbL)
