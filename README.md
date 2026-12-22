@@ -28,7 +28,7 @@ Le poids sur la balance ne dit pas tout, et il bouge de ±1 kg d'un jour à l'au
 | 🔮 **Estimation du jour** | Entre deux mesures, l'appli estime ton poids et ton % de gras d'après ton journal (≈ 7 700 kcal = 1 kg de gras) et te dit si tu es dans le rythme. |
 | 📊 **Bilan de la semaine** | Avant / après (poids, taille, % de gras, masse grasse, masse maigre), réel contre estimé, ta vraie dépense calculée, un verdict et une nouvelle cible proposée — que tu valides ou non. |
 | 🍽️ **Journal du jour** | Calories, protéines, glucides et lipides, activité (séances, pas) qui ajuste la cible, cuisson (huile, beurre) comptée. |
-| ⚖️ **Marges logiques** | Pas besoin d'être pile sur la cible : pour 2 000 kcal, tout est bon entre 1 700 et 2 200, et les protéines sont validées dès ~85 % de la cible. Les journées à moitié notées ne comptent pas dans les moyennes. |
+| ⚖️ **Marges logiques** | Pas besoin d'être pile sur la cible : en sèche la marge garde au moins les trois quarts de ton déficit (pour 1 890 kcal, c'est bon jusqu'à environ 2 000), et les protéines sont validées dès ~85 % de la cible. Les journées à moitié notées ne comptent pas dans les moyennes. |
 | 🥚 **Protéines du soir** | S'il en manque en fin de journée, 3 idées avec ce que tu as chez toi, la bonne quantité et un bouton pour ajouter. |
 | 🏋️ **Muscu** | Tes charges et répétitions, déjà remplies avec la dernière séance. L'appli suit ta force sur 8 semaines et te prévient si elle baisse pendant ta sèche. |
 | 🗓️ **Agenda** | Chaque jour coloré selon la cible, avec le détail et un commentaire. |

@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '80';
+  const APP_VERSION = '81';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -302,7 +302,7 @@
     const K = compute().K; S.tdeeAdj = old; return K;
   }
   // Bilan de la semaine : comparaison avec la mesure précédente, réel vs estimé, conseil
-  function weeklyBilan(prev, cur) {
+  function weeklyBilan(prev, cur, K0) { // K0 : la cible de cette semaine-là, si elle a été changée depuis
     const C = compute(), g = C.goal, days = daysBetween(prev.d, cur.d), e = energyBetween(prev.d, cur.d, C);
     const bfA = bfAt(prev.d), bfB = bfAt(cur.d), La = latest(prev.d), Lb = latest(cur.d);
     const dW = cur.w != null && La.w != null ? cur.w - La.w : null;
@@ -334,7 +334,7 @@
     }
     if (adj) {
       // d'abord : est-ce que la cible a été suivie ? Sinon c'est l'assiette qu'il faut ajuster, pas la cible
-      const avg = e.n >= 4 ? e.intake / e.n : null, tgt = e.n ? e.target / e.n : null, off = avg != null ? kcalLevel(avg, tgt) : null;
+      const avg = e.n >= 4 ? e.intake / e.n : null, tgt = e.n ? e.target / e.n + (K0 ? K0 - C.K : 0) : null, off = avg != null ? kcalLevel(avg, tgt) : null;
       if (off && off.dir && off.dir === -Math.sign(adj)) {
         tips.push(`Tu as mangé ${fmt(avg)} kcal par jour en moyenne pour ${fmt(tgt)} visées. Suis d’abord ta cible une semaine : pas besoin de la changer.`); adj = 0;
       } else if (realTdee != null) {
@@ -358,7 +358,7 @@
     const a = sortedM(), i = a.findIndex(x => x.d === d), old = (S.bilans || []).find(b => b.d === d);
     S.bilans = (S.bilans || []).filter(b => b.d !== d);
     if (i < 1) return null;
-    const b = weeklyBilan(a[i - 1], a[i]);
+    const b = weeklyBilan(a[i - 1], a[i], old?.applied ? old.K : null);
     if (old && old.applied != null) Object.assign(b, { applied: old.applied, adj: old.adj, K: old.K, newK: old.newK });
     S.bilans.push(b); S.bilans.sort((x, y) => x.d.localeCompare(y.d));
     return b;
@@ -498,13 +498,16 @@
     return { v: Math.max(0, Math.round((f.kcal - 4 * (f.prot || 0) - 9 * n.fat - 2 * (n.fiber || 0)) / 4 * 10) / 10), est: true };
   }
   // ---------- Marges : une journée n'a pas besoin de tomber pile sur la cible ----------
-  // Calories : « bon » jusqu'à +10 % (au moins 150 kcal) et −15 % (au moins 200 kcal), « un peu à côté » jusqu'à +25 % / −30 %.
-  // En prise de masse c'est l'inverse : on tolère plus au-dessus qu'en dessous.
-  const MARGIN = { seche: [.15, .10], maintien: [.15, .10], masse: [.10, .15] };
+  // En sèche, la marge se prend sur le déficit : « bon » tant qu'il en reste au moins les trois quarts (150 kcal de marge au maximum),
+  // « un peu à côté » tant qu'il en reste au moins un quart, « loin » au-delà. En dessous : −15 % (au moins 200 kcal), « loin » dès −30 %.
+  // En prise de masse, pareil de l'autre côté : il doit rester au moins la moitié du surplus. En maintien : ±10 à 15 %.
+  const gapDay = () => { const c = compute(); return c.tdee && c.hasTargets ? c.tdee - c.K : null; }; // déficit réel par jour (négatif = surplus)
   function kcalZone(K, goal = GOAL()) {
-    const [u, o] = MARGIN[goal] || MARGIN.seche, r = v => Math.round(v / 10) * 10;
-    const under = Math.max(K * u, goal === 'masse' ? 150 : 200), over = Math.max(K * o, goal === 'masse' ? 200 : 150);
-    return { lo: r(K - under), hi: r(K + over), farLo: r(K - Math.max(K * .3, under * 1.6)), farHi: r(K + Math.max(K * .25, over * 1.6)) };
+    const r = v => Math.round(v / 10) * 10, gap = goal === 'maintien' ? null : gapDay();
+    let under = Math.max(K * .15, 200), over = Math.max(K * .10, 150), farU = Math.max(K * .3, under * 1.6), farO = Math.max(K * .25, over * 1.6);
+    if (goal === 'seche') { const d = gap ?? K * .2; over = clamp(d * .25, 50, Math.min(150, K * .1)); farO = Math.max(d * .75, over * 1.6); }
+    else if (goal === 'masse') { const sp = gap != null ? -gap : K * .1; under = clamp(sp * .5, 80, K * .1); farU = Math.max(sp, under * 1.6); over = Math.max(K * .15, 200); farO = Math.max(K * .25, over * 1.6); }
+    return { lo: r(K - under), hi: r(K + over), farLo: r(K - farU), farHi: r(K + farO) };
   }
   // 0 = dans la zone, 1 = un peu à côté, 2 = loin ; dir = −1 en dessous, +1 au-dessus
   function kcalLevel(kcal, K, goal) {
@@ -539,13 +542,14 @@
     } else {
       const { lvl, dir, z, diff } = kcalLevel(t.kcal, C.K), pct = diff / C.K, vs = `${fmt(t.kcal)} kcal pour ${fmt(C.K)}`;
       if (!lvl) {
-        out.push((Math.abs(pct) <= 0.05 ? `<b>Pile dans la cible</b> : ${vs}. ` : diff < 0 ? `<b>Très correct</b> : ${vs}. ` : `<b>Dans la marge</b> : ${vs}. ${fmt(diff)} kcal de plus, ça ne change rien. `)
+        out.push((Math.abs(pct) <= 0.05 ? `<b>Pile dans la cible</b> : ${vs}. ` : diff < 0 ? `<b>Très correct</b> : ${vs}. ` : `<b>Dans la marge</b> : ${vs}. ${fmt(diff)} kcal de plus, tu gardes l’essentiel${GOAL() === 'seche' && gapDay() > diff ? ` de ton déficit (encore ${fmt(gapDay() - diff)} kcal)` : ''}. `)
           + ({ seche: 'Tu restes en déficit : c’est ce qu’il faut pour perdre du gras régulièrement.', maintien: 'Parfait pour garder ton poids.', masse: 'C’est ce qu’il faut pour prendre du muscle sans trop de gras.' }[GOAL()]));
       } else if (dir > 0) {
         out.push(`<b>${lvl > 1 ? 'Bien au-dessus' : 'Un peu au-dessus'}</b> : ${vs} (la zone va jusqu’à ${fmt(z.hi)}). ` +
           (GOAL() === 'masse' ? (lvl > 1 ? 'Gros surplus : ce qui dépasse part surtout en gras, pas en muscle.' : 'Un peu de surplus en plus, rien de grave.')
             : C.deficit > 0 && diff > C.deficit
             ? 'Ton déficit du jour est annulé, mais un écart isolé ne change rien sur la semaine : reprends normalement demain, sans compenser en mangeant trop peu.'
+            : GOAL() === 'seche' && gapDay() > diff ? `Ce jour-là il ne restait que ${fmt(gapDay() - diff)} kcal de déficit sur ${fmt(gapDay())} : une fois ça passe, tous les jours ça freine ta sèche.`
             : 'Tu restes proche de ta maintenance, l’impact est faible.'));
       } else if (incomplete(t, C.K)) {
         out.push(`Seulement <b>${fmt(t.kcal)} kcal</b> avec ${t.n} aliment${t.n > 1 ? 's' : ''} noté${t.n > 1 ? 's' : ''} : journal probablement incomplet (cette journée n’est pas comptée dans l’estimation). Si c’est vraiment tout ce que tu as mangé, c’est beaucoup trop peu.`);
@@ -1062,7 +1066,7 @@
     if (st.logged < 3) out.push(['info', 'Plus de données = meilleurs conseils', `Seulement ${st.logged} jour${st.logged > 1 ? 's' : ''} noté${st.logged > 1 ? 's' : ''} sur les 7 derniers. Note tes repas au moins 5 jours sur 7.`]);
     else {
       const { KT, dk, lvl, dir, z, protOk } = weekZone(st, C), M = GOAL() === 'masse';
-      if (!dir) out.push(['good', 'Calories bien gérées', `Moyenne ${fmt(st.avgK)} kcal pour ${fmt(KT)} visées sur 7 jours. Pas besoin d’être pile dessus : entre ${fmt(z.lo)} et ${fmt(z.hi)}, c’est bon.`]);
+      if (!dir) out.push(['good', 'Calories bien gérées', `Moyenne ${fmt(st.avgK)} kcal pour ${fmt(KT)} visées sur 7 jours. ${M || GOAL() === 'maintien' ? `Pas besoin d’être pile dessus : entre ${fmt(z.lo)} et ${fmt(z.hi)}, c’est bon.` : `Ton déficit est bien là. Vise ${fmt(KT)}, et ne dépasse pas ${fmt(z.hi)}.`}`]);
       else if (dir < 0) out.push(M ? ['bad', `${sgn(dk)} kcal par jour en moyenne`, 'Sur 7 jours tu es sous ta cible : sans surplus, pas de prise de muscle. Ajoute une collation dense (avoine, banane, beurre de cacahuète, oléagineux, fromage blanc).']
         : ['warn', `Tu manges trop peu (${sgn(dk)} kcal/j)`, 'Un déficit trop gros fait perdre du muscle et finit souvent en craquage. Remonte vers ta cible.']);
       else out.push(M ? ['warn', `Surplus trop gros (+${fmt(dk)} kcal/j)`, 'Au-delà de ta cible, le surplus part surtout en gras. Reviens vers ta cible.']
@@ -1744,7 +1748,7 @@
     const dined = entries(day).some(e => e.time && momentOf(e.time)[0] === 'din' && e.kcal >= 200);
     if (h >= 4.5 && h < 17 && !dined) return '';
     if (h < 4.5 || t.kcal < C.K * .25) return ''; // pas la peine tant que la journée est presque vide
-    const z = kcalZone(C.K), over = t.kcal > z.hi, room = over ? 160 : Math.max(180, Math.min(z.hi - t.kcal, 700)), ideas = gapNow = proteinIdeas(C, need, room, dined || h >= 21.5), any = (S.fridge || []).length > 0;
+    const z = kcalZone(C.K), over = t.kcal > z.hi, room = over ? 160 : Math.max(150, Math.min(z.hi - t.kcal, 700)), ideas = gapNow = proteinIdeas(C, need, room, dined || h >= 21.5), any = (S.fridge || []).length > 0;
     const two = ideas.length > 1 && ideas[0].prot < need * .8 ? ideas[0].prot + ideas[1].prot : 0;
     return `<div class="card gap">
       <div class="row"><h3>Il te manque ${fmt(need)} g de protéines</h3><button type="button" class="linkbtn" data-act="fridge">Mon frigo</button></div>
@@ -1772,7 +1776,7 @@
             <div><strong class="num" data-count="${Math.round(Math.abs(left))}" data-pre="${left < 0 ? '+' : ''}">${left < 0 ? '+' : ''}${fmt(Math.abs(left))}</strong><span>${kl.dir > 0 ? 'au-dessus' : left < 0 ? 'en plus ✓' : kc === 'inz' ? 'restantes ✓' : 'kcal restantes'}</span></div></div>
           <div class="herobars">
             <div class="bar"><div class="row"><span class="soft">Calories</span><b class="num">${fmt(t.kcal)} <span class="muted">/ ${fmt(C.K)}</span></b></div><div class="track kz"><b class="zone" style="left:${z.lo / z.hi * 100}%"></b><i data-m="kbar" class="${kc}" style="width:${kb}%"></i></div>
-              <span class="minlbl ${kc === 'inz' ? 'ok' : ''}">bon entre ${fmt(z.lo)} et ${fmt(z.hi)}${kc === 'inz' ? ' ✓' : ''}</span></div>
+              <span class="minlbl ${kc === 'inz' ? 'ok' : ''}">${C.goal === 'seche' ? `vise ${fmt(C.K)} · ok jusqu’à ${fmt(z.hi)}` : `bon entre ${fmt(z.lo)} et ${fmt(z.hi)}`}${kc === 'inz' ? ' ✓' : ''}</span>${C.act && C.root?.K && Math.abs(C.K - C.root.K) >= 30 ? `<span class="minlbl">${fmt(C.root.K)} un jour normal</span>` : ''}</div>
             <div class="bar"><div class="row"><span class="soft">Protéines</span><b class="num">${fmt(t.prot)} <span class="muted">/ ${fmt(C.P)} g</span></b></div><div class="track prot ${okP ? 'okmin' : ''}"><i data-m="pbar" style="width:${pp}%"></i>${C.Pmin < C.P ? `<b class="minmark" style="left:${C.Pmin / C.P * 100}%" title="Validé dès ${fmt(C.Pmin)} g"></b>` : ''}</div>
               ${C.Pmin < C.P ? `<span class="minlbl">bon dès ${fmt(C.Pmin)} g${okP ? ' ✓' : ''}</span>` : ''}</div>
             ${t.withMacros ? `<p class="macros" style="margin:2px 0 0">Glucides <b>${fmt(t.carbs)} g</b> · Lipides <b>${fmt(t.fat)} g</b>${t.withMacros < t.n ? ` <span class="muted">(${t.withMacros}/${t.n} aliments connus)</span>` : ''}</p>` : ''}
