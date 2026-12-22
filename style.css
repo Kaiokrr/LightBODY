@@ -662,8 +662,9 @@ input.ocr{background:rgba(var(--accent-rgb),.14);border-color:var(--accent-deep)
 .verdict2 .vin { display: flex; flex-direction: column; gap: 10px; padding: 0 14px 14px; }
 .verdict2 .vin p { font-size: 14px; color: var(--soft); line-height: 1.5; }
 .stepq { display: flex; gap: 8px; align-items: center; }
-.stepq input { text-align: center; font-family: Sora, Inter, sans-serif; font-size: 22px; font-weight: 800; height: 52px; }
-.stepq .sqbtn { width: 52px; height: 52px; border-radius: 14px; background: var(--card2); font-size: 22px; font-weight: 600; }
+.stepq input { text-align: center; font-family: Sora, Inter, sans-serif; font-size: 22px; font-weight: 800; height: 52px; min-width: 0; padding: 0 2px; -moz-appearance: textfield; appearance: textfield; }
+.stepq input::-webkit-inner-spin-button, .stepq input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.stepq .sqbtn { width: 48px; height: 52px; flex-shrink: 0; border-radius: 14px; background: var(--card2); font-size: 22px; font-weight: 600; }
 .opts { display: flex; flex-direction: column; background: var(--card2); border-radius: 18px; }
 .opt { border-top: 1px solid var(--line); }
 .opts > .opt:first-child { border-top: 0; }
@@ -723,7 +724,13 @@ input.ocr{background:rgba(var(--accent-rgb),.14);border-color:var(--accent-deep)
 .track.prot > i { border-radius: 9px; }
 .minmark { position: absolute; top: -3px; width: 2px; height: 12px; border-radius: 2px; background: #f2edff; transform: translateX(-1px); }
 .minlbl { font-size: 11px; color: var(--muted); align-self: flex-end; margin-top: -2px; }
-.track.prot.okmin + .minlbl { color: var(--green); }
+.track.prot.okmin + .minlbl, .minlbl.ok { color: var(--green); }
+/* Calories : zone acceptée autour de la cible */
+.track.kz { position: relative; }
+.track.kz .zone { position: absolute; top: 0; bottom: 0; right: 0; border-radius: 99px; background: var(--green); opacity: .28; }
+.track.kz i { position: relative; }
+.track i.inz { background: var(--green); } .track i.near { background: #ff9f2e; }
+.ring.big2.inz .b { stroke: var(--green); } .ring.big2.near .b { stroke: #ff9f2e; } .ring.big2.near strong { color: #ff9f2e; }
 .cprices { display: flex; flex-direction: column; gap: 10px; padding: 4px 14px 14px; }
 .cloudtag { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--green); background: rgba(95, 227, 176, .1); border-radius: 12px; padding: 6px 10px; }
 .cloudtag .linkbtn { margin-left: auto; font-size: 12px; color: var(--muted); min-height: 0; padding: 2px; }
@@ -1140,3 +1147,12 @@ html[data-theme="orange"] { --bg: #120b05; --card: #1e130a; --card2: #291a0e; --
 .themes button.on { border-color: var(--accent); }
 .themes .sw { width: 34px; height: 34px; border-radius: 50%; box-shadow: inset 0 0 0 3px rgba(0, 0, 0, .35); }
 .themes button.on .sw { animation: selPop .4s var(--spring); }
+
+/* Recherche : correction de frappe, portion courante */
+.typo { text-align: center; padding: 6px 8px 2px; }
+.item .sub .pl { color: var(--soft); font-weight: 600; white-space: nowrap; }
+/* Courses : ajouter un article libre */
+.extraadd { display: grid; grid-template-columns: 1fr 84px 52px; gap: 8px; margin-top: 2px; }
+.extraadd input { height: 48px; min-width: 0; } .extraadd .btn { height: 48px; padding: 0; }
+.shopline .iconbtn { flex-shrink: 0; }
+.qty label:has(.stepq) { flex: 1.35; }

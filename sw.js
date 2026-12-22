@@ -1,6 +1,6 @@
 // Cache de l'app pour qu'elle s'ouvre hors ligne. Open Food Facts n'est jamais mis en cache.
-const CACHE = 'lightbody-v78';
-const FILES = ['./', 'index.html', 'style.css?v=78', 'app.js?v=78', 'data.js?v=78', 'ciqual.js?v=78', 'vendor/barcode-detector.js', 'vendor/zxing_reader.wasm', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-180.png'];
+const CACHE = 'lightbody-v79';
+const FILES = ['./', 'index.html', 'style.css?v=79', 'app.js?v=79', 'data.js?v=79', 'ciqual.js?v=79', 'vendor/barcode-detector.js', 'vendor/zxing_reader.wasm', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-180.png'];
 
 self.addEventListener('install', e => {
   // un fichier manquant ne doit pas bloquer l'installation
@@ -17,13 +17,16 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (url.origin !== location.origin) return; // réseau direct pour l'API
-  // Réseau d'abord (pour recevoir les mises à jour), cache en secours
+  if (e.request.method !== 'GET') return;
+  // Réseau d'abord (pour recevoir les mises à jour), cache en secours s'il ne répond pas en 4 s (salle, magasin…)
+  const hit = () => caches.match(e.request).then(r => r || (e.request.mode === 'navigate' ? caches.match('index.html') : undefined));
+  // no-cache : on redemande toujours au serveur la dernière version (évite un mélange ancien/nouveau)
+  const net = fetch(e.request, { cache: 'no-cache' }).then(r => {
+    if (r.ok && r.status === 200) { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)).catch(() => {}); }
+    return r;
+  });
+  const slow = new Promise(ok => setTimeout(ok, 4000)).then(hit);
   e.respondWith(
-    // no-cache : on redemande toujours au serveur la dernière version (évite un mélange ancien/nouveau)
-    fetch(e.request, { cache: 'no-cache' }).then(r => {
-      const copy = r.clone();
-      caches.open(CACHE).then(c => c.put(e.request, copy));
-      return r;
-    }).catch(() => caches.match(e.request).then(r => r || caches.match('index.html')))
+    Promise.race([net, slow.then(r => r || net)]).then(r => r.ok ? r : hit().then(c => c || r)).catch(() => hit().then(r => r || Response.error()))
   );
 });

@@ -86,9 +86,29 @@ window.LB_DATA = (() => {
     nouilles:    ['Nouilles chinoises', 'epicerie', 360, 11, 250, 1.4],
     pita:        ['Pains pita', 'epicerie', 270, 9, 300, 1.5, null, 60]
   };
+  // Sucres, lipides, saturés, fibres, sel pour 100 g (d'après Ciqual 2025 pour la plupart) : macros des recettes et note de qualité
+  const NUT = {
+    poulet: [0, 1.6, .4, 0, .1], dinde: [0, 1.5, .3, 0, .3], boeuf: [0, 4.8, 1.9, 0, .1], blancdinde: [.5, 1.7, .5, .4, 1.9], jambon: [.7, 2.5, .9, 0, 1.9],
+    porcfilet: [0, 4.1, 1.7, 0, .1], lardons: [.5, 21, 8, 0, 2.2], saumon: [0, 13, 2.2, 0, .1], cabillaud: [0, .6, .1, 0, .2], crevettes: [0, .8, .2, 0, 1.2],
+    thon: [0, 1, .3, 0, .8], oeufs: [.3, 10, 2.8, 0, .3], skyr: [4, .2, .1, 0, .1], fromblanc: [3.5, .1, .1, 0, .1], cottage: [3, 4.5, 2.9, 0, .8],
+    lait: [4.9, 1.5, 1, 0, .1], emmental: [0, 29, 19, 0, .7], feta: [.5, 21, 14.5, 0, 2.3], mozza: [.7, 19, 12.5, 0, .6], creme: [3.5, 15.5, 10, 0, .1],
+    tofu: [.6, 7, 1.2, .5, 0], riz: [0, .8, .2, 1.1, 0], pates: [1.8, 2.2, .4, 6.5, 0], avoine: [1, 7, 1.3, 10, 0], semoule: [1.5, 1.3, .2, 4, 0],
+    quinoa: [2, 6, .7, 7, 0], lentilles: [1.2, 1.8, .3, 11, 0], poischiches: [.5, 2.7, .3, 5.5, .5], haricotsr: [1, .8, .2, 7, .7], coulis: [5, .2, .1, 1.8, .5],
+    coco: [1.5, 10.5, 9, 0, .1], huile: [0, 100, 15, 0, 0], soja: [1, 0, 0, .9, 13.5], pb: [6, 50, 8.5, 6.5, .5], amandes: [4.2, 51, 4.1, 12, 0], miel: [80, 0, 0, 0, 0],
+    chocolat: [29, 42, 25, 11, 0], galettes: [.5, 2.8, .6, 3.5, .2], pain: [3, 2, .4, 7, 1.1], tortillas: [2.1, 7, 1.4, 3, 1.3], brocoli: [1.2, .4, .1, 2.8, 0],
+    hverts: [2.2, .2, 0, 2.7, 0], epinards: [.8, .5, 0, 2.8, .1], poelee: [2.5, .8, .1, 3, .3], fruitsrouges: [6, .4, 0, 4, 0], pdt: [.8, .1, 0, 2.1, 0],
+    patatedouce: [4.5, .1, 0, 3, .1], courgette: [1.7, .3, .1, 1, 0], tomate: [3.1, .1, 0, 1.1, 0], concombre: [1.7, .1, 0, .6, 0], carotte: [5, .2, 0, 2.8, .1],
+    oignon: [4.8, .3, .1, 1.7, 0], ail: [1.2, .4, .1, 5, 0], poivron: [3.6, .3, .1, 2, 0], salade: [.9, .2, 0, 1.2, 0], champignons: [1.2, .4, .1, 1.3, 0],
+    avocat: [.4, 15, 2.8, 5, 0], citron: [1.5, .2, 0, 2, 0], banane: [15.6, .2, .1, 2.6, 0], pomme: [10.6, .2, 0, 2, 0], orange: [8, .1, 0, 2.5, 0],
+    poireau: [3.5, .3, .1, 2, 0], aubergine: [2.7, .2, 0, 3, 0], yaourt: [4.5, 2.3, 1.5, 0, .1], grec: [4, 2, 1.3, 0, .1], chevre: [.3, 25, 17, 0, 1.5],
+    sardines: [0, 12.7, 3, 0, .9], surimi: [2.7, 4, .4, .7, 1.8], steakhache: [0, 4.8, 1.9, 0, .1], merguez: [1, 17.5, 5, .5, 1.9], mais: [2.6, 1.6, .3, 2.8, .5],
+    noix: [3, 66, 6.4, 6.7, 0], cacao: [.9, 20.6, 12.4, 29, .1], whey: [6, 6, 3.5, 1, .5], pois: [4, .4, .1, 6, .1], choufleur: [2.2, .3, 0, 2.3, .1],
+    farine: [1, 1, .2, 3, 0], gnocchis: [2, 1.4, .3, 2, 1.1], nouilles: [.8, 1.8, .4, 3.5, .6], pita: [2.5, 1.5, .2, 3.7, 1.2]
+  };
   const ingredients = {};
   for (const [id, a] of Object.entries(I)) {
-    ingredients[id] = { id, name: a[0], rayon: a[1], kcal: a[2], prot: a[3], pack: a[4], price: a[5], cat: a[6] || null, piece: a[7] || null };
+    ingredients[id] = { id, name: a[0], rayon: a[1], kcal: a[2], prot: a[3], pack: a[4], price: a[5], cat: a[6] || null, piece: a[7] || null,
+      nut: NUT[id] ? { sugar: NUT[id][0], fat: NUT[id][1], sat: NUT[id][2], fiber: NUT[id][3], salt: NUT[id][4] } : {} };
   }
 
   const rayons = {
@@ -301,8 +321,139 @@ window.LB_DATA = (() => {
       kcal += x.kcal * g / 100; prot += x.prot * g / 100; cost += x.price * g / x.pack;
     }
     const pork = ['jambon', 'porcfilet', 'lardons'].some(k => k in ing);
-    return { id, name, meal, level, time, ing, steps, kcal: Math.round(kcal), prot: Math.round(prot), cost, pork };
+    // poids cru, glucides, lipides et valeurs pour 100 g (note de qualité)
+    const w = Object.values(ing).reduce((a, g) => a + g, 0), sum = k => Object.entries(ing).reduce((a, [i, g]) => a + (ingredients[i].nut[k] || 0) * g / 100, 0);
+    const fat = sum('fat'), fiber = sum('fiber'), per = v => Math.round(v / w * 1000) / 10;
+    const n100 = { sugar: per(sum('sugar')), fat: per(fat), sat: per(sum('sat')), fiber: per(fiber), salt: per(sum('salt')) };
+    return { id, name, meal, level, time, ing, steps, kcal: Math.round(kcal), prot: Math.round(prot), cost, pork, w,
+      fat: Math.round(fat), carbs: Math.max(0, Math.round((kcal - 4 * prot - 9 * fat - 2 * fiber) / 4)), k100: kcal / w * 100, p100: prot / w * 100, n100 };
   });
 
-  return { ingredients, rayons, stores, recipes };
+  // Aliments courants absents de Ciqual : fast-food, barres, boissons, produits protéinés, restos.
+  // Fast-food : valeurs publiées par McDonald's, Burger King et KFC en France (fin 2026). « est » = valeur moyenne, varie selon le restaurant ou la marque.
+  // p : [poids de la pièce, unité, kcal, prot, glucides, sucres, lipides, saturés, fibres, sel] pour UNE pièce ; h : [portion, unité, ...] pour 100 g
+  const C0 = [
+    ['bigmac', 'Big Mac', "McDonald's", 'plats', 'p', [219, 'burger', 530, 27, 42, 7.8, 27, 9.6, 3.8, 2.3], 'mcdo mac do'],
+    ['mcchicken', 'McChicken', "McDonald's", 'plats', 'p', [185, 'burger', 434, 19, 45, 6.3, 19, 2.2, 3.3, 2], 'mcdo mac do'],
+    ['mccheese', 'Cheeseburger McDo', "McDonald's", 'plats', 'p', [119, 'burger', 300, 16, 30, 7.4, 13, 5.6, 2.1, 1.5], 'mcdo mac do'],
+    ['mcdouble', 'Double Cheeseburger McDo', "McDonald's", 'plats', 'p', [165, 'burger', 442, 27, 31, 8, 23, 11, 2.2, 2.2], 'mcdo mac do'],
+    ['mchamb', 'Hamburger McDo', "McDonald's", 'plats', 'p', [105, 'burger', 253, 13, 29, 6.6, 8.9, 3.5, 2.1, 1.2], 'mcdo mac do'],
+    ['mcfof', 'Filet-O-Fish', "McDonald's", 'plats', 'p', [140, 'burger', 329, 15, 36, 5.1, 14, 2.4, 2.2, 1.4], 'mcdo mac do|poisson'],
+    ['mcroyal', 'Royal Cheese', "McDonald's", 'plats', 'p', [200, 'burger', 525, 31, 39, null, 27, null, null, null], 'mcdo mac do'],
+    ['mccbo', 'CBO', "McDonald's", 'plats', 'p', [230, 'burger', 659, 27, 57, 8.8, 35, 8.2, 3.8, 2.8], 'mcdo mac do|chicken bacon onion'],
+    ['mc280', '280 Original', "McDonald's", 'plats', 'p', [270, 'burger', 772, 44, 55, 6.3, 41, 17, 3.4, 1.3], 'mcdo mac do'],
+    ['mctasty', 'Big Tasty simple', "McDonald's", 'plats', 'p', [260, 'burger', 706, 37, 46, 9.4, 41, 17, 2.6, 2.8], 'mcdo mac do'],
+    ['mccroque', 'Croque McDo', "McDonald's", 'plats', 'p', [100, 'croque', 255, 13, 28, 5.5, 9.7, 2.8, 1.7, 1.6], 'mcdo mac do'],
+    ['mcwrap', "P'tit Wrap Ranch", "McDonald's", 'plats', 'p', [125, 'wrap', 319, 11, 32, 8.7, 16, 3.4, 1.5, 1.3], 'mcdo mac do petit'],
+    ['mcnug', 'Chicken McNuggets', "McDonald's", 'plats', 'p', [17, 'nugget', 43.6, 2.55, 3.25, .07, 2.25, .25, .14, .19], 'mcdo mac do nuggets|poulet'],
+    ['mcfries', 'Frites McDo, moyenne', "McDonald's", 'plats', 'p', [105, 'portion moyenne', 328, 3.9, 41, null, 16, null, null, null], 'mcdo mac do'],
+    ['mcfriesl', 'Frites McDo, grande', "McDonald's", 'plats', 'p', [140, 'grande portion', 434, 5.1, 54, null, 21, null, null, null], 'mcdo mac do'],
+    ['mcpota', 'Deluxe Potatoes, moyenne', "McDonald's", 'plats', 'p', [115, 'portion moyenne', 227, 2.8, 26, null, 12, null, null, null], 'mcdo mac do'],
+    ['whopper', 'Whopper', 'Burger King', 'plats', 'p', [278, 'burger', 629, 28, 49, 12, 35, 9.4, null, 2.5], 'bk'],
+    ['bknug', 'King Nuggets', 'Burger King', 'plats', 'p', [17, 'nugget', 39.3, 2.4, null, null, null, null, null, null], 'bk nuggets|poulet'],
+    ['bkking', 'Big King', 'Burger King', 'plats', 'p', [200, 'burger', 482, 27, null, null, 28, null, null, null], 'bk'],
+    ['kfctender', 'Tenders KFC', 'KFC', 'plats', 'p', [52, 'tender', 146, 10.1, 7, null, 8.5, null, null, .65], '|poulet pane'],
+    ['kfcwing', 'Hot Wings KFC', 'KFC', 'plats', 'p', [50, 'aile', 162, 7.6, 5.8, null, 12.1, null, null, .53], '|poulet ailes'],
+    ['kfcbox', 'Boxmaster Original', 'KFC', 'plats', 'p', [293, 'wrap', 686, 30.1, 59.2, null, 35.7, null, null, 4.7], ''],
+    ['kfckrunch', 'Krunchy', 'KFC', 'plats', 'p', [130, 'burger', 334, 16.9, 34.3, null, 13.9, null, null, 1.6], 'krunch'],
+    ['tacosm', 'Tacos français M (poulet)', 'est', 'plats', 'p', [360, 'tacos', 720, 34, 72, 7, 32, 12, 5, 4], 'otacos|fast food sauce fromagere frites'],
+    ['tacosl', 'Tacos français L (2 viandes)', 'est', 'plats', 'p', [500, 'tacos', 1000, 46, 98, 9, 46, 18, 7, 5.5], 'otacos|fast food sauce fromagere frites'],
+    ['bobun', 'Bo bun', 'est', 'plats', 'p', [500, 'bol', 540, 26, 72, 9, 14, 3, 5, 3], 'bobun|vermicelles boeuf nems vietnamien'],
+    ['padthai', 'Pad thaï', 'est', 'plats', 'p', [400, 'assiette', 620, 26, 76, 14, 22, 4, 5, 3.5], '|nouilles thailandais'],
+    ['poke', 'Poke bowl saumon', 'est', 'plats', 'p', [400, 'bol', 560, 30, 66, 9, 18, 3, 5, 2.5], 'pokebowl|riz poisson hawaien'],
+    ['ramen', 'Ramen (bol complet)', 'est', 'plats', 'p', [600, 'bol', 540, 28, 62, 5, 19, 6, 4, 5], '|japonais nouilles bouillon'],
+    ['cesar', 'Salade César au poulet', 'est', 'plats', 'p', [300, 'assiette', 470, 28, 18, 4, 31, 7, 3, 2.2], ''],
+    ['gyoza', 'Gyoza', 'est', 'plats', 'p', [20, 'pièce', 42, 1.8, 5, .5, 1.6, .4, .3, .2], '|raviolis japonais grilles'],
+    ['nemp', 'Nem au poulet', 'est', 'plats', 'p', [60, 'nem', 135, 5, 14, 1, 6.5, 1.2, 1, .6], 'rouleau printemps|friture'],
+    ['nutella', 'Nutella', 'Ferrero', 'sucre', 'h', [15, 'c. à soupe rase', 539, 6.3, 57.5, 56.3, 30.9, 10.6, 0, .11], 'pate tartiner'],
+    ['kbueno', 'Kinder Bueno', 'Ferrero', 'sucre', 'h', [21.5, 'barre', 572, 8.6, 49.5, 41.2, 37.3, 17.3, null, .27], '|chocolat'],
+    ['kchoc', 'Kinder Chocolat', 'Ferrero', 'sucre', 'h', [12.5, 'barre', 566, 8.7, 53.5, 53.3, 35, 22.6, null, .31], 'maxi'],
+    ['snickers', 'Snickers', '', 'sucre', 'h', [50, 'barre', 481, 8.6, 60.5, 51.8, 22.5, 7.9, null, .63], '|barre chocolatee cacahuete'],
+    ['marsb', 'Mars', '', 'sucre', 'h', [51, 'barre', 448, 4, 70.1, 61.7, 16.6, 8.3, null, .42], '|barre chocolatee'],
+    ['twix', 'Twix', '', 'sucre', 'h', [25, 'barre', 494, 4.4, 65, 50, 24, 14, null, .41], '|barre chocolatee biscuit'],
+    ['bounty', 'Bounty', '', 'sucre', 'h', [28.5, 'barre', 487, 3.7, 58.9, 48.2, 25.7, 21.2, null, .25], '|barre chocolatee coco'],
+    ['oreo', 'Oreo', 'est', 'sucre', 'h', [11, 'biscuit', 474, 5.3, 68, 38, 19, 5.3, 2.7, .73], '|biscuit chocolat vanille'],
+    ['coca', 'Coca-Cola', 'Coca-Cola', 'boissons', 'h', [330, 'canette', 42, 0, 10.6, 10.6, 0, 0, 0, 0], 'coke cola|soda', 1],
+    ['cocaz', 'Coca-Cola zéro / sans sucres', 'Coca-Cola', 'boissons', 'h', [330, 'canette', 0, 0, 0, 0, 0, 0, 0, .02], 'coke light cola|soda', 1],
+    ['redbull', 'Red Bull', 'Red Bull', 'boissons', 'h', [250, 'canette', 46, 0, 11, 11, 0, 0, 0, .1], 'boisson energisante', 1],
+    ['redbullz', 'Red Bull sans sucres', 'Red Bull', 'boissons', 'h', [250, 'canette', 3, 0, 0, 0, 0, 0, 0, .1], 'boisson energisante zero light', 1],
+    ['monster', 'Monster Energy', 'est', 'boissons', 'h', [500, 'canette', 47, 0, 12, 11, 0, 0, 0, .2], 'boisson energisante', 1],
+    ['monsterz', 'Monster Ultra (sans sucres)', 'est', 'boissons', 'h', [500, 'canette', 3, 0, .9, 0, 0, 0, 0, .2], 'boisson energisante zero white', 1],
+    ['hiprod', 'HiPRO à boire', 'Danone', 'complements', 'h', [300, 'bouteille', 58, 8.3, 5.3, 5.1, .4, .3, 0, .17], 'yopro hi pro boisson proteinee|shaker', 1],
+    ['hiprop', 'HiPRO en pot', 'Danone', 'laitier', 'h', [160, 'pot', 57, 9.5, 3.6, 3.3, .1, .1, 0, .09], 'yopro hi pro|yaourt proteine cuillere'],
+    ['pudprot', 'Pudding protéiné', 'est', 'laitier', 'h', [200, 'pot', 78, 10, 6.5, 4.5, 1.4, .9, .4, .15], 'creme dessert proteinee|chocolat'],
+    ['barprot', 'Barre protéinée', 'est', 'complements', 'h', [55, 'barre', 370, 33, 35, 4, 13, 7, 7, .6], 'proteine bar'],
+    ['isolate', 'Whey isolate', 'est', 'complements', 'h', [30, 'dose', 370, 85, 3, 2, 1, .6, 0, .5], 'proteine isolat|poudre shaker'],
+    ['caseine', 'Caséine en poudre', 'est', 'complements', 'h', [30, 'dose', 360, 78, 6, 4, 2, 1.2, 1, .5], 'proteine|shaker nuit'],
+    ['gainer', 'Gainer', 'est', 'complements', 'h', [100, 'dose', 385, 25, 65, 12, 3, 1.5, 2, .4], '|prise masse poudre shaker'],
+    ['creatine', 'Créatine', 'est', 'complements', 'h', [3, 'dose', 0, 0, 0, 0, 0, 0, 0, 0], 'monohydrate|poudre'],
+    ['protveg', 'Protéine végétale en poudre', 'est', 'complements', 'h', [30, 'dose', 380, 75, 6, 1, 6, 1.2, 4, 2], 'vegan|pois riz soja shaker'],
+    ['granola', 'Granola', 'est', 'feculents', 'h', [45, 'bol', 450, 9, 62, 20, 17, 3, 7, .3], 'muesli croustillant|cereales'],
+    ['pbpoudre', 'Beurre de cacahuète en poudre', 'est', 'autre', 'h', [12, 'c. à soupe', 380, 48, 24, 12, 11, 2, 12, 1], 'pb2|degraisse'],
+    ['blancoeuf', "Blancs d'œufs liquides", 'est', 'oeufs', 'h', [100, 'verre', 48, 10.5, .7, .7, .1, 0, 0, .4], ''],
+    ['cesarpain', 'Pain burger brioché', 'est', 'feculents', 'h', [60, 'pain', 300, 9, 48, 7, 7.5, 1.5, 3, 1.1], 'bun'],
+    ['babybel', 'Mini Babybel', 'est', 'laitier', 'h', [20, 'mini', 300, 22, .1, .1, 24, 16, 0, 1.8], '']
+  ];
+  const r2 = v => Math.round(v * 100) / 100;
+  const common = C0.map(([id, name, brand, cat, mode, v, kw, liquid]) => {
+    const [w, unit, ...n] = v, f = mode === 'p' ? 100 / w : 1, [kcal, prot, carbs, sugar, fat, sat, fiber, salt] = n.map(x => x == null ? null : r2(x * f));
+    return { id, name, brand: brand === 'est' ? '' : brand, est: brand === 'est', cat, kcal, prot, nut: { carbs, sugar, fat, sat, fiber, salt }, liquid: !!liquid, w, unit, kw };
+  });
+
+  // Portions courantes des aliments génériques, par catégorie (nom sans accents) : la première règle qui correspond gagne.
+  // [règle, grammes ou ml, ce que c'est, 'p' si on compte en pièces] ; la dernière sans règle = valeur par défaut
+  const portions = {
+    plats: [[/^sandwich grec/, 350, 'kebab', 'p'], [/^croque-/, 130, 'croque', 'p'], [/^(sandwich|wrap|fajita|burritos?)\b/, 200, 'sandwich', 'p'],
+      [/^hamburger/, 110, 'burger', 'p'], [/^double cheeseburger/, 165, 'burger', 'p'], [/^cheeseburger/, 120, 'burger', 'p'], [/^burger/, 180, 'burger', 'p'],
+      [/^(pizza|flammenkueche)/, 200, 'demi-pizza'], [/^(quiche|tourte|tarte)\b/, 150, 'part'], [/^(soupe|veloute|potage|bouillon|gaspacho)/, 250, 'bol'],
+      [/^sushi/, 25, 'pièce', 'p'], [/^nuggets/, 20, 'nugget', 'p'], [/^(samoussa|samossa)/, 50, 'samoussa', 'p'], [/^falafel/, 25, 'falafel', 'p'], [/^(nem|rouleau)/, 60, 'pièce', 'p'],
+      [/^(beignet|croquette|accra)/, 25, 'pièce', 'p'], [/^crepe/, 120, 'crêpe', 'p'], [/^(cordon bleu|escalope panee|pane)/, 110, 'pièce', 'p'], [/^galette/, 90, 'galette', 'p'], [/^omelette/, 120, 'omelette de 2 œufs'],
+      [/^(salade|taboule)/, 200, 'assiette'], [/^(terrine|pate)\b/, 40, 'tranche'], [null, 300, 'assiette']],
+    viande: [[/steak hache/, 100, 'steak', 'p'], [/^jambon (cru|sec)/, 20, 'tranche', 'p'], [/^jambon/, 40, 'tranche', 'p'],
+      [/^(saucisson|chorizo|rosette|salami|coppa|bresaola|pancetta|saucisse seche)/, 30, 'petite assiette'], [/^(merguez|chipolata)/, 50, 'saucisse', 'p'], [/^saucisse.*(strasbourg|francfort|knack)/, 35, 'saucisse', 'p'], [/^saucisse cocktail/, 10, 'saucisse', 'p'], [/^saucisse/, 100, 'saucisse', 'p'],
+      [/^(lardon|filet de bacon|bacon)/, 30, 'poignée'], [/^(rillettes|pate|terrine|mousse|foie gras|confit de foie)\b/, 40, 'tranche'], [null, 120, 'part']],
+    poisson: [[/^surimi/, 16, 'bâtonnet', 'p'], [/\bfumee?\b/, 35, 'tranche', 'p'], [/appertise/, 100, 'boîte'], [/^crevette/, 80, 'poignée'], [/^poisson pane/, 85, 'pièce', 'p'], [/^(oeufs|caviar|tarama)/, 20, 'c. à soupe'], [/^anchois/, 15, '4 filets'], [null, 125, 'pavé']],
+    oeufs: [[/poudre/, 10, 'c. à soupe'], [/^oeuf, blanc/, 33, 'blanc', 'p'], [/^oeuf, jaune/, 18, 'jaune', 'p'], [/brouille/, 110, '2 œufs'], [/^omelette/, 120, 'omelette de 2 œufs'], [/^oeuf/, 55, 'œuf', 'p']],
+    laitier: [[/poudre/, 25, 'dose'], [/a boire|^kefir|^boisson/, 200, 'verre'], [/^lait\b(?! (fermente|concentre|de coco))/, 200, 'verre'], [/concentre/, 20, 'c. à soupe'], [/petit suisse/, 60, 'petit-suisse', 'p'], [/^(fromage blanc|faisselle)/, 100, 'pot'], [/^mousse/, 80, 'pot'],
+      [/^(yaourt|lait fermente|specialite laitiere|dessert|creme dessert|creme (aux oeufs|brulee|caramel)|liegeois|flan|riz au lait|semoule au lait|entremets|ile flottante|panna|tiramisu|skyr)/, 125, 'pot'],
+      [/^creme/, 15, 'c. à soupe'], [/^(glace|sorbet|creme glacee)/, 60, 'boule'], [/^mozzarella/, 125, 'boule'], [/rape/, 20, 'poignée'], [/portion \(triangle/, 16, 'portion', 'p'], [/tranchette/, 20, 'tranche', 'p'], [null, 30, 'part']],
+    feculents: [[/^chips/, 30, 'poignée'], [/^flocons.*(bouilli|cuit)/, 200, 'bol'], [/^(cereales|petales|muesli|flocons d|riz souffle|ble souffle|boules|grains de ble)/, 40, 'bol'], [/^flocons/, 30, 'portion'],
+      [/^puree/, 200, 'assiette'], [/frite|noisette|dauphine|rissole|saute|duchesse/, 150, 'assiette'], [/^(pomme de terre|patate douce|igname|manioc|topinambour)/, 200, 'portion'],
+      [/^pain (pour burger|pour hot)/, 60, 'pain', 'p'], [/^pain pita/, 60, 'pita', 'p'], [/^pain panini/, 80, 'pain', 'p'], [/^pain de mie/, 28, 'tranche', 'p'], [/^petit pain grille/, 10, 'pain grillé', 'p'], [/^(pain|baguette|bretzel)/, 40, 'tranche', 'p'],
+      [/^muffin anglais/, 60, 'muffin', 'p'], [/^tortilla/, 60, 'tortilla', 'p'], [/^biscotte/, 9, 'biscotte', 'p'], [/^galette de riz/, 8, 'galette', 'p'], [/^(tartine|cracotte)/, 6, 'tartine', 'p'], [/^crouton/, 10, 'poignée'], [/^farine|^fecule|^amidon/, 30, '3 c. à soupe'], [/^tapioca/, 15, 'c. à soupe'],
+      [/\b(cuite?s?|bouillie?s?|appertise|cuisine|reconstitue)/, 180, 'assiette'], [/\b(crue?s?|seche?s?)\b/, 70, 'portion crue'], [null, 180, 'assiette']],
+    fruitsleg: [[/^raisin sec|melange.*sec/, 30, 'poignée'], [/^abricot.*\bsec/, 8, 'abricot', 'p'], [/^datte/, 8, 'datte', 'p'], [/^pruneau/, 9, 'pruneau', 'p'], [/^figue, seche/, 18, 'figue', 'p'], [/\b(sec|seche)\b/, 30, 'poignée'], [/^figue/, 50, 'figue', 'p'],
+      [/^(compote|puree de fruit)/, 100, 'pot'], [/^tomate cerise/, 12, 'tomate cerise', 'p'], [/^prune\b/, 35, 'prune', 'p'], [/^mangue/, 200, 'mangue', 'p'], [/^(pamplemousse|pomelo)/, 200, 'fruit', 'p'], [/^litchi/, 10, 'litchi', 'p'], [/^endive/, 120, 'endive', 'p'], [/^radis/, 10, 'radis', 'p'],
+      [/^salade de fruit/, 150, 'bol'], [/^(nectarine|brugnon)/, 140, 'nectarine', 'p'], [/^(fraise|framboise|myrtille|mure|ceris|raisin|groseille|cassis)/, 125, 'bol'], [/^(melon|pasteque|ananas|papaye)/, 150, 'tranche'], [/^(laitue|mache|roquette|cresson|batavia|scarole|salade|pousse|epinard, cru)/, 50, 'assiette'],
+      [/^(ail|echalote|gingembre|persil|basilic|coriandre|ciboulette|menthe)\b/, 5, 'pincée'], [null, 150, 'portion']],
+    boissons: [[/moulu|poudre|feuille/, 5, 'c. à café'], [/^(eau de vie|whisky|rhum|vodka|gin|cognac|armagnac|pastis|tequila|liqueur|calvados)\b/, 40, 'verre'], [/^(vin|champagne|porto|kir|sangria|cidre|muscat|marsala)\b/, 125, 'verre'], [/^biere/, 250, 'demi'], [/^(cocktail|punch|mojito)/, 150, 'verre'],
+      [/^(cafe au lait|cappuccino|chocolat chaud)/, 200, 'tasse'], [/^cafe/, 100, 'tasse'], [/^(the|tisane|infusion|chicoree)\b/, 200, 'tasse'], [/energisante/, 250, 'canette'],
+      [/^(cola|soda|limonade|tonic|bitter)\b|gazeuse|boisson.*(cola|au the)/, 330, 'canette'], [/^sirop/, 20, 'dose'], [/^eau/, 250, 'verre'], [null, 200, 'verre']],
+    sucre: [[/^croissant/, 60, 'croissant', 'p'], [/^pain au chocolat/, 70, 'pain au chocolat', 'p'], [/^pain aux raisins/, 100, 'pain aux raisins', 'p'], [/^pain au lait/, 38, 'pain au lait', 'p'], [/^pain d.epices/, 25, 'tranche', 'p'], [/^chausson/, 100, 'chausson', 'p'], [/^brioche/, 40, 'tranche', 'p'],
+      [/^(beignet|donut)/, 65, 'beignet', 'p'], [/^crepe dentelle/, 5, 'crêpe', 'p'], [/^crepe/, 60, 'crêpe', 'p'], [/^gaufrette/, 8, 'gaufrette', 'p'], [/^gaufre/, 75, 'gaufre', 'p'], [/^pancake/, 40, 'pancake', 'p'], [/^madeleine/, 25, 'madeleine', 'p'], [/^cookie/, 25, 'cookie', 'p'], [/^muffin/, 80, 'muffin', 'p'], [/^brownie/, 40, 'part'], [/^macaron/, 18, 'macaron', 'p'], [/^chouquette/, 10, 'chouquette', 'p'], [/^(eclair|chou)\b/, 90, 'pièce', 'p'],
+      [/aperitif|^chips|^pop|cracker/, 30, 'poignée'], [/^gouter/, 20, 'biscuit', 'p'], [/^(biscuit|sable|speculoos|tuile|palmier|boudoir|langue)/, 10, 'biscuit', 'p'], [/^barre cereal/, 25, 'barre', 'p'], [/^barre/, 45, 'barre', 'p'], [/^(bouchee|rocher)/, 15, 'pièce', 'p'],
+      [/^(chocolat|confiserie.*chocolat)/, 20, '2 carrés'], [/^(bonbon|dragee|guimauve|caramel|nougat|pate de fruits|reglisse|confiserie|pastille|chewing|fruit confit)/, 20, 'poignée'], [/^(confiture|marmelade|miel|gelee|pate a tartiner|creme de|sirop)/, 20, 'c. à soupe'], [/^sucre/, 5, 'morceau', 'p'], [/^compote/, 100, 'pot'],
+      [/^(glace|sorbet|creme glacee)/, 60, 'boule'], [/poudre|vermicelle/, 10, 'c. à soupe'], [null, 100, 'part']],
+    mg: [[/^huile/, 10, 'c. à soupe'], [/^(beurre|margarine|matiere grasse|graisse|saindoux)/, 10, 'noisette'], [/^(sauce (tomate|bolognaise|vegetale)|tomate, coulis|coulis)|^sauce.*viande/, 100, 'louche'], [/^creme anglaise/, 50, 'louche'], [/^olives? fourre|^olive/, 20, '5 olives'], [/^cornichon/, 8, 'cornichon', 'p'], [/poudre|deshydrat|levure|son d|germe|pollen/, 10, 'c. à soupe'], [null, 15, 'c. à soupe']],
+    autre: [[/^(chia|lin|sesame|pavot)\b/, 10, 'c. à soupe'], [/^(beurre de cacahuete|puree d|tahin)/, 15, 'c. à soupe'], [/^(tofu|seitan|tempeh)/, 100, 'pavé'], [/^graine germee/, 30, 'poignée'], [/^(amande|noix(?! de coco)|noisette|cacahuete|pistache|fruits a coque|pignon|melange|tournesol|courge|chataigne)/, 30, 'poignée'], [/poudre|graine|\bfrais\b|\bseche?\b/, 3, 'pincée']]
+  };
+
+  // Façons de dire courantes → mots de la base (sans accents, sans petits mots). Chaque règle ajoute une 2e recherche.
+  const synonyms = [
+    [/\bcorn ?flakes?\b/, 'petales mais'], [/\bchocolatine\b/, 'pain chocolat'], [/\bpdt\b/, 'pomme terre'], [/\bpatates?\b(?! douce)/, 'pomme terre'],
+    [/\blait (?=amande|avoine|soja|riz|noisette|epeautre)/, 'boisson '], [/\bcoquillettes?|macaronis?|penne|fusilli|tagliatelles?|farfalle|torsades?|spaghettis?|linguine|rigatoni\b/, 'pates'],
+    [/\bviande hachee?\b|\bboeuf hache\b|\bsteaks?$/, 'steak hache'], [/\baiguillettes?\b/, 'filet'], [/\bblancs? (?=poulet|dinde|volaille)/, 'filet '], [/\bescalopes? (?=poulet)/, 'filet '],
+    [/\b(boites?|conserves?)\b/, 'appertise'], [/\bboite\b/, 'naturel'], [/\b(yahourt|yogh?ourt|yogurt)s?\b/, 'yaourt'], [/\bgruyere\b/, 'emmental'], 
+    [/\bvache rit\b|\bkiri\b/, 'fromage fondu portion'], [/\b(philadelphia|st moret|saint moret|boursin)\b/, 'fromage frais'], [/\bdanette\b/, 'creme dessert'], [/\bactivia\b/, 'lait fermente bifidus'], [/\byop\b/, 'yaourt boire'],
+    [/\b(bn|prince)\b/, 'biscuit fourre chocolat'], [/\b(kit ?kat|lion)\b/, 'barre chocolatee biscuitee'], [/\b(speculos|speculoos)\b/, 'biscuit speculoos'],
+    [/\b(ice ?tea|the glace|fuze ?tea|may ?tea|lipton)\b/, 'boisson the aromatisee'], [/\b(oasis|tropico|capri ?sun)\b/, 'boisson fruits'], [/\b(fanta|orangina|sprite|schweppes|pepsi|seven up|7up)\b/, 'boisson gazeuse'],
+    [/\b(energy ?drink|boisson energie|burn|rockstar)\b/, 'boisson energisante'], [/\bshaker\b/, 'whey'], [/\bproteines? poudre\b/, 'whey'],
+    [/\bcafe creme\b|\blatte\b/, 'cafe lait'], [/\b(expresso|espresso|ristretto)\b/, 'cafe expresso'], [/\bcreme fraiche\b/, 'creme epaisse'], [/\bmaki|california\b/, 'sushi'],
+    [/\b(pates? carbo|carbo)\b/, 'pates carbonara'], [/\bbolo\b/, 'bolognaise'], [/\b(mac ?do|mcdonald s?|mcdonalds)\b/, 'mcdo'], [/\b(burger king)\b/, 'bk'], [/\bo ?tacos\b/, 'tacos'], [/\bgrec$/, 'kebab'], [/\bkebabs?\b/, 'sandwich grec'],
+    [/\bhot ?dogs?\b/, 'saucisse strasbourg'], [/\bfrites?\b/, 'pomme terre frites'], [/\bcrudites\b/, 'salade composee'], [/\bsecs?\b/, 'seche'], [/\bpois casses?\b/, 'pois casse'], [/\bcouscous merguez\b/, 'couscous mouton'],
+    [/\bepeautre|boulghour\b/, 'boulgour'], [/\b(sopressata|jambon cru|serrano|bayonne)\b/, 'jambon cru'], [/\bcacahuetes?\b/, 'arachide'], [/\bbeurre arachide\b/, 'beurre cacahuete'], [/\bfruits? secs?\b/, 'fruits coque'],
+    [/\bpetit ?dej(euner)?\b/, 'cereales petit dejeuner'], [/\b0 ?mg\b|\bmaigre\b/, '0'], [/\beau gazeuse|petillante|perrier|san pellegrino|badoit\b/, 'eau minerale gazeuse'], [/\bcoca\b/, 'cola'], [/\bzero\b|\blight\b/, 'edulcorants']
+  ];
+
+  return { ingredients, rayons, stores, recipes, common, portions, synonyms };
 })();

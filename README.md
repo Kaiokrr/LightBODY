@@ -24,10 +24,11 @@ Le poids sur la balance ne dit pas tout, et il bouge de ±1 kg d'un jour à l'au
 | | |
 |---|---|
 | 🎯 **Trois objectifs** | Sèche, maintien ou prise de masse. Bilan de départ (IMC + % de gras), cibles de calories et de protéines calculées, qualité des aliments jugée selon ton objectif. |
-| 📏 **Mesure de la semaine** | Mesure de départ (poids, tour de taille et tour de cou en sèche), puis une mesure tous les 7 jours, pas avant. Rythme au choix : doux, normal, rapide, ou « en 8 semaines ». |
+| 📏 **Mesure de la semaine** | Mesure de départ (poids, tour de taille et tour de cou en sèche), puis une mesure tous les 7 jours, pas avant. Tu connais ton % de gras (balance, DEXA) ? Tu peux le mettre directement. Rythme au choix : doux, normal, rapide, ou « en 8 semaines ». |
 | 🔮 **Estimation du jour** | Entre deux mesures, l'appli estime ton poids et ton % de gras d'après ton journal (≈ 7 700 kcal = 1 kg de gras) et te dit si tu es dans le rythme. |
 | 📊 **Bilan de la semaine** | Avant / après (poids, taille, % de gras, masse grasse, masse maigre), réel contre estimé, ta vraie dépense calculée, un verdict et une nouvelle cible proposée — que tu valides ou non. |
-| 🍽️ **Journal du jour** | Calories, protéines, glucides et lipides, minimum de protéines, activité (séances, pas) qui ajuste la cible, cuisson (huile, beurre) comptée. |
+| 🍽️ **Journal du jour** | Calories, protéines, glucides et lipides, activité (séances, pas) qui ajuste la cible, cuisson (huile, beurre) comptée. |
+| ⚖️ **Marges logiques** | Pas besoin d'être pile sur la cible : pour 2 000 kcal, tout est bon entre 1 700 et 2 200, et les protéines sont validées dès ~85 % de la cible. Les journées à moitié notées ne comptent pas dans les moyennes. |
 | 🗓️ **Agenda** | Chaque jour coloré selon la cible, avec le détail et un commentaire. |
 | 📸 **Photos** | Face + côté, horodatées, avec calque d'alignement et comparaison avant / après. |
 
@@ -35,9 +36,9 @@ Le poids sur la balance ne dit pas tout, et il bouge de ±1 kg d'un jour à l'au
 
 | | |
 |---|---|
-| 📷 **Scan** | Code-barres en direct, depuis une photo ou en lisant les chiffres. Photo de l'étiquette nutritionnelle lue automatiquement (avec correction des virgules mal lues grâce aux calories). |
+| 📷 **Scan** | Code-barres en direct, depuis une photo ou en lisant les chiffres. Photo de l'étiquette nutritionnelle lue automatiquement (avec correction des virgules mal lues grâce aux calories). Les fiches incohérentes (kJ à la place des kcal, calories manquantes) sont corrigées ou signalées. |
 | 🗂️ **Catégories** | Produits laitiers, viandes, whey & compléments, féculents & pain… en grille ou en liste, avec tri et filtre par qualité. |
-| 🔎 **Recherche** | Tes aliments, la table Ciqual (Anses), la base lightBODY partagée et Open Food Facts. |
+| 🔎 **Recherche** | Tes aliments, une soixantaine de produits courants (fast-food, barres, boissons, produits protéinés), la table Ciqual (3 300 aliments, Anses), la base lightBODY partagée et Open Food Facts. Fautes de frappe, pluriels et synonymes compris, avec les calories d'une portion courante (1 pot, 1 verre, 1 tranche…). |
 | 🧁 **Recettes maison** | Catalogue (cookies, crêpes, gaufres, bolognaise, pizza…) ou ta recette ingrédient par ingrédient : valeurs par pièce, poids cuit et nombre de pièces estimés. |
 | 🏷️ **Mes prix** | Plusieurs magasins par produit, prix en photo, et « meilleur prix ailleurs » même quand tu as choisi ton magasin. |
 
@@ -52,7 +53,8 @@ Le poids sur la balance ne dit pas tout, et il bouge de ±1 kg d'un jour à l'au
 ### Et aussi
 
 - ✨ Animations façon iOS : anneaux et chiffres qui se remplissent, pastilles glissantes, fiches au ressort (désactivées si « Réduire les animations » est activé).
-- 📱 Installable sur l'écran d'accueil, marche hors ligne.
+- 🎨 8 thèmes de couleur (violet, noir, rouge, bleu, jaune, vert, rose, orange).
+- 📱 Installable sur l'écran d'accueil, marche hors ligne et avec un réseau faible.
 - 🔒 Pas de compte : tes données restent sur ton téléphone (export / import JSON). Seuls les produits et prix que tu scannes sont partagés, anonymement, dans la base lightBODY.
 
 ## Captures
@@ -81,9 +83,9 @@ HTML, CSS et JavaScript vanilla, sans build. Les données sont dans `localStorag
 
 ```
 index.html                  structure de l'app
-style.css                   thème sombre violet + animations
+style.css                   thèmes + animations
 app.js                      logique (calculs, journal, mesures, conseils, courses, scan, OCR)
-data.js                     ingrédients, recettes, magasins
+data.js                     ingrédients, recettes, magasins, aliments courants, portions, synonymes
 ciqual.js                   table Ciqual (chargée à la demande)
 sw.js                       cache hors ligne
 firebase/database.rules.json règles de la base partagée
