@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '82';
+  const APP_VERSION = '83';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -1774,6 +1774,8 @@
     const left = C.K - t.kcal, kl = kcalLevel(t.kcal, C.K), z = kl.z, okP = t.prot >= C.Pmin;
     const kp = Math.min(t.kcal / C.K * 100, 100), kb = Math.min(t.kcal / z.hi * 100, 100), pp = Math.min(t.prot / C.P * 100, 100);
     const kc = kl.dir > 0 ? (kl.lvl > 1 ? 'over' : 'near') : !kl.lvl && t.n ? 'inz' : '';
+    // barres : rouge = loin de l'objectif, orange = presque, vert = atteint (mêmes seuils que l'agenda)
+    const barCls = l => !t.n ? '' : ['inz', 'near', 'over'][l], kBar = barCls(kl.lvl), pBar = barCls(protLevel(t.prot, C));
     const sg = suggestions(day, C, S.coachLevel, 1), sug = sg.list[0];
     const isMon = new Date().getDay() === 1 || new Date().getDay() === 0;
     const lastMon = new Date().getDay() === 0 ? mondayOf(todayKey()) : addDays(mondayOf(todayKey()), -7);
@@ -1785,9 +1787,9 @@
           <div class="ring big2 ${kc}"><svg viewBox="0 0 112 112" aria-hidden="true"><circle class="t" cx="56" cy="56" r="48"/><circle class="b" data-m="ring" cx="56" cy="56" r="48" stroke-dasharray="301.6" stroke-dashoffset="${301.6 * (1 - kp / 100)}"/></svg>
             <div><strong class="num" data-count="${Math.round(Math.abs(left))}" data-pre="${left < 0 ? '+' : ''}">${left < 0 ? '+' : ''}${fmt(Math.abs(left))}</strong><span>${kl.dir > 0 ? 'au-dessus' : left < 0 ? 'en plus ✓' : kc === 'inz' ? 'restantes ✓' : 'kcal restantes'}</span></div></div>
           <div class="herobars">
-            <div class="bar"><div class="row"><span class="soft">Calories</span><b class="num">${fmt(t.kcal)} <span class="muted">/ ${fmt(C.K)}</span></b></div><div class="track kz"><b class="zone" style="left:${z.lo / z.hi * 100}%"></b><i data-m="kbar" class="${kc}" style="width:${kb}%"></i></div>
+            <div class="bar"><div class="row"><span class="soft">Calories</span><b class="num">${fmt(t.kcal)} <span class="muted">/ ${fmt(C.K)}</span></b></div><div class="track kz"><b class="zone" style="left:${z.lo / z.hi * 100}%"></b><i data-m="kbar" class="${kBar}" style="width:${kb}%"></i></div>
               <span class="minlbl ${kc === 'inz' ? 'ok' : ''}">${C.goal === 'seche' ? 'ok' : 'bon'} entre ${fmt(z.lo)} et ${fmt(z.hi)}${kc === 'inz' ? ' ✓' : ''}</span>${C.act && C.root?.K && Math.abs(C.K - C.root.K) >= 30 ? `<span class="minlbl">${fmt(C.root.K)} un jour normal</span>` : ''}</div>
-            <div class="bar"><div class="row"><span class="soft">Protéines</span><b class="num">${fmt(t.prot)} <span class="muted">/ ${fmt(C.P)} g</span></b></div><div class="track prot ${okP ? 'okmin' : ''}"><i data-m="pbar" style="width:${pp}%"></i>${C.Pmin < C.P ? `<b class="minmark" style="left:${C.Pmin / C.P * 100}%" title="Validé dès ${fmt(C.Pmin)} g"></b>` : ''}</div>
+            <div class="bar"><div class="row"><span class="soft">Protéines</span><b class="num">${fmt(t.prot)} <span class="muted">/ ${fmt(C.P)} g</span></b></div><div class="track prot ${okP ? 'okmin' : ''}"><i data-m="pbar" class="${pBar}" style="width:${pp}%"></i>${C.Pmin < C.P ? `<b class="minmark" style="left:${C.Pmin / C.P * 100}%" title="Validé dès ${fmt(C.Pmin)} g"></b>` : ''}</div>
               ${C.Pmin < C.P ? `<span class="minlbl">bon dès ${fmt(C.Pmin)} g${okP ? ' ✓' : ''}</span>` : ''}</div>
             ${t.withMacros ? `<p class="macros" style="margin:2px 0 0">Glucides <b>${fmt(t.carbs)} g</b> · Lipides <b>${fmt(t.fat)} g</b>${t.withMacros < t.n ? ` <span class="muted">(${t.withMacros}/${t.n} aliments connus)</span>` : ''}</p>` : ''}
           </div>

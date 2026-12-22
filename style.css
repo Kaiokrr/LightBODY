@@ -85,7 +85,6 @@ main { padding: 6px 16px 0; max-width: 640px; margin: 0 auto; min-height: 100vh;
 .bar .row b { font-weight: 700; }
 .track { height: 6px; background: var(--track); border-radius: 9px; overflow: hidden; }
 .track i { display: block; height: 100%; width: 0; border-radius: 5px; background: var(--accent); transition: width .5s ease; }
-.track.prot i { background: var(--green); }
 .track i.over { background: var(--red); }
 
 .cta {
@@ -1157,7 +1156,7 @@ html.kb-open .sheet { transition: none; }
 @keyframes chkBump { 0% { transform: scale(1); } 40% { transform: scale(.8); } 75% { transform: scale(1.12); } 100% { transform: scale(1); } }
 @keyframes chkTick { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
 /* barres : remplissage au ressort */
-.track i, .bar .track i, [data-m] { transition: width 1s var(--spring), stroke-dashoffset 1.2s var(--spring); }
+.track i, .bar .track i, [data-m] { transition: width 1s var(--spring), stroke-dashoffset 1.2s var(--spring), background-color .6s ease; }
 /* courbes qui se tracent */
 .cdraw { stroke-dasharray: 1; animation: cDraw 1.4s var(--spring) both .25s; }
 @keyframes cDraw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
