@@ -33,6 +33,6 @@ js "$(cat apps/tests/donnees.js)"; sleep 9; js "'services Google : '+LBAndroid.i
 js "document.querySelector('.g-act').click();setTimeout(()=>document.querySelector('[data-act=stepson]')?.click(),700),'demande des pas'"; cap 13-demande-pas 5
 adb shell pm grant $P android.permission.ACTIVITY_RECOGNITION; adb shell pm grant $P android.permission.health.READ_STEPS; adb shell pm grant $P android.permission.health.WRITE_STEPS; adb shell input keyevent BACK; sleep 1
 adb shell am start -n $P/.MainActivity --ei pas 6321 > /dev/null; sleep 4; js "LBAndroid.post('stepsask','null'),'pas'"; sleep 6
-js "JSON.stringify(JSON.parse(localStorage['lightbody.v1']).activity)"; sleep 1; js "document.querySelector('#sheet').classList.contains('open')||document.querySelector('.g-act').click(),1"; cap 14-pas 3
+js "[LBAndroid.info(),JSON.stringify(JSON.parse(localStorage['lightbody.v1']).activity)].join(' ')"; sleep 1; js "document.querySelector('#sheet').classList.contains('open')||document.querySelector('.g-act').click(),1"; cap 14-pas 3
 adb logcat -d | grep -E "LBTEST|lightBODY|AndroidRuntime|FATAL|chromium.*(Uncaught|Error)" | tail -60 | tee $S/android-journal.txt
 exit 0

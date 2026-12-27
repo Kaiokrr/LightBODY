@@ -19,5 +19,11 @@ lancer "window.webkit.messageHandlers.lb.postMessage({c:'test',d:JSON.stringify(
 lancer "document.querySelector('nav.tabs [data-group=agenda]').click(); await new Promise(r=>setTimeout(r,600)); document.querySelector('#subnav [data-view=routine]').click(); await new Promise(r=>setTimeout(r,600)); document.querySelector('[data-act=notif]').click(); return 'ok'"; cap 3-rappels 14
 lancer "document.querySelector('[data-act=scan]').click(); return 'ok'"; cap 4-scanner 14
 lancer "window.webkit.messageHandlers.lb.postMessage({c:'plan',d:JSON.stringify([{id:'w',t:Date.now()+36e5,title:'Debout !',text:'x',ch:'wake',alarm:true}])}); return 'ok'"; cap 6-reveil 12; res >> $S/ios-etat.txt
+# lien public : la source et l'IPA
+curl -sL https://kaiokrr.github.io/LightBODY/installer/source.json | python3 -c "import json,sys; d=json.load(sys.stdin); print('source', d['apps'][0]['versions'][0]['version'], d['apps'][0]['versions'][0]['size'])" >> $S/ios-etat.txt
+curl -sL -o /tmp/l.ipa -w 'ipa %{http_code} %{size_download} %{content_type}\n' https://kaiokrr.github.io/LightBODY/installer/lightBODY.ipa >> $S/ios-etat.txt
+lancer "document.querySelector('.g-act').click(); return document.querySelector('.g-act').innerText"; cap 7-bouger 12; res | head -1 >> $S/ios-etat.txt
+lancer "document.querySelector('nav.tabs [data-group=repas]').click(); return 'ok'"; cap 8-repas 11
+xcrun simctl terminate "$ID" $P; xcrun simctl launch "$ID" $P > /dev/null; for i in 1 2 3 4 5 6; do xcrun simctl io "$ID" screenshot "$S/ios-9-ouverture$i.png" > /dev/null 2>&1; done
 xcrun simctl spawn "$ID" log show --last 3m --predicate 'process == "lightBODY" AND messageType >= 16' --style compact 2>/dev/null | tail -30 | cut -c1-220 > $S/ios-journal.txt
 exit 0
