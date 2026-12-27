@@ -37,7 +37,9 @@ enum Rappels {
   private static func reveils(_ plan: [[String: Any]]) async {
     let l = plan.filter { $0["alarm"] as? Bool == true }
     let vrai = await Reveil.programmer(l.compactMap { x in date(x).map { ($0, x["title"] as? String ?? "Debout !") } })
+    let avant = UserDefaults.standard.bool(forKey: "vraiReveil")
     UserDefaults.standard.set(vrai, forKey: "vraiReveil")
+    if avant && !vrai { return await recevoir(plan) } // autorisation retirée : on repasse par une notification
     if vrai { UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: l.compactMap { $0["id"] as? String }) }
   }
 
