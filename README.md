@@ -79,7 +79,7 @@ Le poids sur la balance ne dit pas tout, et il bouge de ±1 kg d'un jour à l'au
 
 ## Installer sur ton téléphone
 
-**Android (Android 7 ou plus)** : télécharge [`lightBODY.apk`](https://kaiokrr.github.io/LightBODY/installer/lightBODY.apk), ouvre le fichier et touche **Installer**. Rappels, réveil et pas automatiques compris. L'appli propose elle-même les mises à jour.
+**Android (Android 7 ou plus)** : télécharge [`lightBODY.apk`](https://kaiokrr.github.io/LightBODY/installer/lightBODY.apk), ouvre le fichier et touche **Installer**. Rappels, réveil et pas automatiques compris. L'appli propose elle-même les mises à jour. Ouvert dans un navigateur Android, le site propose aussi de l'installer.
 
 **iPhone et ordinateur** : ouvre **https://kaiokrr.github.io/LightBODY/**. Sur iPhone, dans Safari : **Partager → Sur l'écran d'accueil**.
 

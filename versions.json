@@ -1,8 +1,8 @@
 {
-  "web": "88",
+  "web": "89",
   "notes": [
-    "L’appli iPhone (IPA) est retirée, l’appli Android continue",
-    "Sur iPhone, lightBODY s’utilise depuis Safari"
+    "Sur Android, l’appli à installer est proposée directement",
+    "Ta sauvegarde s’importe dès la première ouverture de l’appli"
   ],
   "android": {
     "v": 2,

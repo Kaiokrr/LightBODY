@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '88';
+  const APP_VERSION = '89';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -116,6 +116,8 @@
   // Petites vibrations : moteur haptique dans les applis (tick, select, success, warn, heavy), vibration simple ailleurs
   const buzz = k => { try { if (APP) APP.post('haptic', k); else navigator.vibrate?.({ success: [12, 60, 18], warn: [20, 50, 20], heavy: 24 }[k] || 8); } catch {} };
   const SITE = 'https://kaiokrr.github.io/LightBODY/', INSTALL = SITE + 'installer/';
+  // Android dans un navigateur : on peut proposer la vraie appli (rappels, réveil, pas automatiques)
+  const ANDROID_WEB = !APP && Number(navigator.userAgent.match(/Android (\d+)/)?.[1] || 0) >= 7;
   function applyTheme() {
     const t = THEMES.some(x => x[0] === S.theme) ? S.theme : 'violet', root = document.documentElement;
     root.dataset.theme = t; root.dataset.mode = modeNow();
@@ -2978,6 +2980,7 @@
         <div class="themes" role="group" aria-label="Couleur de l’appli">${THEMES.map(([id, l]) => `<button type="button" class="${(S.theme || 'violet') === id ? 'on' : ''}" data-act="theme" data-arg="${id}" aria-pressed="${(S.theme || 'violet') === id}"><span class="tprev" data-theme="${id}" data-mode="${modeNow()}" aria-hidden="true"><i class="a"></i><span class="b"><i></i></span><span class="c"><i class="on"></i><i></i><i class="plus"></i><i></i><i></i></span></span>${l}</button>`).join('')}</div></div>`;
     $('#view-profile').innerHTML = `
       <div class="title">Profil</div>
+      ${APP && !profOk && !S.measures.length ? `<button class="report applic" data-act="importvite"><span class="fi">${ico('down', 24)}</span><span class="rx"><b>Tu utilisais déjà lightBODY ?</b><span>Importe ta sauvegarde</span></span><i class="chev">›</i></button>` : ''}
       <div class="card hero">
         ${C.kcalAuto ? `<div class="grid2">
           <div><div class="sora acc" style="font-size:30px;font-weight:800">${fmt(C.kcal)}</div><div class="soft">kcal / jour${S.override.kcal ? ' (manuel)' : ''}</div></div>
@@ -2989,7 +2992,7 @@
         : '<p class="soft">Remplis âge, taille et poids juste en dessous pour voir ton bilan et calculer tes cibles.</p>'}
       </div>
       ${profOk ? looks : ''}
-      <details class="shopset" id="profBox" ${profDraft || !profOk ? 'open' : ''}><summary><span class="info"><b>Mes infos et mon objectif</b><span class="sub">${profOk ? `${p.sex === 'f' ? 'Femme' : 'Homme'} · ${fmt(p.age)} ans · ${fmt(p.height)} cm · ${{ seche: 'sèche', maintien: 'maintien', masse: 'prise de masse' }[p.goal || 'seche']}` : 'à remplir pour calculer tes cibles'}</span></span><span class="l">Modifier</span></summary>
+      <details class="shopset" id="profBox" ${profDraft || !profOk ? 'open data-quiet="1"' : ''}><summary><span class="info"><b>Mes infos et mon objectif</b><span class="sub">${profOk ? `${p.sex === 'f' ? 'Femme' : 'Homme'} · ${fmt(p.age)} ans · ${fmt(p.height)} cm · ${{ seche: 'sèche', maintien: 'maintien', masse: 'prise de masse' }[p.goal || 'seche']}` : 'à remplir pour calculer tes cibles'}</span></span><span class="l">Modifier</span></summary>
       <form class="card" id="profileForm">
         <div class="f"><span class="soft">Sexe</span><div class="seg">${segBtns('psex', p.sex, [['m', 'Homme'], ['f', 'Femme']])}</div></div>
         <div class="grid3">
@@ -3023,6 +3026,7 @@
       </form></details>
       ${bilanHtml(C, p)}
       ${APP ? `<button class="report bellc" data-act="notif"><span class="fi">${ico('bell', 24)}</span><span class="rx"><b>Rappels</b><span>${S.notif?.on ? `${NOTIFS.filter(x => S.notif[x[0]]).length} activés` : 'coupés'}</span></span><i class="chev">›</i></button>` : ''}
+      ${ANDROID_WEB ? `<button class="report applic" data-act="appli"><span class="fi">${ico('phone', 24)}</span><span class="rx"><b>Installer l’appli Android</b><span>Rappels, réveil et pas automatiques</span></span><i class="chev">›</i></button>` : ''}
       <button class="report sharec" data-act="shareapp"><span class="fi">${ico('share', 24)}</span><span class="rx"><b>Partager l’appli</b><span>Un lien pour Android et iPhone</span></span><i class="chev">›</i></button>
       <div class="card sharecard"><label class="toggle"><input type="checkbox" id="shareToggle" ${S.share !== false ? 'checked' : ''}><span><b>Partager avec la communauté lightBODY</b><br><span class="muted">Les produits à code-barres que tu complètes (valeurs, portions, photo) et leurs prix vont dans la base commune. Jamais ton journal, ton poids ni tes photos de corps.</span></span></label></div>
       <button class="report majc" data-act="checkmaj"><span class="fi">${ico('down', 24)}</span><span class="rx"><b>Rechercher une mise à jour</b><span>Tu as la version ${APP_VERSION}</span></span><i class="chev">›</i></button>
@@ -3095,6 +3099,7 @@
   const ACT = {
     scan: () => { stockMode = false; scanHook = null; openScanner(); }, search: () => { stockMode = false; openSearch(); }, manual: () => { stockMode = false; manualForm({}); },
     scanstock: () => { stockMode = true; scanHook = null; openScanner(); }, searchstock: () => { stockMode = true; openSearch(); }, manualstock: () => { stockMode = true; manualForm({}); },
+    appli: () => proposeAppli(), importvite: () => $('#importFile').click(),
     checkmaj: () => { toast('Vérification…'); checkUpdate(true); }, stepson: () => { if (Number(APP.info().v || 0) < 2) { toast('Mets d’abord l’appli à jour'); return checkUpdate(true); } S.stepsAuto = null; APP.post('stepsask'); }, stepsante: () => APP.post('stepsante'), stepsoff: () => { S.stepsAuto = false; save(); openActivity(); toast('Tes pas ne sont plus comptés'); render(); },
     stepgoal: n => { S.stepGoal = clamp(STEP_GOAL() + Number(n), 3000, 30000); save(); buzz('tick'); render(); openActivity(); },
     notif: () => openNotif(), ntoff: () => { S.notif.on = false; save(); openNotif(); toast('Rappels coupés'); }, ntsettings: () => APP?.post('settings'), gorhythm: () => { closeSheet(); go('routine'); },
@@ -4932,6 +4937,29 @@
       };
     };
     show();
+  }
+  // ---------- Appli Android proposée dans le navigateur : à l'ouverture, deux fois au plus, puis seulement dans le Profil ----------
+  const APKEY = 'lightbody.appli', aDesDonnees = () => !!(S.profile.age || S.measures.length || Object.keys(S.log).length);
+  const appliVu = x => { try { localStorage.setItem(APKEY, JSON.stringify({ ...load(APKEY, {}), ...x })); } catch {} };
+  function proposeAppli() {
+    openSheet(`<div class="maj"><span class="mi">${ico('phone', 34)}</span><h3>Installe l’appli Android</h3><p class="soft">Avec les rappels, le réveil et tes pas comptés tout seuls. Gratuite et légère.</p></div>
+      <div class="grid2"><button class="btn" data-close>Plus tard</button><a class="btn primary" id="apkOui" href="installer/lightBODY.apk" download="lightBODY.apk">Installer</a></div>`);
+    $('#apkOui').onclick = () => { appliVu({ ok: 1 }); setTimeout(appliEtapes, 350); };
+  }
+  function appliEtapes() {
+    openSheet(`<h3>Le téléchargement est lancé</h3>
+      <ol class="actions etapes"><li>Ouvre <b>lightBODY.apk</b> depuis tes téléchargements.</li><li>Si Android le demande, autorise ton navigateur à installer des applis.</li><li>Touche <b>Installer</b>.</li></ol>
+      ${aDesDonnees() ? `<div class="card transfert"><b>Garde tes données</b><p class="soft">Elles ne passent pas toutes seules. Exporte-les ici, puis importe le fichier à l’ouverture de l’appli.</p><button class="btn primary" data-act="export">Exporter mes données</button></div>` : ''}
+      <button class="btn" data-close>OK</button><p class="hint" style="text-align:center">Rien ne se télécharge ? <a href="installer/">Page d’installation</a></p>`);
+  }
+  if (ANDROID_WEB) {
+    const vu = load(APKEY, {}), debut = Date.now();
+    const essai = () => {
+      if (Date.now() - debut > 20e3) return; // on ne coupe jamais quelqu'un qui a commencé à utiliser l'appli
+      if (document.hidden || document.documentElement.classList.contains('sheet-open') || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) return setTimeout(essai, 2500);
+      appliVu({ n: (vu.n || 0) + 1, t: Date.now() }); proposeAppli();
+    };
+    if (!vu.ok && (vu.n || 0) < 2 && Date.now() - (vu.t || 0) > 7 * 864e5) setTimeout(essai, 1800);
   }
   async function applyUpdate(v) {
     const fail = () => { closeSheet(); toast('La nouvelle version arrive : réessaie dans une minute'); };
