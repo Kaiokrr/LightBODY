@@ -1,0 +1,30 @@
+2026-12-27 14:48:57.694 F  lightBODY[15186:c368] [com.apple.WebKit:Process] Networking process (0x112120100) took 3.436219 seconds to launch
+2026-12-27 14:48:58.607 E  lightBODY[15186:c368] [com.apple.WebKit:ResourceLoadStatistics] Failed to request query parameters from WebPrivacy.
+2026-12-27 14:49:08.496 E  lightBODY[15186:cb99] [com.apple.WebKit:ResourceLoadStatistics] WebContent[16530] Unable to hide query parameters from script (missing data)
+2026-12-27 14:49:08.525 E  lightBODY[15186:c368] [com.apple.WebKit:ResourceLoadStatistics] Failed to request allowed query parameters from WebPrivacy.
+2026-12-27 14:49:13.767 E  lightBODY[15186:c368] [com.apple.WebKit:ResourceLoadStatistics] Failed to request restricted opener domains from WebPrivacy
+2026-12-27 14:49:42.973 E  lightBODY[17222:d33c] [com.apple.extensionkit:default] Failed to resolve host network app id to config: bundleID: com.apple.WebKit.Networking instance ID: Optional([_EXExtensionInstanceIdentifi
+2026-12-27 14:49:43.959 F  lightBODY[17222:d31e] [com.apple.WebKit:Process] WebContent process (0x1130a40c0) took 1.387017 seconds to launch
+2026-12-27 14:49:44.103 F  lightBODY[17222:d31e] [com.apple.WebKit:Process] GPU process (0x1131101e0) took 1.451027 seconds to launch
+2026-12-27 14:49:44.442 F  lightBODY[17222:d31e] [com.apple.WebKit:Process] Networking process (0x113130100) took 1.501885 seconds to launch
+2026-12-27 14:49:45.098 E  lightBODY[17222:d373] [com.apple.WebKit:ResourceLoadStatistics] WebContent[17229] Unable to hide query parameters from script (missing data)
+2026-12-27 14:50:20.947 E  lightBODY[18097:dc2c] [com.apple.extensionkit:default] Failed to resolve host network app id to config: bundleID: com.apple.WebKit.Networking instance ID: Optional([_EXExtensionInstanceIdentifi
+2026-12-27 14:50:23.198 F  lightBODY[18097:dbf4] [com.apple.WebKit:Process] WebContent process (0x11d0a40c0) took 6.192330 seconds to launch
+2026-12-27 14:50:23.202 F  lightBODY[18097:dbf4] [com.apple.WebKit:Process] Networking process (0x11d120100) took 2.265060 seconds to launch
+2026-12-27 14:50:23.205 F  lightBODY[18097:dbf4] [com.apple.WebKit:Process] GPU process (0x11d0f81e0) took 5.530792 seconds to launch
+2026-12-27 14:50:30.197 E  lightBODY[18785:e2ee] [com.apple.extensionkit:default] Failed to resolve host network app id to config: bundleID: com.apple.WebKit.Networking instance ID: Optional([_EXExtensionInstanceIdentifi
+2026-12-27 14:50:30.883 F  lightBODY[18785:e2e9] [com.apple.WebKit:Process] WebContent process (0x1190a80c0) took 1.350927 seconds to launch
+2026-12-27 14:50:31.400 F  lightBODY[18785:e2e9] [com.apple.WebKit:Process] GPU process (0x1191001e0) took 1.773797 seconds to launch
+2026-12-27 14:50:31.657 F  lightBODY[18785:e2e9] [com.apple.WebKit:Process] Networking process (0x11912c100) took 1.468572 seconds to launch
+2026-12-27 14:50:32.261 E  lightBODY[18785:e3ce] [com.apple.WebKit:ResourceLoadStatistics] WebContent[18793] Unable to hide query parameters from script (missing data)
+2026-12-27 14:50:37.961 E  lightBODY[18785:e3ce] [com.apple.WebKit:Process] WebContent[18793] 0x10680f808 - [webPageID=8] WebPage::runJavaScriptInFrameInScriptWorld: Request to run JavaScript failed with error TypeError:
+2026-12-27 14:50:59.414 E  lightBODY[19556:eb22] [com.apple.extensionkit:default] Failed to resolve host network app id to config: bundleID: com.apple.WebKit.Networking instance ID: Optional([_EXExtensionInstanceIdentifi
+2026-12-27 14:51:00.487 F  lightBODY[19556:eabc] [com.apple.WebKit:Process] GPU process (0x1171001e0) took 3.962468 seconds to launch
+2026-12-27 14:51:00.693 F  lightBODY[19556:eabc] [com.apple.WebKit:Process] WebContent process (0x1170a80c0) took 5.452799 seconds to launch
+2026-12-27 14:51:01.745 F  lightBODY[19556:eabc] [com.apple.WebKit:Process] Networking process (0x117128100) took 2.337079 seconds to launch
+2026-12-27 14:51:02.304 E  lightBODY[19556:f26c] [com.apple.WebKit:ResourceLoadStatistics] WebContent[20394] Unable to hide query parameters from script (missing data)
+2026-12-27 14:51:09.437 E  lightBODY[20427:f32b] [com.apple.extensionkit:default] Failed to resolve host network app id to config: bundleID: com.apple.WebKit.Networking instance ID: Optional([_EXExtensionInstanceIdentifi
+2026-12-27 14:51:10.328 F  lightBODY[20427:f311] [com.apple.WebKit:Process] WebContent process (0x1120bc0c0) took 1.277235 seconds to launch
+2026-12-27 14:51:10.584 F  lightBODY[20427:f311] [com.apple.WebKit:Process] GPU process (0x11210c1e0) took 1.458903 seconds to launch
+2026-12-27 14:51:10.819 F  lightBODY[20427:f311] [com.apple.WebKit:Process] Networking process (0x11212c100) took 1.400512 seconds to launch
+2026-12-27 14:51:11.402 E  lightBODY[20427:f3d6] [com.apple.WebKit:ResourceLoadStatistics] WebContent[20449] Unable to hide query parameters from script (missing data)
