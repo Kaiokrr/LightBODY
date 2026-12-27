@@ -1,0 +1,17 @@
+12-27 14:34:13.895  3363  3363 I LBTEST  : "ok"
+12-27 14:34:27.128  3363  3363 I LBTEST  : "{\"v\":\"{\\\"os\\\":\\\"android\\\",\\\"v\\\":2,\\\"notif\\\":\\\"granted\\\"}\",\"sw\":true,\"schema\":false,\"ua\":\"Mozilla/5.0 (Linux; Android 14; sdk_gphone64_x86_64 Build/UE1A.230829.050; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/113.0.5672.136 Mobile Safari/537.36 lightBODY/2\"}"
+12-27 14:34:29.482  3363  3363 I LBTEST  : "agenda"
+12-27 14:34:30.594  3363  3363 I LBTEST  : "journee"
+12-27 14:34:33.059  3363  3363 I LBTEST  : "rappels"
+12-27 14:34:35.525  3363  3363 I LBTEST  : "test"
+12-27 14:34:48.567  3363  3363 I LBTEST  : "plan"
+12-27 14:35:14.456  3363  3363 I LBTEST  : "retour ferme la feuille"
+12-27 14:35:15.595  3363  3363 I LBTEST  : "scan"
+12-27 14:35:42.020  6255  6255 I LBTEST  : "maj"
+12-27 14:36:29.250  6970  6970 I LBTEST  : "ok"
+12-27 14:36:38.261  6970  6970 I LBTEST  : "services Google : {\"os\":\"android\",\"v\":2,\"notif\":\"granted\"}"
+12-27 14:36:39.326  6970  6970 I LBTEST  : "demande des pas"
+12-27 14:36:46.476  6970  6970 I LBTEST  : pas ajoutés 6321
+12-27 14:36:49.819  6970  6970 I LBTEST  : "pas"
+12-27 14:36:55.936  6970  6970 I LBTEST  : "{\"os\":\"android\",\"v\":2,\"notif\":\"granted\"} {\"2026-12-27\":{\"sessions\":[],\"steps\":6321,\"stepsReal\":true,\"auto\":true}}"
+12-27 14:36:56.864  6970  6970 I LBTEST  : 1

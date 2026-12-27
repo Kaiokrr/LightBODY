@@ -1,0 +1,15 @@
+HTTP/2 200 
+content-type: application/vnd.android.package-archive
+content-length: 332130
+V3.0 Signer: certificate DN: CN=lightBODY, O=Kaiokrr
+V3.0 Signer: certificate SHA-256 digest: 5e30ce9abf2848652357381bbbf9290e855385c599d8934c2ec64935e2883e9b
+V3.0 Signer: certificate SHA-1 digest: 31d6f47cc85af2c368d449a26eced90507e4965c
+Performing Streamed Install
+Success
+Starting: Intent { cmp=io.github.kaiokrr.lightbody/.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: io.github.kaiokrr.lightbody/.MainActivity
+TotalTime: 1317
+WaitTime: 1334
+Complete

@@ -1,0 +1,14 @@
+    NotificationRecord(0x0456e0e7: pkg=io.github.kaiokrr.lightbody user=UserHandle{0} id=2147483647 tag=ranker_group importance=4 key=0|io.github.kaiokrr.lightbody|2147483647|ranker_group|10192|ranker_group: Notification
+      uid=10192 userId=0
+      opPkg=io.github.kaiokrr.lightbody
+      icon=Icon(typ=RESOURCE pkg=io.github.kaiokrr.lightbody id=0x7f04001b)
+--
+    NotificationRecord(0x0665cf32: pkg=io.github.kaiokrr.lightbody user=UserHandle{0} id=372 tag=null importance=4 key=0|io.github.kaiokrr.lightbody|372|null|10192: Notification(channel=meals shortcut=null contentView=nu
+      uid=10192 userId=0
+      opPkg=io.github.kaiokrr.lightbody
+      icon=Icon(typ=RESOURCE pkg=io.github.kaiokrr.lightbody id=0x7f04001b)
+--
+    NotificationRecord(0x0c1dac7e: pkg=io.github.kaiokrr.lightbody user=UserHandle{0} id=900 tag=null importance=4 key=0|io.github.kaiokrr.lightbody|900|null|10192: Notification(channel=wake shortcut=null contentView=nul
+      uid=10192 userId=0
+      opPkg=io.github.kaiokrr.lightbody
+      icon=Icon(typ=RESOURCE pkg=io.github.kaiokrr.lightbody id=0x7f04001b)
