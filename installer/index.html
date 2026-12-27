@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Installer lightBODY</title>
+<meta name="description" content="lightBODY : suivi calories, protéines et muscu, gratuit et sans compte. Pour Android et iPhone.">
+<meta property="og:title" content="lightBODY"><meta property="og:description" content="Suivi calories, protéines et muscu. Gratuit, sans compte, sans pub."><meta property="og:image" content="https://kaiokrr.github.io/LightBODY/icon-512.png">
+<meta name="theme-color" content="#0b0814"><link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root { color-scheme: dark; --bg: #0b0814; --card: #161125; --ink: #f2edff; --soft: #b9aed6; --muted: #8f84ad; --accent: #b38bff; --line: rgba(255,255,255,.09); }
+  [hidden] { display: none !important; }
+  * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
+  body { background: var(--bg); color: var(--ink); font: 400 16px/1.5 Inter, system-ui, sans-serif; padding: calc(28px + env(safe-area-inset-top)) 20px calc(40px + env(safe-area-inset-bottom)); }
+  main { max-width: 460px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
+  .hero { position: relative; overflow: hidden; border-radius: 30px; padding: 30px 22px 28px; text-align: center; background: linear-gradient(150deg, #2a1c52, #5b2f8c 60%, #a8486f); }
+  .hero::after { content: ''; position: absolute; right: -50px; top: -50px; width: 190px; height: 190px; border-radius: 50%; background: radial-gradient(circle, rgba(255,190,120,.75), transparent 68%); }
+  .hero > * { position: relative; z-index: 1; }
+  .hero img { width: 92px; height: 92px; border-radius: 24px; box-shadow: 0 14px 34px rgba(0,0,0,.45); }
+  h1 { font: 800 32px/1.1 Sora, sans-serif; letter-spacing: -1px; margin: 16px 0 8px; } h1 b { color: #ffc9a0; }
+  .hero p { color: #efe4ff; font-size: 16px; text-wrap: balance; }
+  .seg { display: grid; grid-template-columns: 1fr 1fr; padding: 5px; border-radius: 18px; background: var(--card); }
+  .seg button { border: 0; background: none; color: var(--muted); font: 700 16px Inter, sans-serif; min-height: 48px; border-radius: 14px; }
+  .seg button.on { background: #33265a; color: var(--ink); }
+  .pane { display: flex; flex-direction: column; gap: 16px; } .pane[hidden] { display: none; }
+  .cta { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 64px; border-radius: 20px; background: var(--accent); color: #12091f; font: 800 18px Sora, sans-serif; text-decoration: none; border: 0; width: 100%; transition: transform .2s; } .cta:active, .btn:active { transform: scale(.97); }
+  .btn { display: flex; align-items: center; justify-content: center; min-height: 54px; border-radius: 17px; background: #241b3e; color: var(--ink); font: 700 15.5px Inter, sans-serif; text-decoration: none; text-align: center; padding: 6px 12px; transition: transform .2s; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .card { background: var(--card); border-radius: 24px; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+  h2 { font: 700 18px Sora, sans-serif; letter-spacing: -.3px; }
+  ol { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 14px; counter-reset: n; } li { counter-increment: n; display: grid; grid-template-columns: 34px 1fr; gap: 12px; align-items: start; font-size: 15.5px; } li::before { content: counter(n); width: 34px; height: 34px; border-radius: 12px; display: grid; place-items: center; font: 800 15px Sora, sans-serif; background: #33265a; color: #d9c4ff; }
+  li span { padding-top: 5px; } .soft { color: var(--soft); font-size: 14.5px; } .tag { font: 700 12px Inter, sans-serif; color: #12281e; background: #5fe3b0; border-radius: 99px; padding: 4px 10px; justify-self: start; align-self: flex-start; } .tag.o { background: #ffb35c; color: #2e1a00; }
+  .qr { align-items: center; text-align: center; } .qr svg { width: 190px; height: 190px; border-radius: 18px; } a { color: var(--accent); }
+  footer { text-align: center; color: var(--muted); font-size: 13.5px; }
+</style>
+</head>
+<body><main>
+  <div class="hero"><img src="../icon-192.png" alt=""><h1>light<b>BODY</b></h1><p>Calories, protéines et muscu. Gratuit, sans compte, sans pub.</p></div>
+  <div class="seg" role="tablist"><button type="button" role="tab" data-p="android">Android</button><button type="button" role="tab" data-p="ios">iPhone</button></div>
+
+  <section class="pane" id="android">
+    <a class="cta" href="lightBODY.apk" download="lightBODY.apk"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.500l5 5 5-5M5 20h14"/></svg>Télécharger l’appli</a>
+    <div class="card"><ol>
+      <li><span>Touche <b>Télécharger l’appli</b>, puis ouvre le fichier.</span></li>
+      <li><span>Si Android le demande, autorise ton navigateur à installer des applis.</span></li>
+      <li><span>Touche <b>Installer</b>, puis ouvre lightBODY.</span></li></ol>
+      <p class="soft">Android peut afficher un avertissement : l’appli vient de ce site et pas du Play Store. Android 7 ou plus.</p></div>
+  </section>
+
+  <section class="pane" id="ios" hidden>
+    <div class="card"><span class="tag">Le plus simple</span><h2>Depuis Safari</h2><ol>
+      <li><span>Ouvre <a href="../">lightBODY</a> dans Safari.</span></li>
+      <li><span>Touche <b>Partager</b>, puis <b>Sur l’écran d’accueil</b>.</span></li></ol>
+      <p class="soft">Tout marche, sauf les rappels.</p></div>
+    <div class="card"><span class="tag o">Avec les rappels</span><h2>L’appli iPhone (IPA)</h2>
+      <p class="soft">Il te faut SideStore, AltStore ou Sideloadly. Ajoute la source : l’appli et ses mises à jour apparaissent dedans.</p>
+      <div class="grid"><a class="btn" href="sidestore://source?url=https://kaiokrr.github.io/LightBODY/installer/source.json">SideStore</a><a class="btn" href="altstore://source?url=https://kaiokrr.github.io/LightBODY/installer/source.json">AltStore</a></div>
+      <a class="btn" href="lightBODY.ipa" download="lightBODY.ipa">Télécharger l’IPA</a>
+      <p class="soft">Avec un compte Apple gratuit, l’appli est à rafraîchir tous les 7 jours dans cet outil. C’est une limite d’Apple. iOS 16 ou plus.</p></div>
+  </section>
+
+  <div class="card qr" id="qr" hidden><h2>Sur ton téléphone</h2><p class="soft">Scanne ce code avec l’appareil photo.</p><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 222 222" class="segno"><g transform="scale(6)"><path fill="#fff" d="M0 0h37v37h-37z"/><path class="qrline" stroke="#120d1f" d="M2 2.5h7m1 0h2m1 0h3m1 0h1m2 0h2m1 0h1m1 0h1m2 0h7m-33 1h1m5 0h1m2 0h1m2 0h4m4 0h5m1 0h1m5 0h1m-33 1h1m1 0h3m1 0h1m1 0h1m4 0h1m2 0h3m1 0h1m3 0h1m1 0h1m1 0h3m1 0h1m-33 1h1m1 0h3m1 0h1m1 0h5m1 0h1m4 0h2m1 0h1m3 0h1m1 0h3m1 0h1m-33 1h1m1 0h3m1 0h1m2 0h4m1 0h3m1 0h1m4 0h1m2 0h1m1 0h3m1 0h1m-33 1h1m5 0h1m1 0h2m1 0h4m2 0h1m1 0h1m4 0h1m1 0h1m5 0h1m-33 1h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7m-25 1h5m3 0h2m2 0h3m1 0h1m-24 1h1m1 0h1m1 0h5m2 0h1m2 0h2m1 0h1m1 0h2m2 0h4m1 0h2m1 0h1m-31 1h2m1 0h1m1 0h2m1 0h1m3 0h1m5 0h1m1 0h1m1 0h4m3 0h2m-32 1h4m1 0h1m1 0h2m1 0h3m1 0h3m1 0h4m3 0h3m1 0h3m-32 1h3m1 0h1m1 0h2m4 0h2m1 0h1m1 0h4m1 0h4m1 0h2m-30 1h1m5 0h1m3 0h2m1 0h4m1 0h4m1 0h5m1 0h1m1 0h1m-32 1h5m2 0h2m2 0h3m2 0h2m1 0h3m6 0h1m1 0h3m-33 1h3m1 0h3m1 0h3m1 0h4m2 0h1m2 0h3m1 0h2m1 0h1m2 0h1m-30 1h1m1 0h2m1 0h5m1 0h3m2 0h4m1 0h1m2 0h3m2 0h1m-28 1h3m2 0h1m1 0h1m2 0h1m1 0h2m2 0h2m1 0h2m1 0h1m1 0h1m1 0h2m-29 1h3m2 0h1m1 0h1m1 0h2m1 0h1m2 0h1m2 0h1m1 0h3m1 0h1m1 0h1m1 0h1m-32 1h7m3 0h1m1 0h2m4 0h1m1 0h3m3 0h1m3 0h3m-33 1h5m3 0h4m3 0h1m1 0h1m2 0h2m1 0h1m2 0h2m3 0h1m-32 1h2m3 0h5m2 0h1m2 0h3m3 0h1m3 0h1m6 0h1m-32 1h2m2 0h1m3 0h1m1 0h2m1 0h3m1 0h1m1 0h1m1 0h4m4 0h3m-33 1h2m1 0h1m1 0h2m1 0h1m1 0h3m1 0h2m1 0h1m1 0h4m1 0h2m1 0h2m1 0h1m1 0h1m-32 1h1m3 0h1m1 0h2m3 0h2m4 0h2m1 0h1m2 0h1m4 0h1m1 0h1m-32 1h1m1 0h1m1 0h16m1 0h1m2 0h5m2 0h1m-24 1h1m2 0h1m1 0h1m1 0h1m2 0h7m3 0h2m2 0h1m-33 1h7m1 0h2m2 0h1m1 0h1m3 0h1m1 0h1m3 0h1m1 0h1m1 0h4m-32 1h1m5 0h1m1 0h2m2 0h1m1 0h1m1 0h4m1 0h1m2 0h1m3 0h1m2 0h2m-33 1h1m1 0h3m1 0h1m2 0h1m2 0h1m1 0h1m1 0h1m1 0h1m1 0h3m1 0h6m-30 1h1m1 0h3m1 0h1m1 0h1m2 0h3m3 0h2m2 0h1m1 0h1m2 0h1m1 0h1m1 0h2m-32 1h1m1 0h3m1 0h1m2 0h3m1 0h1m2 0h2m3 0h1m2 0h1m3 0h3m1 0h1m-33 1h1m5 0h1m1 0h4m1 0h4m1 0h1m2 0h1m1 0h1m1 0h2m-27 1h7m2 0h2m1 0h1m2 0h2m4 0h1m2 0h3m1 0h2m1 0h1"/></g></svg></div>
+  <footer>Tes données restent sur ton téléphone.<br><a href="../">Essayer dans le navigateur</a></footer>
+</main>
+<script>
+  const ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua) || (/Mac/.test(ua) && navigator.maxTouchPoints > 1), mobile = ios || /Android/.test(ua);
+  const show = p => { for (const id of ['android', 'ios']) document.getElementById(id).hidden = id !== p; document.querySelectorAll('[data-p]').forEach(b => { b.classList.toggle('on', b.dataset.p === p); b.setAttribute('aria-selected', b.dataset.p === p); }); };
+  document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => show(b.dataset.p));
+  show(ios ? 'ios' : 'android'); document.getElementById('qr').hidden = mobile;
+</script></body></html>

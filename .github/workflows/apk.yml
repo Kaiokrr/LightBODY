@@ -1,9 +1,10 @@
-name: Applis Android et iPhone
+name: APK Android
 
-# Construit et essaie les coquilles quand leur code change. L'appli elle-même se met à jour toute seule depuis le site.
+# Construit et essaie la coquille quand son code change (branche « applis »). L'appli elle-même se met à jour depuis le site.
 on:
   push:
     branches: [applis]
+    paths: [apps/android/**, apps/tests/android.sh, apps/tests/donnees.js, .github/workflows/apk.yml]
   workflow_dispatch:
 
 permissions:
@@ -40,21 +41,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back virtualscene
           script: bash apps/tests/android.sh
       - run: rm -f sortie/essai.apk
-      - uses: actions/upload-artifact@v4
-        with: { name: android, path: sortie, retention-days: 5 }
-  ios:
-    runs-on: macos-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-      - name: Construire
+      - name: Déposer le résultat sur la branche sortie-android
         run: |
-          ls -d /Applications/Xcode*.app; X=$(ls -d /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -1); sudo xcode-select -s "$X"; xcodebuild -version
-          mkdir -p sortie
-          apps/ios/build.sh iphoneos "$PWD/sortie/lightBODY.ipa"
-          apps/ios/build.sh iphonesimulator "$PWD/sortie/sim"
-      - run: bash apps/tests/ios.sh
-        continue-on-error: true
-      - run: rm -rf sortie/sim
-      - uses: actions/upload-artifact@v4
-        with: { name: ios, path: sortie, retention-days: 5 }
+          cd sortie && git init -q -b sortie && git add -A && git -c user.name=github-actions -c user.email=actions@github.com commit -qm "Essai android"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" sortie:sortie-android

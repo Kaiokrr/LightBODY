@@ -4810,6 +4810,7 @@
     } catch { fail(); }
   }
   setTimeout(() => checkUpdate(false), 1500); document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(false); });
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; // toujours ouvrir en haut de l'écran
   render(); notifSoon();
   if (APP) { document.documentElement.classList.add('inapp', APP.os); document.addEventListener('visibilitychange', () => { if (!document.hidden) notifSoon(); }); APP.post('ready'); }
 })();

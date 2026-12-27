@@ -7,11 +7,11 @@
 **Perds du gras, pas du muscle.**
 Une appli gratuite pour suivre tes calories et tes protéines, scanner tes produits, suivre ton % de gras semaine après semaine et préparer tes courses.
 
-[**Ouvrir l'app →**](https://kaiokrr.github.io/LightBODY/)
+[**Ouvrir l'app →**](https://kaiokrr.github.io/LightBODY/) · [**Installer sur Android ou iPhone →**](https://kaiokrr.github.io/LightBODY/installer/)
 
 </div>
 
-<p align="center"><img src="docs/screens.png" alt="Écrans Jour, Progrès, Bilan de la semaine, Courses et En magasin (données d'exemple)" width="100%"></p>
+<p align="center"><img src="docs/screens.png" alt="Écrans Jour, Ma journée, Progrès, Bilan de la semaine et En magasin (données d'exemple)" width="100%"></p>
 
 ## Pourquoi
 
@@ -45,11 +45,11 @@ Le poids sur la balance ne dit pas tout, et il bouge de ±1 kg d'un jour à l'au
 | 🧁 **Recettes maison** | Catalogue (cookies, crêpes, gaufres, bolognaise, pizza…) ou ta recette ingrédient par ingrédient : valeurs par pièce, poids cuit et nombre de pièces estimés. |
 | 🏷️ **Mes prix** | Plusieurs magasins par produit, prix en photo, et « meilleur prix ailleurs » même quand tu as choisi ton magasin. |
 
-### Plan
+### Repas
 
 | | |
 |---|---|
-| 💡 **Conseils** | Idées de repas rapides, simples ou élaborées (85 plats), conseils sur tes 7 derniers jours, onglet Sommeil & journée. |
+| 💡 **Idées** | Des plats rapides, simples ou élaborés (85 recettes) calés sur ce qu'il te reste à manger. |
 | 🧊 **Mon frigo** | Coche ce que tu as : l'appli propose les plats faisables et ajoute ce qui manque aux courses. |
 | 🛒 **Courses** | 4 questions (jours, objectif, budget serré / normal / large, magasin), un menu calé sur tes kcal et tes protéines, les grammes de chaque ingrédient, puis le mode **En magasin** : scan pour vérifier le produit, prix tapé ou pris en photo, remplacement si introuvable, bilan et tendances de dépenses. Halal et porc au choix. |
 
@@ -58,6 +58,9 @@ Le poids sur la balance ne dit pas tout, et il bouge de ±1 kg d'un jour à l'au
 - ✨ Animations façon iOS : anneaux et chiffres qui se remplissent, pastilles glissantes, fiches au ressort (désactivées si « Réduire les animations » est activé).
 - 🎨 8 couleurs × nuit, jour ou auto (suit ton téléphone) : toute l’appli change, barre du bas comprise.
 - 🧭 4 onglets clairs : **Jour** (quoi faire maintenant, calories, objectifs, journal), **Repas** (idées, aliments, courses), **Progrès** (mesures, photos, muscu), **Agenda** (calendrier, ma journée : sommeil et heures des repas).
+- ⏰ La carte **Maintenant** change avec l'heure et ce que tu as déjà mangé : petit-déj, midi, dîner, séance, coucher.
+- 🔔 Rappels dans les applis Android et iPhone : repas, bilan du soir, coucher, réveil, mesure, séance. Calculés et programmés sur le téléphone, sans serveur.
+- ⬆️ Mises à jour vérifiées à chaque ouverture, installées seulement si tu dis oui.
 - 📱 Installable sur l'écran d'accueil, marche hors ligne et avec un réseau faible.
 - 🔒 Pas de compte : tes données restent sur ton téléphone (export / import JSON). Seuls les produits et prix que tu scannes sont partagés, anonymement, dans la base lightBODY.
 
@@ -67,9 +70,9 @@ Le poids sur la balance ne dit pas tout, et il bouge de ±1 kg d'un jour à l'au
 |---|---|---|---|---|
 | <img src="docs/screens/jour.png" width="160" alt="Écran Jour"> | <img src="docs/screens/aliments.png" width="160" alt="Catégories d'aliments"> | <img src="docs/screens/fiche.png" width="160" alt="Fiche d'un produit"> | <img src="docs/screens/progres.png" width="160" alt="Écran Progrès"> | <img src="docs/screens/bilan.png" width="160" alt="Bilan de la semaine"> |
 
-| Agenda | Mon frigo | Budget | Plats | En magasin |
+| Agenda | Ma journée | Mon frigo | Plats | En magasin |
 |---|---|---|---|---|
-| <img src="docs/screens/agenda.png" width="160" alt="Agenda"> | <img src="docs/screens/frigo.png" width="160" alt="Mon frigo"> | <img src="docs/screens/budget.png" width="160" alt="Choix du budget"> | <img src="docs/screens/plats.png" width="160" alt="Plats du menu"> | <img src="docs/screens/magasin.png" width="160" alt="Mode En magasin"> |
+| <img src="docs/screens/agenda.png" width="160" alt="Agenda"> | <img src="docs/screens/journee.png" width="160" alt="Ma journée"> | <img src="docs/screens/frigo.png" width="160" alt="Mon frigo"> | <img src="docs/screens/plats.png" width="160" alt="Plats du menu"> | <img src="docs/screens/magasin.png" width="160" alt="Mode En magasin"> |
 
 <sub>Données d'exemple.</sub>
 
@@ -95,6 +98,9 @@ ocr-worker.js               lecture de texte dans une photo (dans un worker)
 etiquette.js                comprendre un tableau nutritionnel : lignes, colonnes, 100 g ou portion
 sw.js                       cache hors ligne
 firebase/database.rules.json règles de la base partagée
+versions.json               dernière version publiée (lue par « Rechercher une mise à jour »)
+installer/                  page d'installation, APK, IPA et source SideStore / AltStore
+apps/android, apps/ios      coquilles natives : rappels, appareil photo, partage, fichiers
 docs/                       captures du README
 ```
 
