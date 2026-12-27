@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '87';
+  const APP_VERSION = '88';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -38,7 +38,7 @@
     photos: {},              // jour -> {front: 1, side: 1} (les images sont dans IndexedDB, sur le téléphone)
     photoSkip: null,
     stepsAuto: null, stepGoal: 8000, // pas lus par le téléphone (applis) : jamais partagés
-    notif: null,             // rappels (applis Android / iPhone) : {on, meals, goal, bed, wake, measure, train, photo, recap}
+    notif: null,             // rappels (appli Android) : {on, meals, goal, bed, wake, measure, train, photo, recap}
     shop: { budget: 0, days: 7, meals: 3, levels: ['rapide', 'simple'], pantry: true, seed: 1, plan: null, store: null, halal: false, pork: false, ban: [], got: {}, extra: [], tier: null, mode: 'single', useFridge: true, paid: {}, unavail: {}, hist: [], step: 'setup' }
   });
   const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') || d; } catch { return d; } };
@@ -110,9 +110,9 @@
   const dayQuery = matchMedia('(prefers-color-scheme: light)');
   const modeNow = () => S.mode === 'day' ? 'day' : S.mode === 'auto' && dayQuery.matches ? 'day' : 'night';
   // Les couleurs sont toutes dans style.css : ici on choisit juste le thème et le mode, y compris la barre d'état du téléphone
-  // Applis Android et iPhone : la même appli dans une coquille qui ajoute rappels, partage et enregistrement de fichiers
+  // Appli Android : la même appli dans une coquille qui ajoute rappels, partage et enregistrement de fichiers
   const APP = window.LBAndroid ? { os: 'android', info: () => { try { return JSON.parse(window.LBAndroid.info()); } catch { return {}; } }, post: (c, d) => { try { window.LBAndroid.post(c, JSON.stringify(d ?? null)); } catch {} } }
-    : window.webkit?.messageHandlers?.lb ? { os: 'ios', info: () => window.__LB || {}, post: (c, d) => { try { window.webkit.messageHandlers.lb.postMessage({ c, d: JSON.stringify(d ?? null) }); } catch {} } } : null;
+    : null;
   // Petites vibrations : moteur haptique dans les applis (tick, select, success, warn, heavy), vibration simple ailleurs
   const buzz = k => { try { if (APP) APP.post('haptic', k); else navigator.vibrate?.({ success: [12, 60, 18], warn: [20, 50, 20], heavy: 24 }[k] || 8); } catch {} };
   const SITE = 'https://kaiokrr.github.io/LightBODY/', INSTALL = SITE + 'installer/';
@@ -1568,7 +1568,7 @@
     }
   }
 
-  // ---------- Pas automatiques (applis) : Santé Connect ou compteur du téléphone sur Android, podomètre de l'iPhone ----------
+  // ---------- Pas automatiques (appli Android) : Santé Connect ou compteur du téléphone ----------
   const STEP_GOAL = () => S.stepGoal || 8000;
   const actOk = k => { const a = S.activity[k] || {}, late = k === todayKey() && new Date().getHours() >= 18; return !!a.none || (a.sessions || []).length > 0 || (a.auto ? a.steps >= STEP_GOAL() : a.steps != null && !(late && !a.stepsReal)); };
   const readSteps = () => { if (APP && S.stepsAuto) APP.post('steps'); };
@@ -1598,7 +1598,7 @@
       ${S.stepsAuto || a.steps != null ? `<div class="stp"><div class="ring stepring ${st >= g ? 'ok' : ''}"><svg viewBox="0 0 112 112" aria-hidden="true"><circle class="t" cx="56" cy="56" r="48"/><circle class="b" cx="56" cy="56" r="48" stroke-dasharray="301.6" stroke-dashoffset="${(301.6 * (1 - Math.min(1, st / g))).toFixed(1)}"/></svg><span class="rin"><strong class="num">${fmt(st)}</strong><span>pas</span></span></div>
         <div class="stw" role="img" aria-label="Pas des 7 derniers jours">${wk.map(k => { const v = S.activity[k]?.steps || 0; return `<span class="${k === day ? 'on' : ''} ${v >= g ? 'ok' : ''}"><i style="height:${Math.max(4, v / max * 100).toFixed(0)}%"></i><em>${'DLMMJVS'[parseKey(k).getDay()]}</em></span>`; }).join('')}</div></div>
         <div class="row stg"><span class="soft">Objectif</span><span class="stepper"><button class="round" data-act="stepgoal" data-arg="-1000" aria-label="1 000 pas de moins">−</button><strong>${fmt(g)} pas</strong><button class="round" data-act="stepgoal" data-arg="1000" aria-label="1 000 pas de plus">+</button></span></div>` : ''}
-      ${APP && !S.stepsAuto ? `<button type="button" class="report bellc stepc" data-act="stepson"><span class="fi">${ico('run', 24)}</span><span class="rx"><b>Compter mes pas tout seul</b><span>${stepsInfo?.st === 'denied' ? 'Accès refusé : touche pour l’autoriser' : stepsInfo?.st === 'unavailable' ? 'Ton téléphone ne donne pas accès à ses pas' : APP.os === 'ios' ? 'Avec le podomètre de ton iPhone' : 'Avec le compteur de ton téléphone'}</span></span><i class="chev">›</i></button>` : ''}
+      ${APP && !S.stepsAuto ? `<button type="button" class="report bellc stepc" data-act="stepson"><span class="fi">${ico('run', 24)}</span><span class="rx"><b>Compter mes pas tout seul</b><span>${stepsInfo?.st === 'denied' ? 'Accès refusé : touche pour l’autoriser' : stepsInfo?.st === 'unavailable' ? 'Ton téléphone ne donne pas accès à ses pas' : 'Avec le compteur de ton téléphone'}</span></span><i class="chev">›</i></button>` : ''}
       ${sessions.length ? `<div class="list">${sessions.map((x, i) => `<div class="item compact"><div class="info"><div class="name">${esc(sportName(x))}</div><div class="sub">${x.min} min · ${INTENS[x.int][1].toLowerCase()} · ~${fmt(sessionKcal(x, w))} kcal</div></div><button class="x" data-act="actdel" data-arg="${i}" aria-label="Retirer">×</button></div>`).join('')}</div>` : ''}
       <div class="tiles3 ${S.stepsAuto ? 'two' : ''}">
         <button type="button" class="tile3 ${sessions.length ? 'on' : ''}" data-act="actsession">${ico('dumb', 26)}${sessions.length ? 'Autre sport' : 'Noter un sport'}</button>
@@ -1989,7 +1989,7 @@
   // ---------- Rappels ----------
   const usesPhotos = () => Object.keys(S.photos).some(k => k >= addDays(todayKey(), -21) && (S.photos[k].front || S.photos[k].side));
   const NOTIFS = [['meals', 'Repas', 'À l’heure où tu manges, avec une idée de plat', 'flame', '#ff9f43', 1], ['goal', 'Bilan du soir', 'Les calories et protéines qu’il te reste', 'drum', '#ff6b8b', 1], ['bed', 'Coucher', '30 minutes avant l’heure prévue', 'moon', '#a986ff', 1],
-    ['wake', 'Réveil', APP?.os === 'android' ? 'Sonne en boucle jusqu’à ce que tu l’arrêtes' : 'À ton heure de lever', 'alarm', '#ffb35c', 0], ['measure', 'Mesure de la semaine', 'Le matin, avant de manger', 'ruler', '#5fd39a', 1], ['train', 'Séance', '30 minutes avant, avec tes exercices', 'dumb', '#4db3ff', 1], ['photo', 'Photo du soir', 'Si tu suis ton corps en photo', 'cam', '#c08bff', 0], ['recap', 'Récap du dimanche', 'Ta semaine en un coup d’œil', 'cal', '#4db3ff', 1]];
+    ['wake', 'Réveil', 'Sonne en boucle jusqu’à ce que tu l’arrêtes', 'alarm', '#ffb35c', 0], ['measure', 'Mesure de la semaine', 'Le matin, avant de manger', 'ruler', '#5fd39a', 1], ['train', 'Séance', '30 minutes avant, avec tes exercices', 'dumb', '#4db3ff', 1], ['photo', 'Photo du soir', 'Si tu suis ton corps en photo', 'cam', '#c08bff', 0], ['recap', 'Récap du dimanche', 'Ta semaine en un coup d’œil', 'cal', '#4db3ff', 1]];
   // Les 7 prochains jours sont calculés ici, avec tes vraies données ; le téléphone affiche à l'heure dite, sans internet. Recalculé dès que tu notes quelque chose
   function notifPlan() {
     const N = S.notif, C0 = compute(); if (!N?.on || !C0.hasTargets) return [];
@@ -2037,7 +2037,7 @@
     $('#sheetBody').onchange = e => { const id = e.target.dataset?.nt; if (!id) return; if (first || !S.notif) S.notif = { ...N }; S.notif[id] = e.target.checked; save(); if (S.notif.on) { const y = $('#sheet').scrollTop; openNotif(); $('#sheet').scrollTop = y; } };
   }
   // Appelés par l'appli du téléphone : bouton retour, rappel touché, réponse à la demande d'autorisation
-  window.lbNotif = st => { if (window.__LB) window.__LB.notif = st; if (st === 'granted') { notifSoon(); toast('Rappels activés'); } if ($('#ntSheet') && $('#sheet').classList.contains('open')) openNotif(); if (view === 'today') render(); };
+  window.lbNotif = st => { if (st === 'granted') { notifSoon(); toast('Rappels activés'); } if ($('#ntSheet') && $('#sheet').classList.contains('open')) openNotif(); if (view === 'today') render(); };
   window.lbOpen = a => { closeSheet(); if (day !== todayKey()) day = todayKey(); go('today'); const arg = { measure: todayKey(), pcap: 'front', recap: mondayOf(todayKey()) }[a]; if (a && ACT[a]) setTimeout(() => ACT[a](arg), 250); };
   window.lbBack = () => { if ($('#sheet').classList.contains('open')) { closeSheet(); return true; } if (view === 'foods' && (foodCat !== 'tous' || foodQuery)) { ACT.foodcat('tous'); return true; } if (view !== 'today') { go('today'); return true; } if (day !== todayKey()) { day = todayKey(); render(); return true; } return false; };
   const stepCard = () => APP && S.notif && S.stepsAuto == null && day === todayKey() && stepsInfo?.st !== 'unavailable' ? `<button class="report bellc stepc" data-act="stepson"><span class="fi">${ico('run', 24)}</span><span class="rx"><b>Compter mes pas tout seul</b><span>Ils se remplissent chaque jour</span></span><i class="chev">›</i></button>` : '';
@@ -4923,11 +4923,11 @@
     if (!web && !shell) { if (manual) openSheet(`<div class="maj"><span class="mi ok">${ico('check', 34)}</span><h3>Tu es à jour</h3><p class="soft">Version ${APP_VERSION}, la dernière en date.</p></div><button class="btn primary" data-close>OK</button>`); return; }
     const show = () => {
       if (!manual && (document.documentElement.classList.contains('sheet-open') || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || ''))) return setTimeout(show, 4000); // jamais au milieu d'une saisie
-      openSheet(`<div class="maj"><span class="mi">${ico('down', 34)}</span><h3>Mise à jour disponible</h3><p class="soft">${web ? `Version ${esc(V.web)} (tu as la ${APP_VERSION})` : `Nouvelle version de l’appli ${APP.os === 'ios' ? 'iPhone' : 'Android'}`}. Tes données ne bougent pas.</p></div>
+      openSheet(`<div class="maj"><span class="mi">${ico('down', 34)}</span><h3>Mise à jour disponible</h3><p class="soft">${web ? `Version ${esc(V.web)} (tu as la ${APP_VERSION})` : `Nouvelle version de l’appli Android`}. Tes données ne bougent pas.</p></div>
         ${(web ? V.notes : shell.notes)?.length ? `<ul class="actions">${(web ? V.notes : shell.notes).slice(0, 6).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
         <p class="soft" style="text-align:center"><b>Tu veux la faire maintenant ?</b></p><div class="grid2"><button class="btn" data-close>Non, plus tard</button><button class="btn primary" id="majOui">Oui</button></div>`);
       $('#majOui').onclick = () => {
-        if (!web) { closeSheet(); return APP.post(APP.os === 'android' ? 'update' : 'open', { url: APP.os === 'android' ? shell.url : INSTALL }); }
+        if (!web) { closeSheet(); return APP.post('update', { url: shell.url }); }
         $('#majOui').disabled = true; $('#majOui').textContent = 'Téléchargement…'; applyUpdate(V.web);
       };
     };

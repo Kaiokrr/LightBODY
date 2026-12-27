@@ -1,6 +1,6 @@
 // L'appli s'ouvre toujours depuis le téléphone (instantané, même hors ligne).
 // Une nouvelle version est téléchargée en fond, mais n'est utilisée qu'après « Oui, mettre à jour » dans l'appli.
-const V = '87', CACHE = 'lightbody-v' + V;
+const V = '88', CACHE = 'lightbody-v' + V;
 const OCR = 'lightbody-ocr-1'; // lecteur d'étiquettes (≈ 20 Mo) : gardé d'une version à l'autre, à renommer seulement si les modèles changent
 const META = 'lightbody-meta'; // retient la version choisie
 const BASE = ['index.html', 'style.css?v=' + V, 'app.js?v=' + V, 'data.js?v=' + V];

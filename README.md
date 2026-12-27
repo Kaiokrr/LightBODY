@@ -7,7 +7,7 @@
 **Perds du gras, pas du muscle.**
 Une appli gratuite pour suivre tes calories et tes protéines, scanner tes produits, suivre ton % de gras semaine après semaine et préparer tes courses.
 
-[**Ouvrir l'app →**](https://kaiokrr.github.io/LightBODY/) · [**Installer sur Android ou iPhone →**](https://kaiokrr.github.io/LightBODY/installer/)
+[**Ouvrir l'app →**](https://kaiokrr.github.io/LightBODY/) · [**Télécharger l'appli Android (APK) →**](https://github.com/Kaiokrr/LightBODY/releases/latest/download/lightBODY.apk)
 
 </div>
 
@@ -55,12 +55,12 @@ Le poids sur la balance ne dit pas tout, et il bouge de ±1 kg d'un jour à l'au
 
 ### Et aussi
 
-- ✨ Animations façon iOS : barre en verre, sections et jours qui suivent le doigt, balayage pour supprimer, anneaux qui éclatent, vibrations dans les applis (désactivées si « Réduire les animations » est activé).
+- ✨ Animations façon iOS : barre en verre, sections et jours qui suivent le doigt, balayage pour supprimer, anneaux qui éclatent, vibrations dans l'appli Android (désactivées si « Réduire les animations » est activé).
 - 🎨 8 couleurs × nuit, jour ou auto (suit ton téléphone) : toute l’appli change, barre du bas comprise.
 - 🧭 4 onglets clairs : **Jour** (quoi faire maintenant, calories, objectifs, journal), **Repas** (idées, aliments, courses), **Progrès** (mesures, photos, muscu), **Agenda** (calendrier, ma journée : sommeil et heures des repas).
 - ⏰ La carte **Maintenant** change avec l'heure et ce que tu as déjà mangé : petit-déj, midi, dîner, séance, coucher.
-- 👟 Pas comptés tout seuls dans les applis : compteur du téléphone et Santé Connect sur Android, podomètre de l'iPhone. La cible monte seulement si tu bouges plus que d'habitude. Plus de 40 sports à noter.
-- 🔔 Rappels dans les applis Android et iPhone : repas, bilan du soir, coucher, réveil, mesure, séance. Calculés et programmés sur le téléphone, sans serveur.
+- 👟 Pas comptés tout seuls dans l'appli Android : compteur du téléphone et Santé Connect. La cible monte seulement si tu bouges plus que d'habitude. Plus de 40 sports à noter.
+- 🔔 Rappels dans l'appli Android : repas, bilan du soir, coucher, réveil, mesure, séance. Calculés et programmés sur le téléphone, sans serveur.
 - ⬆️ Mises à jour vérifiées à chaque ouverture, installées seulement si tu dis oui.
 - 📱 Installable sur l'écran d'accueil, marche hors ligne et avec un réseau faible.
 - 🔒 Pas de compte : tes données restent sur ton téléphone (export / import JSON). Seuls les produits et prix que tu scannes sont partagés, anonymement, dans la base lightBODY.
@@ -79,11 +79,15 @@ Le poids sur la balance ne dit pas tout, et il bouge de ±1 kg d'un jour à l'au
 
 ## Installer sur ton téléphone
 
-1. Ouvre **https://kaiokrr.github.io/LightBODY/**.
-2. Sur iPhone : **Partager → Sur l'écran d'accueil**. Sur Android : **⋮ → Installer l'application**.
-3. Remplis ton profil, choisis ton objectif, puis fais ta **mesure de départ** dans **Progrès**.
+**Android (Android 7 ou plus)** : télécharge [`lightBODY.apk`](https://github.com/Kaiokrr/LightBODY/releases/latest/download/lightBODY.apk) dans la dernière [Release](https://github.com/Kaiokrr/LightBODY/releases/latest), ouvre le fichier et touche **Installer**. Rappels, réveil et pas automatiques compris. L'appli propose elle-même les mises à jour.
 
-> Pense à exporter une sauvegarde de temps en temps (Profil → Exporter) : si tu vides les données du navigateur, l'historique est perdu.
+**iPhone et ordinateur** : ouvre **https://kaiokrr.github.io/LightBODY/**. Sur iPhone, dans Safari : **Partager → Sur l'écran d'accueil**.
+
+Lien à partager : **https://kaiokrr.github.io/LightBODY/installer/**
+
+Ensuite, remplis ton profil, choisis ton objectif, puis fais ta **mesure de départ** dans **Progrès**.
+
+> Pense à exporter une sauvegarde de temps en temps (Profil → Exporter) : si tu vides les données du navigateur ou désinstalles l'appli, l'historique est perdu.
 
 ## Stack
 
@@ -100,8 +104,8 @@ etiquette.js                comprendre un tableau nutritionnel : lignes, colonne
 sw.js                       cache hors ligne
 firebase/database.rules.json règles de la base partagée
 versions.json               dernière version publiée (lue par « Rechercher une mise à jour »)
-installer/                  page d'installation, APK, IPA et source SideStore / AltStore Classic
-apps/android, apps/ios      coquilles natives : rappels, appareil photo, partage, fichiers
+installer/                  page d'installation et APK
+apps/android                coquille native : rappels, pas, appareil photo, partage, fichiers
 docs/                       captures du README
 ```
 

@@ -1,24 +1,12 @@
 {
-  "web": "87",
+  "web": "88",
   "notes": [
-    "Nouveau logo",
-    "Tes pas se comptent tout seuls dans les applis",
-    "Plus de 40 sports à noter",
-    "Animations et vibrations partout, barre du bas en verre",
-    "Balaie un aliment vers la gauche pour le supprimer"
+    "L’appli iPhone (IPA) est retirée, l’appli Android continue",
+    "Sur iPhone, lightBODY s’utilise depuis Safari"
   ],
   "android": {
     "v": 2,
     "url": "https://kaiokrr.github.io/LightBODY/installer/lightBODY.apk",
-    "notes": [
-      "Compteur de pas automatique",
-      "Vibrations",
-      "Nouveau logo"
-    ]
-  },
-  "ios": {
-    "v": 2,
-    "url": "https://kaiokrr.github.io/LightBODY/installer/lightBODY.ipa",
     "notes": [
       "Compteur de pas automatique",
       "Vibrations",
