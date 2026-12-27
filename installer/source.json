@@ -2,7 +2,7 @@
   "name": "lightBODY",
   "identifier": "io.github.kaiokrr.lightbody.source",
   "subtitle": "Calories, protéines et muscu",
-  "description": "Source officielle de lightBODY pour SideStore et AltStore.",
+  "description": "Source officielle de lightBODY pour SideStore et AltStore Classic.",
   "iconURL": "https://kaiokrr.github.io/LightBODY/icon-512.png",
   "website": "https://kaiokrr.github.io/LightBODY/",
   "tintColor": "#8E5CFF",

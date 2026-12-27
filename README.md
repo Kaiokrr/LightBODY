@@ -100,7 +100,7 @@ etiquette.js                comprendre un tableau nutritionnel : lignes, colonne
 sw.js                       cache hors ligne
 firebase/database.rules.json règles de la base partagée
 versions.json               dernière version publiée (lue par « Rechercher une mise à jour »)
-installer/                  page d'installation, APK, IPA et source SideStore / AltStore
+installer/                  page d'installation, APK, IPA et source SideStore / AltStore Classic
 apps/android, apps/ios      coquilles natives : rappels, appareil photo, partage, fichiers
 docs/                       captures du README
 ```
