@@ -20,5 +20,12 @@ adb shell am start -n $P/.MainActivity --es act measure >/dev/null; cap 7-ouvre-
 adb shell input keyevent BACK; sleep 1; js "document.querySelector('#sheet').classList.contains('open')?'feuille ouverte':'retour ferme la feuille'"; sleep 1
 js "document.querySelector('[data-act=scan]').click(),'scan'"; cap 8-scanner 7; adb shell input keyevent BACK
 adb shell svc wifi disable; adb shell svc data disable; sleep 3; adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity >/dev/null; cap 9-hors-ligne 7; adb shell svc wifi enable; adb shell svc data enable
+# mise à jour depuis l'appli : télécharge l'APK du site et ouvre l'installateur
+adb shell appops set $P REQUEST_INSTALL_PACKAGES allow; sleep 3; js "LBAndroid.post('update',JSON.stringify({url:'https://kaiokrr.github.io/LightBODY/installer/lightBODY.apk'})),'maj'"; cap 10-mise-a-jour 12
+adb shell input keyevent HOME
+# le vrai lien partagé : téléchargement, signature, installation, démarrage
+curl -sL -D - -o $S/lien.apk https://kaiokrr.github.io/LightBODY/installer/lightBODY.apk | grep -i -E "^HTTP|content-type|content-length" | tee $S/android-lien.txt
+$(ls -d $ANDROID_HOME/build-tools/3* | sort -V | tail -1)/apksigner verify --print-certs $S/lien.apk | head -3 | tee -a $S/android-lien.txt
+adb uninstall $P; adb install $S/lien.apk | tee -a $S/android-lien.txt; adb shell am start -W -n $P/.MainActivity >> $S/android-lien.txt; cap 11-lien 14; adb shell input keyevent HOME; sleep 1; adb shell input swipe 500 1800 500 400; cap 12-icone 2; rm -f $S/lien.apk
 adb logcat -d | grep -E "LBTEST|lightBODY|AndroidRuntime|FATAL|chromium.*(Uncaught|Error)" | tail -60 | tee $S/android-journal.txt
 exit 0
