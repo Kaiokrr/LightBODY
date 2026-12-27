@@ -1390,3 +1390,4 @@ body::before { content: ''; position: fixed; top: 0; left: 0; right: 0; height: 
 .maj { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; } .mi { width: 76px; height: 76px; border-radius: 26px; display: grid; place-items: center; background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 60%, #ff5fa8)); color: var(--accent-ink); animation: selPop .5s var(--spring); } .mi.ok { background: var(--green-f); color: #06281b; }
 .majc { --rc2: #4db3ff; background: color-mix(in srgb, #4db3ff 12%, var(--card)); }
 html.inapp body::before { background: transparent; }
+input[type=time]::-webkit-date-and-time-value { text-align: center; } .tcell input { display: flex; justify-content: center; }
