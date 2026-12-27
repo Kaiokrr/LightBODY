@@ -53,7 +53,7 @@
       <li><span>Ouvre <a href="../">lightBODY</a> dans Safari.</span></li>
       <li><span>Touche <b>Partager</b>, puis <b>Sur l’écran d’accueil</b>.</span></li></ol>
       <p class="soft">Tout marche, sauf les rappels.</p></div>
-    <div class="card"><span class="tag o">Avec les rappels</span><h2>L’appli iPhone (IPA)</h2>
+    <div class="card" id="ipa"><span class="tag o">Avec les rappels</span><h2>L’appli iPhone (IPA)</h2>
       <p class="soft">Il te faut SideStore, AltStore ou Sideloadly. Ajoute la source : l’appli et ses mises à jour apparaissent dedans.</p>
       <div class="grid"><a class="btn" href="sidestore://source?url=https://kaiokrr.github.io/LightBODY/installer/source.json">SideStore</a><a class="btn" href="altstore://source?url=https://kaiokrr.github.io/LightBODY/installer/source.json">AltStore</a></div>
       <a class="btn" href="lightBODY.ipa" download="lightBODY.ipa">Télécharger l’IPA</a>
@@ -68,4 +68,5 @@
   const show = p => { for (const id of ['android', 'ios']) document.getElementById(id).hidden = id !== p; document.querySelectorAll('[data-p]').forEach(b => { b.classList.toggle('on', b.dataset.p === p); b.setAttribute('aria-selected', b.dataset.p === p); }); };
   document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => show(b.dataset.p));
   show(ios ? 'ios' : 'android'); document.getElementById('qr').hidden = mobile;
+  fetch('lightBODY.ipa', { method: 'HEAD' }).then(r => { document.getElementById('ipa').hidden = !r.ok; }).catch(() => {});
 </script></body></html>
