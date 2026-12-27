@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '83';
+  const APP_VERSION = '84';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -87,7 +87,7 @@
   async function lastBackup() { try { const ks = (await btx('readonly', st => st.getAllKeys()) || []).sort(), d = ks[ks.length - 1]; return d ? { d, data: JSON.parse(await btx('readonly', st => st.get(d))) } : null; } catch { return null; } }
   function restoreState(data) { // remplace tout puis recharge : les migrations, le thème et tes magasins sont repris proprement
     S = Object.assign(blank(), data); lastSaved = JSON.stringify(S);
-    try { localStorage.setItem(KEY, lastSaved); localStorage.setItem('lightbody.theme', S.theme || 'violet'); } catch {}
+    try { localStorage.setItem(KEY, lastSaved); localStorage.setItem('lightbody.theme', S.theme || 'violet'); localStorage.setItem('lightbody.mode', S.mode || 'night'); } catch {}
     location.reload();
   }
   const saveOP = () => { try { localStorage.setItem(OPKEY, JSON.stringify(OP)); } catch {} };
@@ -104,14 +104,18 @@
   const sgn = (n, d = 0) => (n > 0 ? '+' : n < 0 ? '−' : '±') + fmt(Math.abs(n), d);
   const pad = n => String(n).padStart(2, '0');
   const dkey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  const THEMES = [['violet', 'Violet', '#b38bff', '#0b0814'], ['noir', 'Noir', '#f2f2f2', '#000000'], ['rouge', 'Rouge', '#ff5a6e', '#120709'], ['bleu', 'Bleu', '#5aa9ff', '#070b14'], ['jaune', 'Jaune', '#ffd23f', '#0f0d06'], ['vert', 'Vert', '#3ddc97', '#06100c'], ['rose', 'Rose', '#ff7ac6', '#12070f'], ['orange', 'Orange', '#ff9a3d', '#120b05']];
-  function applyTheme(id) {
-    const t = THEMES.find(x => x[0] === id) || THEMES[0];
-    if (t[0] === 'violet') document.documentElement.removeAttribute('data-theme'); else document.documentElement.dataset.theme = t[0];
-    document.querySelector('meta[name=theme-color]')?.setAttribute('content', t[3]);
-    try { localStorage.setItem('lightbody.theme', t[0]); } catch {}
+  const THEMES = [['violet', 'Violet'], ['noir', 'Noir'], ['rouge', 'Rouge'], ['bleu', 'Bleu'], ['jaune', 'Jaune'], ['vert', 'Vert'], ['rose', 'Rose'], ['orange', 'Orange']];
+  const dayQuery = matchMedia('(prefers-color-scheme: light)');
+  const modeNow = () => S.mode === 'day' ? 'day' : S.mode === 'auto' && dayQuery.matches ? 'day' : 'night';
+  // Les couleurs sont toutes dans style.css : ici on choisit juste le thème et le mode, y compris la barre d'état du téléphone
+  function applyTheme() {
+    const t = THEMES.some(x => x[0] === S.theme) ? S.theme : 'violet', root = document.documentElement;
+    root.dataset.theme = t; root.dataset.mode = modeNow();
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content', getComputedStyle(root).getPropertyValue('--bg').trim() || '#0b0814');
+    try { localStorage.setItem('lightbody.theme', t); localStorage.setItem('lightbody.mode', S.mode || 'night'); } catch {}
   }
-  applyTheme(S.theme || 'violet');
+  applyTheme();
+  dayQuery.addEventListener?.('change', () => { if (S.mode === 'auto') { applyTheme(); render(); } });
   const RM = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
   const parseKey = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
   const todayKey = () => dkey(new Date());
@@ -119,6 +123,7 @@
   const mondayOf = k => { const d = parseKey(k); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return dkey(d); };
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   const shortDay = k => parseKey(k).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
+  const spanDays = (a, b) => `${parseKey(a).toLocaleDateString('fr-FR', a.slice(0, 7) === b.slice(0, 7) ? { day: 'numeric' } : { day: 'numeric', month: 'short' })} → ${shortDate(b)}`;
   const longDay = k => parseKey(k).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
   function seeded(seed) { let s = seed >>> 0 || 1; return () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296; }
   const hash = str => [...str].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
@@ -151,6 +156,10 @@
     search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>', plus: '<path d="M12 5v14M5 12h14"/>',
     star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', cal: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+    cam: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/>', image: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 18l5.5-5.5 4 4 2.5-2.5L21 18"/>',
+    gear: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>', lock: '<rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', unlock: '<rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 7.6-1.7"/>',
+    moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/>', sun: '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M18.7 5.3l-1.8 1.8M7.1 16.9l-1.8 1.8"/>', phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+    flip: '<path d="M4 11a8 8 0 0 1 14-4.5L20 8.5M20 4v4.5h-4.5M20 13a8 8 0 0 1-14 4.5L4 15.5M4 20v-4.5h4.5"/>', layers: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3.5 12.5L12 17l8.5-4.5"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>', dumb: '<path d="M6.5 6v12M17.5 6v12M3.5 9v6M20.5 9v6M6.5 12h11"/>',
     trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
     book: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5M8 7h7"/>',
     flame: '<path d="M12 3c1 3 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3 0-6 1-8.5z"/>', edit: '<path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/>',
@@ -281,8 +290,8 @@
   const ST_TXT = { ok: ['✓', 'dans les temps'], near: ['≈', 'un peu à côté'], bad: ['✗', 'pas dans le rythme'] };
   function estimateHtml(C, compact) {
     const E = estimate(C);
-    if (!S.measures.length) return `<button class="card estcard due" data-act="measure" data-arg="${todayKey()}"><span class="ico">📏</span><span><b>Fais ta mesure de départ</b><span>${GOAL() === 'seche' ? 'Poids, tour de taille et tour de cou' : 'Ton poids'} : c’est la base pour suivre ta progression chaque semaine.</span></span></button>`;
-    if (measureDue()) return `<button class="card estcard due" data-act="measure" data-arg="${todayKey()}"><span class="ico">📏</span><span><b>C’est le jour de ta mesure</b><span>Le matin, à jeun, après être passé aux toilettes. Ensuite : ton bilan de la semaine.</span></span></button>`;
+    if (!S.measures.length) return `<button class="card estcard due" data-act="measure" data-arg="${todayKey()}"><span class="ico">${ico('ruler', 22)}</span><span><b>Fais ta mesure de départ</b><span>${GOAL() === 'seche' ? 'Poids, tour de taille et tour de cou' : 'Ton poids'} : c’est la base pour suivre ta progression chaque semaine.</span></span></button>`;
+    if (measureDue()) return `<button class="card estcard due" data-act="measure" data-arg="${todayKey()}"><span class="ico">${ico('ruler', 22)}</span><span><b>C’est le jour de ta mesure</b><span>Le matin, à jeun, après être passé aux toilettes. Ensuite : ton bilan de la semaine.</span></span></button>`;
     if (!E) return '';
     const left = daysBetween(todayKey(), E.next), g = C.goal;
     const fat = Math.abs(E.dF) >= 0.05 ? `${E.dF < 0 ? '−' : '+'}${fmt(Math.abs(E.dF), 1)} kg de gras` : 'gras stable';
@@ -377,10 +386,10 @@
         ${row('% de gras', b.bfA, b.bfB, 'pts', 1, g === 'masse' ? null : 'down')}
         ${row('Masse grasse', b.fmA, b.fmB, 'kg', 1, 'down')}
         ${row('Masse maigre', lbA, lbB, 'kg', 1, 'up')}</div>
-      ${pa && pb && pa !== pb ? `<button class="btn" data-bvphoto="${pa}|${pb}">📸 Comparer les photos</button>` : ''}
+      ${pa && pb && pa !== pb ? `<button class="btn" data-bvphoto="${pa}|${pb}">${ico('cam')}Comparer les photos</button>` : ''}
       ${b.dW != null ? `<p class="soft" style="margin:0">Estimé d’après ton journal : <b>${b.pred < 0 ? '−' : '+'}${fmt(Math.abs(b.pred), 1)} kg</b> · réel : <b>${b.dW < 0 ? '−' : '+'}${fmt(Math.abs(b.dW), 1)} kg</b>${b.realTdee ? `<br>Ta dépense réelle semble être <b>~${fmt(Math.round(b.realTdee / 10) * 10)} kcal/jour</b> (l’appli comptait ~${fmt(Math.round(b.model / 10) * 10)}).` : ''}</p>` : ''}
       <div class="verdict ${b.verdict === 'ok' ? 'ok' : b.verdict === 'na' ? 'near' : 'bad'}"><b>${b.verdict === 'na' ? 'Pas assez de mesures' : b.msg}</b>${b.adj ? `<span>Conseil : ta cible passe de ${fmt(b.K)} à <b>${fmt(nK)} kcal</b> (${sgn(nK - b.K)}).</span>` : ''}</div>
-      ${b.tips.map(t => `<p class="hint" style="margin:0">💡 ${esc(t)}</p>`).join('')}
+      ${b.tips.map(t => `<p class="hint withico" style="margin:0">${ico('bulb', 15)}<span>${esc(t)}</span></p>`).join('')}
       ${b.adj && b.applied == null ? `<div class="grid2"><button class="btn" data-bv="keep">Garder ${fmt(b.K)}</button><button class="btn primary" data-bv="apply">Appliquer ${fmt(nK)}</button></div>`
         : b.applied != null ? `<p class="hint" style="margin:0">${b.applied ? 'Changement appliqué.' : 'Tu as gardé ta cible.'}</p><button class="btn primary" data-close>OK</button>` : '<button class="btn primary" data-close>OK</button>'}`);
     $('#sheet').classList.add('tall');
@@ -914,7 +923,7 @@
   }
   const thumb = (f, big) => f.img
     ? `<img class="thumb${big ? ' big' : ''}" src="${esc(f.img)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'thumb ph${big ? ' big' : ''}'}))">`
-    : (() => { const [d, c] = foodIcon(f); return `<span class="thumb ph${big ? ' big' : ''}" style="color:${c};background:${c}1f" aria-hidden="true"><svg width="${big ? 32 : 24}" height="${big ? 32 : 24}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${d}</svg></span>`; })();
+    : (() => { const [d, c] = foodIcon(f); return `<span class="thumb ph${big ? ' big' : ''}" style="--ic:${c}" aria-hidden="true"><svg width="${big ? 32 : 24}" height="${big ? 32 : 24}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${d}</svg></span>`; })();
   // Photo manquante : on la cherche sur Open Food Facts (une fois par produit)
   const imgTried = new Set();
   async function fetchPhoto(f) {
@@ -1342,18 +1351,19 @@
     suivi: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
     plan: '<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>'
   };
-  const NAV = [['today', 'Jour'], { id: 'suivi', label: 'Suivi', items: [['calendar', 'Agenda'], ['progress', 'Progrès'], ['gym', 'Muscu'], ['photos', 'Photos']] }, ['foods', 'Aliments'], { id: 'plan', label: 'Plan', items: [['coach', 'Conseils'], ['shop', 'Courses']] }];
+  const NAV = [['today', 'Jour'], { id: 'suivi', label: 'Suivi', items: [['calendar', 'Agenda'], ['progress', 'Progrès'], ['gym', 'Muscu'], ['photos', 'Photos']] }, { id: 'add', add: true, label: 'Ajouter', items: [['scan', 'Scanner un produit', 'scan'], ['search', 'Chercher un aliment', 'search'], ['manual', 'Étiquette ou à la main', 'edit'], ['homerecipes', 'Mes recettes', 'book'], ['gympick', 'Exercice de muscu', 'dumb']] }, ['foods', 'Aliments'], { id: 'plan', label: 'Plan', items: [['coach', 'Conseils'], ['shop', 'Courses']] }];
   const navSvg = (k, sz = 22) => `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_ICON[k]}</svg>`;
   let navX = null;
   function drawNav() {
     const nav = document.querySelector('nav.tabs'); if (!nav) return;
     nav.innerHTML = NAV.map(n => {
       if (Array.isArray(n)) return `<button type="button" data-view="${n[0]}" class="${view === n[0] ? 'active' : ''}">${navSvg(n[0])}${n[1]}</button>`;
+      if (n.add) return `<button type="button" class="navadd" data-group="add" aria-haspopup="menu" aria-expanded="false" aria-label="Ajouter un aliment ou un exercice">${ico('plus', 26)}</button>`;
       const cur = n.items.find(([v]) => v === view);
       return `<button type="button" data-group="${n.id}" class="${cur ? 'active' : ''}" aria-haspopup="menu" aria-expanded="false">${navSvg(cur ? cur[0] : n.id)}<span>${cur ? cur[1] : n.label}<i class="caret">▴</i></span></button>`;
     }).join('') + '<i class="navpill" aria-hidden="true"></i>';
     // pastille sous l'onglet actif : elle glisse depuis l'ancien onglet
-    const pill = nav.querySelector('.navpill'), act = nav.querySelector('button.active svg');
+    const pill = nav.querySelector('.navpill'), act = nav.querySelector('button.active:not(.navadd) svg');
     if (!act) { pill.style.opacity = 0; return; }
     const r = act.getBoundingClientRect(), nr = nav.getBoundingClientRect(), x = r.left - nr.left;
     pill.style.width = r.width + 'px'; pill.style.height = r.height + 'px'; pill.style.top = (r.top - nr.top) + 'px';
@@ -1369,7 +1379,7 @@
     const open = document.querySelector('.navmenu'); closeNavMenu(); if (open && open.dataset.group === g.id) return;
     const r = btn.getBoundingClientRect(), nav = document.querySelector('nav.tabs').getBoundingClientRect();
     const m = document.createElement('div'); m.className = 'navmenu'; m.dataset.group = g.id; m.setAttribute('role', 'menu');
-    m.innerHTML = g.items.map(([v, l]) => `<button type="button" role="menuitem" data-view="${v}" class="${view === v ? 'on' : ''}">${navSvg(v, 20)}${l}</button>`).join('');
+    m.innerHTML = g.items.map(([v, l, i]) => g.add ? `<button type="button" role="menuitem" data-act="${v}">${ico(i, 20)}${l}</button>` : `<button type="button" role="menuitem" data-view="${v}" class="${view === v ? 'on' : ''}">${navSvg(v, 20)}${l}</button>`).join('');
     document.body.appendChild(m);
     const w = m.offsetWidth; m.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px'; m.style.bottom = (window.innerHeight - nav.top + 8) + 'px';
     btn.setAttribute('aria-expanded', 'true');
@@ -1396,7 +1406,7 @@
   document.addEventListener('click', e => {
     const item = e.target.closest('.navmenu [data-view]'); if (item) return go(item.dataset.view);
     const b = e.target.closest('nav.tabs button'); if (b) return b.dataset.group ? openNavMenu(b) : go(b.dataset.view);
-    if (!e.target.closest('.navmenu')) closeNavMenu();
+    if (!e.target.closest('.navmenu') || e.target.closest('.navmenu [data-act]')) setTimeout(closeNavMenu, 0);
   });
   $('#btnProfile').addEventListener('click', () => go('profile'));
   // Animations « à la Apple » pour les changements d'écran internes et les listes qui se réordonnent
@@ -1414,6 +1424,7 @@
     if (pop) { const c = $('#view-' + view)?.querySelector(`[data-k="${pop}"] .chk`); c?.classList.add('pop'); }
   }
   const slideDay = dir => { const v = $('#view-today'); v.classList.remove('slide-l', 'slide-r'); void v.offsetWidth; v.classList.add(dir); setTimeout(() => v.classList.remove(dir), 500); };
+  $('#dayLabel').addEventListener('click', () => { if (day === todayKey()) return; day = todayKey(); render(); slideDay('slide-l'); });
   $('#prevDay').addEventListener('click', () => { day = addDays(day, -1); render(); slideDay('slide-r'); });
   $('#nextDay').addEventListener('click', () => { if (day < todayKey()) { day = addDays(day, 1); render(); slideDay('slide-l'); } });
   // Glisser à gauche / à droite sur l'écran Jour pour changer de jour
@@ -1593,7 +1604,7 @@
       <div class="card">
         <div class="row"><h3>${done.length ? 'Séance d’aujourd’hui' : 'Aujourd’hui'}</h3>${done.length ? `<span class="muted">${done.reduce((a, x) => a + x.sets.length, 0)} séries</span>` : ''}</div>
         ${done.length ? `<div class="gaplist">${done.map(x => `<button type="button" class="gapit lift" data-act="gymlift" data-arg="${esc(x.ex)}|${today}"><span class="info"><span class="name">${esc(liftOf(x.ex).name)}</span><span class="sub">${esc(setsTxt(x))}</span></span>${cmp(x)}</button>`).join('')}</div>` : ''}
-        ${todo.length ? `<p class="soft">${done.length ? 'Il reste, comme' : 'Refaire la séance'} ${daysBetween(ref, today) === 1 ? 'd’hier' : (done.length ? '' : 'du ') + esc(dayLabel(ref).toLowerCase())} :</p><div class="chips">${todo.map(x => `<button type="button" class="chip" data-act="gymlift" data-arg="${esc(x.ex)}|${today}">${esc(liftOf(x.ex).name)}</button>`).join('')}</div>` : !done.length ? '<p class="soft">Choisis un exercice, note tes séries : la prochaine fois tout est déjà rempli.</p>' : ''}
+        ${todo.length ? `<p class="soft">${done.length ? 'Il reste, comme' : 'Refaire la séance'} ${daysBetween(ref, today) === 1 ? 'd’hier' : (done.length ? '' : 'du ') + esc(dayLabel(ref).toLowerCase())} :</p><div class="chips">${todo.map(x => `<button type="button" class="chip do" data-act="gymlift" data-arg="${esc(x.ex)}|${today}">${ico('plus', 14)}${esc(liftOf(x.ex).name)}</button>`).join('')}</div>` : !done.length ? '<p class="soft">Choisis un exercice, note tes séries : la prochaine fois tout est déjà rempli.</p>' : ''}
         <button class="btn ${done.length || todo.length ? '' : 'primary'}" data-act="gympick">${ico('plus', 18)}${done.length || todo.length ? 'Autre exercice' : 'Noter un exercice'}</button>
         ${done.length && !counted ? `<button class="linkbtn" data-act="gymact">Compter cette séance dans tes calories</button>` : ''}
       </div>
@@ -1797,25 +1808,21 @@
         ${dayDefHtml(day, C, t)}
         ${activityCard(day, C)}
       </div>
-      ${gap}
-      ${estimateHtml(C, true)}
-      ${photoNudge()}
       <div class="actrow">
         <button class="cta" data-act="scan">${ico('scan', 22)}Scanner</button>
         <button class="sqbtn" data-act="search" aria-label="Rechercher">${ico('search', 22)}</button>
-        <button class="sqbtn" data-act="manual" aria-label="Ajout manuel">${ico('plus', 22)}</button>
+        <button class="sqbtn" data-act="manual" aria-label="Étiquette ou à la main">${ico('edit', 21)}</button>
       </div>
+      ${foods.length ? `<div class="quick scrollx" aria-label="Ajout rapide">${foods.map(f => `<button class="qk" data-act="food" data-arg="${esc(f.key)}">${f.fav ? '<i class="fstar">★</i>' : ''}<span class="name">${esc(f.name)}</span>${ico('plus', 15)}</button>`).join('')}<button class="qk all" data-act="gofoods">Tous</button></div>` : ''}
+      ${gap}
+      ${measureDue() ? estimateHtml(C, true) : ''}
       ${recap ? `<button class="tip" data-act="gocal" data-arg="${lastMon}"><span class="ico">${ico('cal', 20)}</span><span><b>Récap de ta semaine : ${esc(recap.v[1])}</b><span>Touche pour voir le détail et les actions</span></span></button>` : ''}
       ${sug && !(gap && sg.light) ? `<button class="tip" data-act="recipe" data-arg="${sug.r.id}|${sug.f}"><span class="ico">${ico('bulb', 20)}</span><span><b>Idée ${esc(sg.meal.label.toLowerCase())} : ${esc(sug.r.name)}</b><span>${fmt(sug.s.kcal)} kcal · ${fmt(sug.s.prot)} g prot. · ${sug.r.time} min</span></span></button>` : ''}
       <div class="sec"><h2>Journal</h2><span>${(() => { const q = dayQuality(day); return q ? `qualité <span class="qtxt ${q[0]}">${q[1]}</span>` : `${t.n} aliment${t.n > 1 ? 's' : ''}`; })()}</span></div>
       ${t.n ? `<div class="journal">${journalHtml(day, false)}</div>`
         : `<div class="empty">${C.hasTargets ? 'Rien pour l’instant : scanne ton premier aliment.' : 'Commence par ton profil (icône en haut à droite) et une mesure dans Progrès.'}</div>`}
-      <div class="sec"><h2>Ajout rapide</h2><button class="linkbtn" data-act="gofoods">Tous les aliments</button></div>
-      ${foods.length ? `<div class="quick">${foods.map(f => `
-        <button class="qk" data-act="food" data-arg="${esc(f.key)}">
-          <span class="info"><span class="name">${f.fav ? '★ ' : ''}${esc(f.name)}</span><span class="sub">${fmt(f.kcal)} kcal / ${per(f)}</span></span>
-          <span class="acc">${ico('plus', 18)}</span></button>`).join('')}</div>`
-        : '<div class="empty">Tes aliments scannés apparaîtront ici.</div>'}`;
+      ${measureDue() ? '' : estimateHtml(C, true)}
+      ${photoNudge()}`;
   }
 
   function renderCalendar(C) {
@@ -1852,25 +1859,20 @@
           <div class="stat"><b>${m && m.w != null ? fmt(m.w, 1) : '–'}</b><span>${m && m.waist != null ? `kg · ${fmt(m.waist, 1)} cm` : 'kg'}</span></div>
         </div>
         <div class="comment">${dayComment(calSel, C).map(p => `<p>${p}</p>`).join('')}</div>
-        ${t.n ? `<div class="journal">${journalHtml(calSel, true)}</div>` : ''}
+        ${t.n ? `<details class="inbox"><summary><b>Ce que tu as mangé</b><span class="muted">${t.n} aliment${t.n > 1 ? 's' : ''}</span><i class="chev">›</i></summary><div class="journal">${journalHtml(calSel, true)}</div></details>` : ''}
         <div class="grid2">
-          <button class="btn sm" data-act="openday" data-arg="${calSel}">${t.n ? 'Journal de ce jour' : 'Ajouter des repas'}</button>
+          <button class="btn sm" data-act="openday" data-arg="${calSel}">${t.n ? 'Ouvrir ce jour' : 'Ajouter des repas'}</button>
           <button class="btn sm" data-act="measure" data-arg="${calSel}">${m ? 'Modifier la mesure' : 'Ajouter une mesure'}</button>
         </div>
       </div>
       <div class="sec"><h2>Récaps de la semaine</h2></div>
-      ${weeks.map(w => `
-        <div class="card">
-          <div class="row"><h3>${shortDay(w.mon)} → ${shortDay(w.sun)}</h3><span class="badge ${w.done ? w.v[0] : 'gray'}">${w.done ? esc(w.v[1]) : 'En cours'}</span></div>
-          <div class="grid3">
-            <div class="stat"><b>${fmt(w.st.avgK)}</b><span>kcal / jour</span></div>
-            <div class="stat"><b class="green">${fmt(w.st.avgP)} g</b><span>prot. / jour</span></div>
-            <div class="stat"><b>${w.st.green}/${w.st.logged || 0}</b><span>jours cible</span></div>
-            ${w.wq ? `<div class="stat full"><span class="qb ${w.wq[0]}">Aliments : ${w.wq[1]}</span></div>` : ''}
-          </div>
-          <p class="soft" style="font-size:14px;line-height:1.55">${w.text}</p>
-          ${w.actions.length ? `<ul class="actions">${w.actions.map(a => `<li>${a}</li>`).join('')}</ul>` : ''}
-        </div>`).join('') || '<div class="empty">Pas encore de semaine à résumer.</div>'}`;
+      ${weeks.map((w, i) => `
+        <details class="card wk" ${i === 0 ? 'open' : ''}><summary>
+          <span class="info"><b>${spanDays(w.mon, w.sun)}</b><span class="sub">${w.st.logged ? `${fmt(w.st.avgK)} kcal · ${fmt(w.st.avgP)} g / jour` : 'rien noté'}</span></span>
+          <span class="badge ${w.done ? w.v[0] : 'gray'}">${w.done ? esc(w.v[1]) : 'En cours'}</span><i class="chev">›</i></summary>
+          <div class="wkin"><p class="soft" style="font-size:14px;line-height:1.55">${w.text}</p>
+          ${w.actions.length ? `<ul class="actions">${w.actions.map(a => `<li>${a}</li>`).join('')}</ul>` : ''}</div>
+        </details>`).join('') || '<div class="empty">Pas encore de semaine à résumer.</div>'}`;
   }
 
   // ---------- Meilleures heures pour manger ----------
@@ -2037,11 +2039,11 @@
           <button class="recipe" data-act="recipe" data-arg="${x.r.id}|${x.f}">
             <span class="name">${esc(x.r.name)}</span>
             ${x.like.length ? `<span class="like">Tu manges souvent : ${esc(x.like.join(', '))}</span>` : ''}
-            <span class="meta"><b>${fmt(x.s.kcal)} kcal</b><span class="p">${fmt(x.s.prot)} g prot.</span><span>${x.r.time} min</span><span>${LEVEL_NAME[x.r.level]}</span><span>~${eur(x.s.cost)}</span>${x.f !== 1 ? `<span>×${fmt(x.f, 2)} portion</span>` : ''}</span>
+            <span class="meta"><b>${fmt(x.s.kcal)} kcal</b><span class="p">${fmt(x.s.prot)} g prot.</span><span>${x.r.time} min</span>${S.coachLevel === 'tous' || !S.coachLevel ? `<span>${LEVEL_NAME[x.r.level]}</span>` : ''}<span>~${eur(x.s.cost)}</span>${x.f !== 1 ? `<span>${fmt(x.f, 2).replace(/0$/, '')} part</span>` : ''}</span>
           </button>`).join('')}</div>
         <button class="btn sm ghost" data-act="moreideas">Autres idées</button>
       </div>
-      <button class="tip" data-act="fridge"><span class="ico">${ico('box', 20)}</span><span><b>Qu'est-ce que je peux faire avec ce que j'ai ?</b><span>${(S.fridge || []).length ? `${S.fridge.length} ingrédient${S.fridge.length > 1 ? 's' : ''} dans ton frigo · ${fridgeMatches('tous').filter(x => !x.miss.length).length} plat(s) faisable(s) direct` : 'Coche ce que tu as dans ton frigo et tes placards'}</span></span></button>
+      <button class="tip" data-act="fridge"><span class="ico">${ico('box', 20)}</span><span><b>Qu'est-ce que je peux faire avec ce que j'ai ?</b><span>${(S.fridge || []).length ? `${S.fridge.length} ingrédient${S.fridge.length > 1 ? 's' : ''} dans ton frigo · ${(n => n ? `${n} plat${n > 1 ? 's' : ''} prêt${n > 1 ? 's' : ''} à faire` : 'touche pour voir les plats')(fridgeMatches('tous').filter(x => !x.miss.length).length)}` : 'Coche ce que tu as dans ton frigo et tes placards'}</span></span></button>
       <div class="sec"><h2>Ce que je te conseille</h2></div>
       <div class="card">${ins.map(([k, t, p]) => `<div class="insight"><span class="ico ${k}">${ico(icoFor[k], 18)}</span><div><b>${t}</b><p>${p}</p></div></div>`).join('')}</div>
       <div class="sec"><h2>Bouger aujourd'hui</h2></div>
@@ -2071,7 +2073,7 @@
     return renderPlats();
   }
   function wizHead(i, title, sub) {
-    return `<div class="vhead"><div style="display:flex;align-items:center;gap:6px;min-width:0">${i > 0 || S.shop.plan ? `<button class="iconbtn back" data-act="wizback" aria-label="Retour">‹</button>` : ''}<div><div class="title">Courses</div><div class="subtitle">Question ${i + 1} sur 4</div></div></div><button class="sqbtn" data-act="shopsettings" aria-label="Réglages">⚙️</button></div>
+    return `<div class="vhead"><div style="display:flex;align-items:center;gap:6px;min-width:0">${i > 0 || S.shop.plan ? `<button class="iconbtn back" data-act="wizback" aria-label="Retour">‹</button>` : ''}<div><div class="title">Courses</div><div class="subtitle">Question ${i + 1} sur 4</div></div></div><button class="sqbtn" data-act="shopsettings" aria-label="Réglages des courses">${ico('gear', 20)}</button></div>
       <div class="wizdots">${WIZ.map((_, j) => `<i class="${j < i ? 'done' : j === i ? 'on' : ''}"></i>`).join('')}</div>
       <div class="wizq"><h2>${title}</h2>${sub ? `<p class="soft">${sub}</p>` : ''}</div>`;
   }
@@ -2083,7 +2085,7 @@
         <div class="wizopts grid3">${[3, 5, 7, 10, 14].map(d => `<button class="wopt ${sh.days === d && !wizCustom ? 'on' : ''}" data-act="wdays" data-arg="${d}"><b>${d}</b><span>jours</span></button>`).join('')}
           <button class="wopt ${wizCustom ? 'on' : ''}" data-act="wcustom"><b>…</b><span>autre</span></button></div>
         ${wizCustom ? `<form class="card wother" id="wDaysForm"><label class="f">Nombre de jours<input id="wDays" type="number" step="any" inputmode="numeric" min="1" max="60" value="${esc(sh.days)}"></label><button class="btn primary">Valider</button></form>` : ''}
-        <p class="hint">${sh.meals} repas par jour · ${sh.levels.map(l => LEVEL_NAME[l]).join(' + ')}${sh.halal ? ' · halal' : porkOk() ? ' · avec porc' : ' · sans porc'} — modifiable avec ⚙️</p>`;
+        <p class="hint">${sh.meals} repas par jour · ${sh.levels.map(l => LEVEL_NAME[l]).join(' + ')}${sh.halal ? ' · halal' : porkOk() ? ' · avec porc' : ' · sans porc'}. Modifiable avec le bouton réglages.</p>`;
     } else if (k === 'goal') {
       const mine = GOAL();
       h = wizHead(i, 'Quel objectif pour ces courses ?', 'Ça change seulement ce menu, pas ton profil.') + `
@@ -2130,23 +2132,23 @@
     const last = (sh.hist || []).slice(-1)[0];
     $('#view-shop').innerHTML = `
       <div class="vhead"><div><div class="title">Courses</div><div class="subtitle">${plan.days.length} jour${plan.days.length > 1 ? 's' : ''} · ${GOALS[PG()]} · ${esc(stName(st))}</div></div>
-        <div style="display:flex;gap:8px"><button class="sqbtn" data-act="shopshare" aria-label="Partager">${ico('share', 20)}</button><button class="sqbtn" data-act="shopsettings" aria-label="Réglages">⚙️</button></div></div>
+        <div style="display:flex;gap:8px"><button class="sqbtn" data-act="shopshare" aria-label="Partager">${ico('share', 20)}</button><button class="sqbtn" data-act="shopsettings" aria-label="Réglages des courses">${ico('gear', 20)}</button></div></div>
       <div class="card">
         <div class="kp"><div><b>${eur(costs.perStore[st].total)}</b><span>estimé chez ${esc(stName(st))}</span></div><div><b>${sh.budget ? eur(sh.budget) : '–'}</b><span>budget</span></div><div><b>${fmt(kp.p)} g</b><span>prot./jour · ${fmt(kp.k)} kcal</span></div></div>
         ${b && last ? `<p class="soft" style="margin:0">${ico('check', 14)} Courses du ${esc(shortDate(last.d))} : <b>${eur(last.total)}</b> chez ${esc(last.store)} pour ${last.days} jours${last.miss ? ` · ${last.miss} article${last.miss > 1 ? 's' : ''} manquant${last.miss > 1 ? 's' : ''}` : ''}.</p>` : ''}
         <div class="grid2"><button class="btn sm" data-act="reroll">↻ Autres plats</button><button class="btn sm" data-act="shopnew">Nouvelles courses</button></div>
       </div>
+      <button class="cta" data-act="runstart">${ico('cart', 22)}${sh.run ? 'Reprendre les courses' : 'Démarrer les courses'}</button>
       <div class="list">${plan.days.map((d, di) => { const tt = kp.days[di]; return `
-        <div class="sec"><h2 style="text-transform:capitalize">${esc(shortDay(dayKeys[di]))}</h2><span>${fmt(tt.k)} kcal · ${fmt(tt.p)} g</span></div>
+        <div class="sec"><h2 class="cap1">${esc(shortDay(dayKeys[di]))}</h2><span>${fmt(tt.k)} kcal · ${fmt(tt.p)} g</span></div>
         ${d.map((m, mi) => { const r = RBY[m.id], s = scaled(r, m.f), miss = dishState(r); return `
           <div class="dish ${miss ? (miss.length ? 'warn' : 'ok') : ''}">
             <div class="pmh"><em>${m.label}${m.extra ? ' · en plus' : ''}</em>${miss ? `<span class="dst">${miss.length ? `⚠ manque ${esc(miss.map(id => ING[id].name.toLowerCase().replace(/ \(.*\)/, '')).join(', '))}` : '✓ tu as tout'}</span>` : ''}
-              <span class="pma"><button class="iconbtn ${m.lock ? 'on' : ''}" data-act="lockmeal" data-arg="${di}|${mi}" aria-label="Garder ce plat">${m.lock ? '🔒' : '🔓'}</button><button class="iconbtn" data-act="swapmeal" data-arg="${di}|${mi}" aria-label="Changer de plat">↻</button></span></div>
+              <span class="pma"><button class="iconbtn ${m.lock ? 'on' : ''}" data-act="lockmeal" data-arg="${di}|${mi}" aria-label="Garder ce plat">${ico(m.lock ? 'lock' : 'unlock', 17)}</button><button class="iconbtn" data-act="swapmeal" data-arg="${di}|${mi}" aria-label="Changer de plat">↻</button></span></div>
             <button class="pmb" data-act="recipe" data-arg="${r.id}|${m.f}"><span class="n">${esc(r.name)}</span><span class="k">${fmt(s.kcal)} kcal · ${fmt(s.prot)} g prot. · ${r.time} min · ~${eur(s.cost)}</span></button>
             <details class="dishing"><summary>Ingrédients</summary>
               ${Object.entries(r.ing).map(([id, g]) => { const pr = priceFor(id, st), bs = b?.[id]; return `<button class="ingrow" data-act="price" data-arg="${id}|${st}"><span>${bs === 'skip' ? '⚠ ' : bs ? '✓ ' : ''}${esc(ingName(id))}</span><span>${gramsLabel(id, g * m.f)}</span><span class="pp">${eur(pr.p)}/${packLabel(id)}${pr.src === 'perso' ? ' ✎' : ''}</span>${bestHtml(bestElsewhere(id, st), 'pp')}</button>`; }).join('')}
             </details></div>`; }).join('')}`; }).join('')}</div>
-      <button class="cta" data-act="runstart">${ico('cart', 22)}${sh.run ? 'Reprendre les courses' : 'Démarrer les courses'}</button>
       <button class="btn" data-act="trends">${ico('up', 18)}Mes courses & tendances</button>`;
     loadRealPrices(Object.keys(planNeeds(plan)));
   }
@@ -2217,8 +2219,8 @@
       ${it.prod ? `<div class="verdict ${it.v}"><b>${esc(it.prod)}</b><span>${esc(it.vt || '')}</span></div>` : ''}
       <button class="cta" id="riScan">${ico('scan', 22)}${it.prod ? 'Scanner un autre produit' : 'Scanner le produit'}</button>
       <form id="riPriceForm" class="qty"><label class="f">Prix payé (€)${l.packs > 1 ? ` <span class="muted">pour ${l.packs} paquets</span>` : ''}<input id="riPrice" type="number" inputmode="decimal" step="0.01" min="0" value="${it.price ?? ''}" placeholder="${fmt(l.cost, 2)}"></label>
-        <label class="btn" style="height:52px;align-self:end">📸<input type="file" accept="image/*" capture="environment" id="riPhoto" hidden></label></form>
-      <p class="hint" id="riOcr" style="margin:-6px 0 0">📸 : prends l’étiquette du rayon en photo, je lis le prix.</p>
+        <label class="btn" style="height:52px;align-self:end" aria-label="Photo du prix">${ico('cam', 20)}<input type="file" accept="image/*" capture="environment" id="riPhoto" hidden></label></form>
+      <p class="hint" id="riOcr" style="margin:-6px 0 0">Appareil photo : prends l’étiquette du rayon en photo, je lis le prix.</p>
       <button class="btn primary" id="riOk">${ico('check', 18)}Je le prends</button>
       <div class="grid2"><button class="btn" id="riSkip">Pas trouvé · passer</button><button class="btn" id="riRepl">Remplacer…</button></div>
       <div id="riRepls"></div>`);
@@ -2314,12 +2316,12 @@
     const unitLine = f => { const u = U(f); return f.base !== 'g' ? `${fmt(f.kcal)} kcal / portion` : f.pieceW ? `1 pièce = ${fmt(f.pieceW, 1)} ${u}` : f.slice ? `1 tranche = ${fmt(f.slice, 1)} ${u}` : f.tsp ? `1 c. à café = ${fmt(f.tsp, 1)} ${u}` : f.serving ? `1 portion = ${fmt(f.serving)} ${u}` : `${fmt(f.prot, 1)} g prot. / 100 ${u}`; };
     const row = f => { const a = analyze(f), pr = [...(f.prices || [])].sort((x, y) => x.price - y.price);
       return `<button class="frow" data-act="food" data-arg="${esc(f.key)}">${thumb(f)}
-        <span class="info"><span class="name">${f.fav ? '★ ' : ''}${esc(f.name)}</span><span class="sub">${esc([f.brand, unitLine(f)].filter(Boolean).join(' · '))}</span>
+        <span class="info"><span class="name">${f.fav ? '<i class="fstar">★</i> ' : ''}${esc(f.name)}</span><span class="sub">${esc([f.brand, unitLine(f)].filter(Boolean).join(' · '))}</span>
           ${pr.length ? `<span class="pr">${pr.length > 1 ? 'dès ' : ''}${eur(pr[0].price)} · ${esc(pr[0].store)}${pr.length > 1 ? ` · ${pr.length} magasins` : ''}</span>` : ''}</span>
         <span class="side">${a ? `<span class="qb ${a.verdict[0]}">${a.verdict[1]}</span>` : ''}<span class="k">${fmt(f.kcal)} kcal${f.base === 'g' ? '' : '/p.'}</span></span></button>`; };
     const tile = f => { const a = analyze(f);
       return `<button class="fcard" data-act="food" data-arg="${esc(f.key)}">${thumb(f, true)}
-        <span class="name">${f.fav ? '★ ' : ''}${esc(f.name)}</span>
+        <span class="name">${f.fav ? '<i class="fstar">★</i> ' : ''}${esc(f.name)}</span>
         <span class="sub">${fmt(f.kcal)} kcal${f.base === 'g' ? `<br>${fmt(f.prot, 1)} g prot.` : '/p.'}</span>
         ${a ? `<span class="qb ${a.verdict[0]}">${a.verdict[1]}</span>` : ''}</button>`; };
     const foodsHtml = fs => grid ? `<div class="fgrid">${fs.map(tile).join('')}</div>` : `<div class="fgroup">${fs.map(row).join('')}</div>`;
@@ -2342,7 +2344,7 @@
       const svg = (d, s) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
       body = !all.length ? `<div class="empty">Scanne ou ajoute un aliment : il apparaîtra ici.</div>`
         : grid ? `<div class="catgrid">${cats.map(([c, l, n]) => { const [d, col] = icoOf(c); return `<button class="cattile" data-act="foodcat" data-arg="${c}" style="--cc:${col}"><span class="ci">${svg(d, 26)}</span><span class="cl">${esc(l)}</span><span class="cn">${n} aliment${n > 1 ? 's' : ''}</span></button>`; }).join('')}</div>`
-        : `<div class="fgroup">${cats.map(([c, l, n]) => { const [d, col] = icoOf(c); return `<button class="frow" data-act="foodcat" data-arg="${c}"><span class="thumb ph" style="color:${col};background:${col}1f">${svg(d, 22)}</span><span class="info"><span class="name">${esc(l)}</span><span class="sub">${n} aliment${n > 1 ? 's' : ''}</span></span><span class="side"><span class="k">›</span></span></button>`; }).join('')}</div>`;
+        : `<div class="fgroup">${cats.map(([c, l, n]) => { const [d, col] = icoOf(c); return `<button class="frow" data-act="foodcat" data-arg="${c}"><span class="thumb ph" style="--ic:${col}">${svg(d, 22)}</span><span class="info"><span class="name">${esc(l)}</span><span class="sub">${n} aliment${n > 1 ? 's' : ''}</span></span><span class="side"><span class="k">›</span></span></button>`; }).join('')}</div>`;
     } else {
       let list = qw.length ? all.filter(f => foodRel(f, qs) > 0) : all;
       if (!qw.length && foodCat === 'fav') list = list.filter(f => f.fav);
@@ -2625,7 +2627,7 @@
   function renderPhotos() {
     const today = todayKey(), tp = S.photos[today] || {}, days = photoDays();
     const slot = kind => `<button class="pslot ${tp[kind] ? '' : 'empty'}" data-act="pcap" data-arg="${kind}">
-        ${tp[kind] ? `<img data-pk="${today}|${kind}" alt="">` : ''}<span>${tp[kind] ? `✓ ${PKINDS[kind]} · ${hhmm(tp[kind])}` : '📷 ' + PKINDS[kind]}</span></button>`;
+        ${tp[kind] ? `<img data-pk="${today}|${kind}" alt="">` : ''}<span>${tp[kind] ? `✓ ${PKINDS[kind]} · ${hhmm(tp[kind])}` : ico('cam', 16) + PKINDS[kind]}</span></button>`;
     const byMonth = {};
     [...days].reverse().forEach(d => { const x = parseKey(d), k = MONTHS[x.getMonth()] + ' ' + x.getFullYear(); (byMonth[k] = byMonth[k] || []).push(d); });
     const L0 = days.length ? latest(days[0]) : null, L1 = days.length ? latest(days[days.length - 1]) : null;
@@ -2659,9 +2661,7 @@
   function photoNudge() {
     const today = todayKey(), h = new Date().getHours(), tp = S.photos[today] || {};
     if (day !== today || h < 18 || (tp.front && tp.side) || S.photoSkip === today) return '';
-    return `<div class="card act ask"><div class="row"><h3>Photo du soir 📸</h3><span class="muted">face + côté</span></div>
-      <p class="soft">30 secondes pour voir ton corps changer semaine après semaine, même quand la balance bouge peu.</p>
-      <div class="grid2"><button class="btn ghost sm" data-act="pskip">Pas ce soir</button><button class="btn primary sm" data-act="pcap" data-arg="${tp.front ? 'side' : 'front'}">Prendre</button></div></div>`;
+    return `<div class="tiprow"><button class="tip" data-act="pcap" data-arg="${tp.front ? 'side' : 'front'}"><span class="ico">${ico('cam', 20)}</span><span><b>Photo du soir</b><span>${tp.front ? 'il manque le côté' : tp.side ? 'il manque la face' : 'face + côté, 30 secondes'}</span></span></button><button class="skip" data-act="pskip" aria-label="Pas ce soir">${ico('close', 16)}</button></div>`;
   }
   let pcam = null;
   function stopPcam() { if (pcam) { clearInterval(pcam.tick); pcam.stream?.getTracks().forEach(t => t.stop()); pcam = null; } }
@@ -2674,11 +2674,11 @@
       <div class="pcam" id="pcamBox"><video id="pVideo" playsinline muted autoplay></video>${ghostK ? `<img id="pGhost" data-pk="${ghostK}" alt="">` : ''}<div class="pguide ${kind}"></div><div class="pcount" id="pCount"></div></div>
       <p class="hint" id="pMsg">${kind === 'front' ? 'De face, bras légèrement écartés, tout le corps dans le cadre.' : 'De profil, bras le long du corps ou croisés devant.'}${ghostK ? ' La silhouette transparente = ta dernière photo, aligne-toi dessus.' : ''}</p>
       <div class="grid3">
-        <button class="btn sm" type="button" id="pFlip">🔄 Caméra</button>
-        <button class="btn sm" type="button" id="pTimer">⏱ ${timer ? timer + ' s' : 'Off'}</button>
-        <button class="btn sm" type="button" id="pGhostBtn" ${ghostK ? '' : 'disabled'}>👻 Calque</button>
+        <button class="btn sm" type="button" id="pFlip">${ico('flip', 16)}Caméra</button>
+        <button class="btn sm" type="button" id="pTimer">${ico('clock', 16)}<span>${timer ? timer + ' s' : 'Sans'}</span></button>
+        <button class="btn sm" type="button" id="pGhostBtn" ${ghostK ? '' : 'disabled'}>${ico('layers', 16)}Calque</button>
       </div>
-      <button class="cta" type="button" id="pShoot">📸 Prendre la photo</button>
+      <button class="cta" type="button" id="pShoot">${ico('cam', 20)}Prendre la photo</button>
       <label class="btn ghost"><input type="file" accept="image/*" capture="${facing === 'user' ? 'user' : 'environment'}" id="pFile" hidden>Utiliser l’appareil photo du téléphone / une photo</label>`, stopPcam);
     $('#sheet').classList.add('tall');
     hydratePhotos($('#pcamBox'));
@@ -2715,7 +2715,7 @@
       if (pcam) pcam.tick = t;
     };
     $('#pFlip').onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; S.photoFacing = facing; save(); start(); };
-    $('#pTimer').onclick = () => { timer = { 0: 3, 3: 10, 10: 0 }[timer]; S.photoTimer = timer; save(); $('#pTimer').textContent = '⏱ ' + (timer ? timer + ' s' : 'Off'); };
+    $('#pTimer').onclick = () => { timer = { 0: 3, 3: 10, 10: 0 }[timer]; S.photoTimer = timer; save(); $('#pTimer span').textContent = timer ? timer + ' s' : 'Sans'; };
     $('#pGhostBtn').onclick = () => { ghost = !ghost; $('#pGhost')?.classList.toggle('off', !ghost); };
     $('#pKind').onclick = e => { const b = e.target.closest('[data-k]'); if (b && b.dataset.k !== kind) openPhotoCam(b.dataset.k, d); };
     $('#pFile').onchange = async e => { const f = e.target.files[0]; if (f) finish(await fileToPhoto(f).catch(() => null)); };
@@ -2800,20 +2800,25 @@
   function renderProfile(C) {
     const p = profDraft || S.profile;
     if (profDraft) C = compute(profDraft);
+    const profOk = !!(p.age && p.height && (p._w ?? latest().w));
     const segBtns = (act, cur, opts) => opts.map(([v, l, s]) => `<button type="button" class="${String(cur) === String(v) ? 'on' : ''}" data-act="${act}" data-arg="${v}">${l}${s ? `<small>${s}</small>` : ''}</button>`).join('');
     $('#view-profile').innerHTML = `
       <div><div class="title">Profil</div><div class="subtitle">Tes cibles se recalculent à chaque mesure</div></div>
       <div class="card hero">
         ${C.kcalAuto ? `<div class="grid2">
           <div><div class="sora acc" style="font-size:30px;font-weight:800">${fmt(C.kcal)}</div><div class="soft">kcal / jour${S.override.kcal ? ' (manuel)' : ''}</div></div>
-          <div><div class="sora green" style="font-size:30px;font-weight:800">${fmt(C.prot)} g</div><div class="soft">protéines / jour${S.override.prot ? ' (manuel)' : ''}${C.Pmin < C.P ? ` · min ${fmt(C.Pmin)} g` : ''}</div></div>
+          <div><div class="sora green" style="font-size:30px;font-weight:800">${fmt(C.prot)} g</div><div class="soft">protéines / jour${S.override.prot ? ' (manuel)' : ''}</div>${C.Pmin < C.P ? `<div class="muted">${fmt(C.Pmin)} g minimum</div>` : ''}</div>
           <div><b style="font-size:17px">${fmt(C.tdee)}</b><div class="soft">maintenance estimée</div></div>
           <div><b style="font-size:17px">${C.deficit > 0 ? '−' + fmt(C.deficit) : C.deficit < 0 ? '+' + fmt(-C.deficit) : '0'}</b><div class="soft">${C.deficit > 0 ? 'déficit' : C.deficit < 0 ? 'surplus' : 'écart'} / jour</div></div></div>
-          ${C.goal === 'seche' && !C.lbm ? '<p class="warnline">📏 En sèche, ton % de gras sert à calculer tes calories et tes protéines. Ajoute tour de taille et tour de cou dans Progrès : en attendant, c’est une estimation selon ton poids.</p>' : ''}
+          ${C.goal === 'seche' && !C.lbm ? '<p class="warnline">En sèche, ton % de gras sert à calculer tes calories et tes protéines. Ajoute tour de taille et tour de cou dans Progrès : en attendant, c’est une estimation selon ton poids.</p>' : ''}
           <p class="hint">${C.lbm ? 'Calories calculées avec ta masse maigre (% de gras). ' : C.goal !== 'seche' ? 'Calories calculées avec poids, taille et âge (ajoute ton % de gras pour affiner). ' : ''}${p.protLevel === 'modere' ? `Protéines : 1,6 g par kg de poids (modéré), assez pour la plupart des gens qui font de la muscu.${C.goal === 'maintien' ? ' Calories = ta maintenance.' : ''}` : C.goal === 'masse' ? `Protéines : ${C.lbm ? '2,2 g par kg de masse maigre' : '1,8 g par kg'}, pour construire du muscle. Surplus modéré pour limiter le gras.` : C.goal === 'maintien' ? `Protéines : ${C.lbm ? '2 g par kg de masse maigre' : '1,8 g par kg'}. Calories = ta maintenance.` : `Protéines : ${C.lbm ? '2,2 g par kg de masse maigre' : '1,8 g par kg (ajoute tes mensurations pour affiner)'}, pour garder tes muscles pendant la sèche.`}</p>`
         : '<p class="soft">Remplis âge, taille et poids juste en dessous pour voir ton bilan et calculer tes cibles.</p>'}
       </div>
-      ${bilanHtml(C, p)}
+      <div class="card"><h3>Apparence</h3>
+        <div class="seg modes" role="group" aria-label="Mode d’affichage">${[['night', 'Nuit', 'moon'], ['day', 'Jour', 'sun'], ['auto', 'Auto', 'phone']].map(([m, l, i]) => `<button type="button" class="${(S.mode || 'night') === m ? 'on' : ''}" data-act="thememode" data-arg="${m}" aria-pressed="${(S.mode || 'night') === m}">${ico(i, 17)}${l}</button>`).join('')}</div>
+        ${S.mode === 'auto' ? '<p class="hint">Auto suit le réglage clair ou sombre de ton téléphone.</p>' : ''}
+        <div class="themes" role="group" aria-label="Couleur de l’appli">${THEMES.map(([id, l]) => `<button type="button" class="${(S.theme || 'violet') === id ? 'on' : ''}" data-act="theme" data-arg="${id}" aria-pressed="${(S.theme || 'violet') === id}"><span class="tprev" data-theme="${id}" data-mode="${modeNow()}" aria-hidden="true"><i class="a"></i><span class="b"><i></i></span><span class="c"><i class="on"></i><i></i><i class="plus"></i><i></i><i></i></span></span>${l}</button>`).join('')}</div></div>
+      <details class="shopset" id="profBox" ${profDraft || !profOk ? 'open' : ''}><summary><span class="info"><b>Mes infos et mon objectif</b><span class="sub">${profOk ? `${p.sex === 'f' ? 'Femme' : 'Homme'} · ${fmt(p.age)} ans · ${fmt(p.height)} cm · ${{ seche: 'sèche', maintien: 'maintien', masse: 'prise de masse' }[p.goal || 'seche']}` : 'à remplir pour calculer tes cibles'}</span></span><span class="l">Modifier</span></summary>
       <form class="card" id="profileForm">
         <div class="f"><span class="soft">Sexe</span><div class="seg">${segBtns('psex', p.sex, [['m', 'Homme'], ['f', 'Femme']])}</div></div>
         <div class="grid3">
@@ -2834,7 +2839,7 @@
           : (p.goal || 'seche') === 'masse' ? `<div class="f"><span class="soft">Rythme de prise</span><div class="seg">${segBtns('pgrate', p.gainRate || 0.0025, [[0.0025, 'Lent', '+0,25 %/sem · peu de gras'], [0.005, 'Normal', '+0,5 %/sem']])}</div></div>` : ''}
         <div class="f"><span class="soft">Protéines</span><div class="seg">${segBtns('pprot', p.protLevel || 'standard', [['standard', 'Standard', C.lbm ? '2,2 g/kg maigre' : '1,8 g/kg'], ['modere', 'Modéré', '1,6 g/kg de poids']])}</div></div>
         <div class="grid2"><button class="btn ghost" type="button" data-act="discard">Annuler</button><button class="btn primary" type="submit">Enregistrer</button></div>
-      </form>
+      </form></details>
       <details class="shopset" ${S.override.kcal || S.override.prot ? 'open' : ''}><summary><span class="info"><b>Objectifs manuels</b><span class="sub">${S.override.kcal || S.override.prot ? `fixés : ${[S.override.kcal ? fmt(S.override.kcal) + ' kcal' : '', S.override.prot ? fmt(S.override.prot) + ' g' : ''].filter(Boolean).join(' · ')}` : 'calcul automatique'}</span></span><span class="l">Modifier</span></summary>
       <form class="card" id="overrideForm">
         <div class="grid2">
@@ -2844,10 +2849,9 @@
         <div class="grid2"><button class="btn ghost" type="button" data-act="discard">Annuler</button><button class="btn" type="submit">Appliquer</button></div>
         <p class="hint">Laisse vide pour le calcul automatique.</p>
       </form></details>
-      <div class="card"><b style="font-size:15px">Thème</b>
-        <div class="themes" role="group" aria-label="Couleur de l’appli">${THEMES.map(([id, l, c]) => `<button type="button" class="${(S.theme || 'violet') === id ? 'on' : ''}" data-act="theme" data-arg="${id}" aria-pressed="${(S.theme || 'violet') === id}"><span class="sw" style="background:${c}"></span>${l}</button>`).join('')}</div></div>
+      ${bilanHtml(C, p)}
       <div class="card sharecard"><label class="toggle"><input type="checkbox" id="shareToggle" ${S.share !== false ? 'checked' : ''}><span><b>Partager avec la communauté lightBODY</b><br><span class="muted">Les produits à code-barres que tu complètes (valeurs, portions, photo) et leurs prix vont dans la base commune. Jamais ton journal, ton poids ni tes photos de corps.</span></span></label></div>
-      <details class="shopset"><summary><span class="info"><b>Sauvegarde</b><span class="sub">tes données restent sur ce téléphone · version ${APP_VERSION}</span></span><span class="l">Ouvrir</span></summary>
+      <details class="shopset"><summary><span class="info"><b>Sauvegarde</b><span class="sub">sur ce téléphone · version ${APP_VERSION}</span></span><span class="l">Ouvrir</span></summary>
       <div class="card">
         <p class="hint">Exporte régulièrement une sauvegarde (les photos n’y sont pas).</p>
         <div class="grid2"><button class="btn" data-act="export">Exporter</button><label class="btn">Importer<input type="file" accept="application/json,.json" id="importFile" hidden></label></div>
@@ -2882,7 +2886,7 @@
       ${smooth ? vs.map((v, i) => `<circle cx="${X(t[i])}" cy="${Y(v)}" r="2.5" fill="currentColor" style="color:var(--muted)" opacity=".6"/>`).join('') : ''}
       <path class="${fr ? 'cdraw' : ''}" pathLength="1" d="${line}" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
       ${pts.length > 1 ? vs.map((v, i) => `<circle class="${fr ? 'cdot' : ''}" style="animation-delay:${(.3 + i / Math.max(1, vs.length - 1) * .9).toFixed(2)}s" cx="${X(t[i])}" cy="${Y(v)}" r="3.5" fill="currentColor"/>`).join('') : ''}
-      ${est ? `<path class="${fr ? 'cest' : ''}" d="M${X(te[0]).toFixed(1)},${Y(est[0].v).toFixed(1)}L${X(te[1]).toFixed(1)},${Y(est[1].v).toFixed(1)}" stroke="#5ee3a1" stroke-width="2" stroke-dasharray="5 5" fill="none"/><circle class="${fr ? 'cdot' : ''}" style="animation-delay:1.6s" cx="${X(te[1])}" cy="${Y(est[1].v)}" r="4" fill="none" stroke="#5ee3a1" stroke-width="2"/>` : ''}
+      ${est ? `<path class="${fr ? 'cest' : ''}" d="M${X(te[0]).toFixed(1)},${Y(est[0].v).toFixed(1)}L${X(te[1]).toFixed(1)},${Y(est[1].v).toFixed(1)}" style="stroke:var(--green)" stroke-width="2" stroke-dasharray="5 5" fill="none"/><circle class="${fr ? 'cdot' : ''}" style="animation-delay:1.6s;stroke:var(--green)" cx="${X(te[1])}" cy="${Y(est[1].v)}" r="4" fill="none" stroke-width="2"/>` : ''}
       <circle cx="${X(t[t.length - 1])}" cy="${Y(main[main.length - 1])}" r="4.5" fill="currentColor" style="stroke:var(--card)" stroke-width="2"/>
       <text x="${padL}" y="${H - 4}" fill="currentColor" style="color:var(--muted)" font-size="11">${dl(pts[0].d)}</text>
       <text x="${W - padR}" y="${H - 4}" fill="currentColor" style="color:var(--muted)" font-size="11" text-anchor="end">${est ? `estimé auj. ${fmt(est[1].v, 1)} ${unit}` : `${dl(pts[pts.length - 1].d)} · ${fmt(main[main.length - 1], 1)} ${unit}`}</text></svg>`;
@@ -2894,11 +2898,16 @@
   let pressing = false;
   document.addEventListener('pointerdown', e => { pressing = !!e.target.closest?.('button'); }, true);
   ['pointerup', 'pointercancel'].forEach(t => document.addEventListener(t, () => setTimeout(() => { pressing = false; }, 0), true));
+  // Changement de couleurs en fondu (tout l'écran d'un coup, barre du bas comprise)
+  function switchLook() {
+    save(); const run = () => { applyTheme(); const y = window.scrollY; render(); window.scrollTo(0, y); };
+    if (document.startViewTransition && !RM()) document.startViewTransition(run).ready.catch(() => {}); else run();
+  }
   const ACT = {
     scan: () => { stockMode = false; scanHook = null; openScanner(); }, search: () => { stockMode = false; openSearch(); }, manual: () => { stockMode = false; manualForm({}); },
     scanstock: () => { stockMode = true; scanHook = null; openScanner(); }, searchstock: () => { stockMode = true; openSearch(); }, manualstock: () => { stockMode = true; manualForm({}); },
     measure: k => openMeasure(k),
-    theme: id => { S.theme = id; save(); applyTheme(id); const y = window.scrollY; render(); window.scrollTo(0, y); },
+    theme: id => { S.theme = id; switchLook(); }, thememode: m => { S.mode = m; switchLook(); },
     bilan: d => { const b = (S.bilans || []).find(x => x.d === d); if (b) openBilan(b); },
     progtab: v => { progTab = v; render(); },
     foodsort: v => { foodSort = v; render(); },
@@ -2929,7 +2938,7 @@
     openday: k => { day = k; go('today'); },
     level: v => { S.coachLevel = v; coachOffset = 0; save(); render(); },
     moreideas: () => { coachOffset++; render(); },
-    reroll: () => { S.shop.seed++; buildPlan(); render(); toast('Nouveau menu (plats 🔒 gardés)'); },
+    reroll: () => { S.shop.seed++; buildPlan(); render(); toast('Nouveau menu (plats verrouillés gardés)'); },
     wdays: v => { S.shop.days = Number(v); tierCache = null; wizNext(); },
     wcustom: () => { wizCustom = true; render(); setTimeout(() => document.querySelector('.wother input')?.focus(), 80); },
     wgoal: v => { S.shop.goal = v; tierCache = null; wizNext(); },
@@ -3138,16 +3147,15 @@
       <div><h3>${first ? 'Mesure de départ' : m.d ? `Mesure du ${esc(longDay(k))}` : 'Mesure de la semaine'}</h3><p class="soft">${GOAL() === 'seche' ? 'Poids, tour de taille et tour de cou : ils donnent ton % de gras.' : 'Ton poids suffit. Le tour de taille est conseillé pour surveiller le gras.'}</p></div>
       <form id="mEdit" class="grid2" style="gap:12px">
         <label class="f">Poids (kg)<input id="xW" type="number" step="any" inputmode="decimal" value="${m.w ?? ''}"></label>
-        <label class="f">Masse grasse (%) <span class="muted">optionnel</span><input id="xBf" type="number" step="any" inputmode="decimal" min="3" max="60" value="${m.bf ?? ''}" placeholder="si tu la connais"></label>
+        <label class="f">Masse grasse (%)<input id="xBf" type="number" step="any" inputmode="decimal" min="3" max="60" value="${m.bf ?? ''}" placeholder="optionnel"></label>
         <label class="f">Tour de taille (cm)<input id="xWaist" type="number" step="any" inputmode="decimal" value="${m.waist ?? ''}"></label>
         <label class="f">Tour de cou (cm)<input id="xNeck" type="number" step="any" inputmode="decimal" value="${m.neck ?? ''}" placeholder="${latest().neck != null ? fmt(latest().neck, 1) : ''}"></label>
         ${f ? `<label class="f">Tour de hanches (cm)<input id="xHip" type="number" step="any" inputmode="decimal" value="${m.hip ?? ''}"></label><span></span>` : ''}
-        <button class="btn primary full" type="submit">Enregistrer</button>
       </form>
       <p class="hint" id="xEst" hidden></p>
       <p class="hint">Tu connais ta masse grasse (balance à impédance, DEXA, pince…) ? Mets-la : le tour de taille et le tour de cou deviennent optionnels. Prends toujours la même méthode d’une semaine à l’autre.</p>
       <p class="hint">Le matin, à jeun. Tour de taille : au nombril, ventre relâché. Tour de cou : juste sous la pomme d’Adam.${f ? ' Hanches : à l’endroit le plus large.' : ''}</p>
-      <div class="grid2"><button class="btn ghost" type="button" data-close>Annuler</button>${m.d ? `<button class="btn danger" id="xDel">${ico('trash')}Supprimer</button>` : ''}</div>`);
+      <div class="sheetfoot">${m.d ? `<button class="btn danger" type="button" id="xDel" aria-label="Supprimer cette mesure">${ico('trash')}</button>` : '<button class="btn ghost" type="button" data-close>Annuler</button>'}<button class="btn primary" type="submit" form="mEdit" style="flex:1">Enregistrer</button></div>`);
     const prevL = latest(addDays(k, -1)), P = S.profile; let confirmW = false;
     const estW = () => { const bf = num($('#xBf').value), neck = num($('#xNeck').value) ?? prevL.neck, hip = ($('#xHip') ? num($('#xHip').value) : null) ?? prevL.hip;
       return bf != null && num($('#xWaist').value) == null ? { w: waistFromBf(P.sex, P.height, bf, neck, hip), neck, hip } : null; };
@@ -3188,9 +3196,8 @@
         <label class="f">Protéines (g)<input id="eProt" type="number" inputmode="decimal" step="any" value="${e.prot}"></label>
         <label class="f">Heure<input id="eTime" type="time" value="${esc(e.time || nowHM())}"></label>
         <label class="f">Jour<input id="eDay" type="date" value="${k}" max="${todayKey()}"></label>
-        <button class="btn primary full" type="submit">Enregistrer</button>
       </form>
-      <div class="grid2"><button class="btn ghost" type="button" data-close>Annuler</button><button class="btn danger" id="eDel">${ico('trash')}Supprimer</button></div>`);
+      <div class="sheetfoot"><button class="btn danger" type="button" id="eDel" aria-label="Supprimer du journal">${ico('trash')}</button><button class="btn primary" type="submit" form="entryForm" style="flex:1">Enregistrer</button></div>`);
     $('#eQty')?.addEventListener('click', () => food ? openFood(food, { k, e }) : openRecipe(rec.id, e.f || 1, { k, e }));
     $('#entryForm').addEventListener('submit', ev => {
       ev.preventDefault(); ev.stopPropagation();
@@ -3304,7 +3311,7 @@
         <button class="btn primary" type="submit" style="height:52px">OK</button></form>
       <div class="grid2"><button class="btn ghost" type="button" data-close>Annuler</button>${S.prices[id]?.[storeId] ? '<button class="btn danger" id="pDel">Supprimer mon prix</button>' : ''}</div>
       <button class="btn ghost" type="button" id="pUn">${S.shop.unavail?.[storeId]?.[id] ? '✓ Remettre comme dispo chez ' + st.name : '❌ Pas dispo chez ' + st.name}</button>
-      <button class="btn ghost" type="button" id="pBan">🚫 Je n’en veux pas dans mes menus</button>`);
+      <button class="btn ghost" type="button" id="pBan">Je n’en veux pas dans mes menus</button>`);
     $('#pUn').addEventListener('click', () => { const u = S.shop.unavail = S.shop.unavail || {}; u[storeId] = u[storeId] || {};
       if (u[storeId][id]) delete u[storeId][id]; else u[storeId][id] = 1;
       save(); closeSheet(); render(); toast(u[storeId][id] ? `Noté : je t’indique où le trouver ailleurs` : `${x.name} remis chez ${st.name}`); });
@@ -3334,7 +3341,7 @@
         <button class="iconbtn" type="button" data-mpedit="${esc(x.store)}" aria-label="Modifier ce prix">${ico('edit', 16)}</button>
         <button class="iconbtn" type="button" data-mpdel="${esc(x.store)}" aria-label="Supprimer">${ico('trash', 16)}</button></div>`).join('')}
       <form id="mpForm" class="mpform" hidden>
-        <label class="btn ghost sm"><input type="file" accept="image/*" capture="environment" id="mpPic" hidden>📷 Photo de l’étiquette prix</label>
+        <label class="btn ghost sm"><input type="file" accept="image/*" capture="environment" id="mpPic" hidden>${ico('cam')}Photo de l’étiquette prix</label>
         <p class="hint" id="mpMsg">Prends l’étiquette en rayon : je lis le prix, tu choisis juste le magasin.</p>
         <div class="grid2"><label class="f">Magasin<input id="mpStore" list="mpStores" value="${esc(S.lastStore || '')}" placeholder="ex : Lidl" required autocomplete="off"></label>
           <label class="f">Prix (€)<input id="mpPrice" type="number" inputmode="decimal" step="0.01" min="0" required placeholder="2,49"></label></div>
@@ -3363,7 +3370,7 @@
         const file = e.target.files[0]; if (!file) return;
         $('#mpMsg').textContent = 'Lecture du prix…';
         try { const p = await ocrPrice(file); if (p) { $('#mpPrice').value = p.toFixed(2); $('#mpPrice').classList.add('ocr'); $('#mpMsg').textContent = `Prix lu : ${eur(p)}. Vérifie-le et choisis le magasin.`; if (!$('#mpStore').value) $('#mpStore').focus(); }
-          else $('#mpMsg').textContent = 'Prix illisible 😕 Reprends plus près, ou tape-le.'; }
+          else $('#mpMsg').textContent = 'Prix illisible. Reprends plus près, ou tape-le.'; }
         catch { $('#mpMsg').textContent = 'Lecture impossible, tape le prix.'; }
         e.target.value = '';
       };
@@ -3853,7 +3860,8 @@
         <label class="btn">${ico('scan')}Prendre une photo<input type="file" accept="image/*" capture="environment" id="photoInput" hidden></label>
       </div>
       <button class="btn sm ghost" type="button" id="btnTorch" hidden>Lampe</button>
-      <form id="codeForm" class="qty"><label class="f">Ou tape le code<input id="codeInput" inputmode="numeric" placeholder="3017620422003"></label><button class="btn" type="submit" style="height:52px">OK</button></form>`, stopScanner);
+      <form id="codeForm" class="qty"><label class="f">Ou tape le code<input id="codeInput" inputmode="numeric" placeholder="3017620422003"></label><button class="btn" type="submit" style="height:52px">OK</button></form>
+      ${scanHook ? '' : `<div class="orrow"><span class="muted">Pas de code-barres ?</span><button type="button" class="linkbtn" data-act="${stockMode ? 'searchstock' : 'search'}">Chercher</button><button type="button" class="linkbtn" data-act="${stockMode ? 'manualstock' : 'manual'}">À la main</button></div>`}`, stopScanner);
     const status = t => { const s = $('#scanStatus'); if (s) s.textContent = t; };
     $('#codeForm').addEventListener('submit', e => {
       e.preventDefault(); e.stopPropagation();
@@ -4181,14 +4189,14 @@
     openSheet(`<h3>Rechercher un aliment</h3>
       <input id="searchInput" type="search" placeholder="ex : œufs, banane, skyr, coca zéro" autocomplete="off" enterkeyhint="search">
       <div class="chips scrollx" id="srRefine"></div>
-      <p class="hint" id="srHint">Les aliments déjà connus sont entourés de vert. Aliments génériques : table Ciqual de l’Anses.</p>
+      <p class="hint" id="srHint">Tape un nom : tes aliments passent en premier, entourés de vert.</p>
       <ul class="list" id="searchRes"></ul>`);
     $('#sheet').classList.add('tall');
     const inp = $('#searchInput');
     if (q) { inp.value = q; setTimeout(() => runOFF(), 0); } else setTimeout(() => inp.focus(), 250);
     const rel = foodRel;
     const matches = (f, words) => rel(f, words) > 0;
-    const item = (f, i) => { const a = analyze(f), known = !!S.foods[f.key]; return `<li><button class="item ${known ? 'known' : ''}" data-res="${i}">${thumb(f)}
+    const item = (f, i) => { const a = analyze(f), known = !!S.foods[f.key] && !!q.trim(); return `<li><button class="item ${known ? 'known' : ''}" data-res="${i}">${thumb(f)}
         <div class="info"><div class="name">${esc(f.name)}</div><div class="sub">${f.presetIdx != null ? `Recette maison · ${f.pieces > 1 ? `${f.pieces} ${f.pu} · ≈ ${fmt(f.kPiece)} kcal chacune` : `≈ ${fmt(f.kPiece)} kcal la portion`}` : `${esc([f.brand, f.generic ? (f.src === 'ciqual' ? 'Ciqual' : f.src === 'commun' ? (f.est ? 'valeur moyenne' : '') : 'aliment de base') : ''].filter(Boolean).join(' · '))}${f.brand || (f.generic && !(f.src === 'commun' && !f.est)) ? ' · ' : ''}${f.kcal == null ? 'valeurs manquantes · à compléter' : `${fmt(f.kcal)} kcal · ${fmt(f.prot, 1)} g prot. / ${per(f)}${portionLine(f)}`}`}</div>
         ${known ? `<span class="knowntag">${ico('check', 12)}Déjà connu</span>` : ''}</div>
         ${a ? `<span class="qb ${a.verdict[0]}">${a.verdict[1]}</span>` : ''}</button></li>`; };
@@ -4323,8 +4331,8 @@
     openSheet(`<h3>${edit ? 'Modifier l’aliment' : withCode ? 'Nouveau produit' : 'Ajout manuel'}</h3><p class="soft">${esc(msg || 'Pour un plat maison, un resto… ou pour créer un aliment.')}</p>
       <form id="manForm" class="grid2" style="gap:12px">
         <div class="photoRow full">
-          <label class="btn ghost"><input type="file" accept="image/*" capture="environment" id="manLabelPic" hidden>📷 Photo de l’étiquette</label>
-          <label class="btn ghost"><input type="file" accept="image/*" capture="environment" id="manProdPic" hidden><span id="manProdTxt">${img ? '🖼 Changer la photo' : '🖼 Photo du produit'}</span></label>
+          <label class="btn ghost"><input type="file" accept="image/*" capture="environment" id="manLabelPic" hidden>${ico('cam')}Photo de l’étiquette</label>
+          <label class="btn ghost"><input type="file" accept="image/*" capture="environment" id="manProdPic" hidden>${ico('image')}<span id="manProdTxt">${img ? 'Changer la photo' : 'Photo du produit'}</span></label>
           <div class="full ocrbox"><p class="hint" id="manOcrMsg">Cadre le tableau nutritionnel, net et sans reflet : je remplis les valeurs pour 100 g.</p><div class="ocrbar" id="manOcrBar" hidden><i></i></div></div>
         </div>
         <img class="full labpic" id="manLabelImg" alt="Tableau lu sur la photo" hidden>
@@ -4494,7 +4502,7 @@
     const pc = () => isG ? PIECES[unit] : null;
     const defQty = () => MU(unit) ? (f.serving || 100) : pc() ? (f[pc().last] || 1) : 1;
     openSheet(`
-      <div class="head" id="foodHead">${f.key in S.foods ? `<label class="thumbPick" title="Photo du produit"><input type="file" accept="image/*" capture="environment" id="foodPic" hidden><span id="foodThumb">${thumb(f, true)}</span>${f.img ? '' : '<span class="camBadge">📷</span>'}</label>` : thumb(f, true)}
+      <div class="head" id="foodHead">${f.key in S.foods ? `<label class="thumbPick" title="Photo du produit"><input type="file" accept="image/*" capture="environment" id="foodPic" hidden><span id="foodThumb">${thumb(f, true)}</span>${f.img ? '' : `<span class="camBadge">${ico('cam', 13)}</span>`}</label>` : thumb(f, true)}
         <div style="flex:1"><h3>${esc(f.name)}</h3><p class="soft">${esc(f.brand || '')}${f.brand ? ' · ' : ''}${f.key in S.foods ? `<button type="button" class="catlink" id="catBtn">${CAT_NAME[catOf(f)]} ▾</button>` : CAT_NAME[catOf(f)]}</p>${f.key in S.foods && !f.img ? '<p class="hint" id="foodPicHint" style="margin:2px 0 0">Touche l’icône pour ajouter une photo</p>' : ''}</div>
         <button class="star ${f.fav ? 'on' : ''}" id="favBtn" aria-label="Favori">${ico('star', 20, true)}</button></div>
       <div class="chips catpick" id="catPick" hidden>${CATS.map(([c, l]) => `<button type="button" class="chip ${catOf(f) === c ? 'on' : ''}" data-setcat="${c}">${l}</button>`).join('')}</div>

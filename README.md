@@ -56,7 +56,7 @@ Le poids sur la balance ne dit pas tout, et il bouge de ±1 kg d'un jour à l'au
 ### Et aussi
 
 - ✨ Animations façon iOS : anneaux et chiffres qui se remplissent, pastilles glissantes, fiches au ressort (désactivées si « Réduire les animations » est activé).
-- 🎨 8 thèmes de couleur (violet, noir, rouge, bleu, jaune, vert, rose, orange).
+- 🎨 8 couleurs × nuit, jour ou auto (suit ton téléphone) : toute l’appli change, barre du bas comprise.
 - 📱 Installable sur l'écran d'accueil, marche hors ligne et avec un réseau faible.
 - 🔒 Pas de compte : tes données restent sur ton téléphone (export / import JSON). Seuls les produits et prix que tu scannes sont partagés, anonymement, dans la base lightBODY.
 
