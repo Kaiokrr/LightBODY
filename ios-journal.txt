@@ -1,0 +1,10 @@
+Timestamp               Ty Process[PID:TID]
+2026-12-27 14:23:40.312 E  lightBODY[7204:6793] [com.apple.extensionkit:default] Failed to resolve host network app id to config: bundleID: com.apple.WebKit.Networking instance ID: Optional([_EXExtensionInstanceIdentifie
+2026-12-27 14:23:41.304 E  lightBODY[7204:67ca] [com.apple.WebKit:ResourceLoadStatistics] WebContent[7210] Unable to hide query parameters from script (missing data)
+2026-12-27 14:24:04.381 E  lightBODY[7204:67ca] [com.apple.WebKit:ProcessSuspension] WebContent[7210] 0x111060100 - [sessionID=1] WebProcess::updateFreezerStatus: isFreezable=1, error=-1
+2026-12-27 14:24:31.279 E  lightBODY[7613:7570] [com.apple.extensionkit:default] Failed to resolve host network app id to config: bundleID: com.apple.WebKit.Networking instance ID: Optional([_EXExtensionInstanceIdentifie
+2026-12-27 14:24:32.616 E  lightBODY[7613:7647] [com.apple.WebKit:ResourceLoadStatistics] WebContent[8437] Unable to hide query parameters from script (missing data)
+2026-12-27 14:24:48.088 E  lightBODY[9071:7c39] [com.apple.app_launch_measurement:General] Failed to send CA Event for app launch measurements for ca_event_type: 0 event_name: com.apple.app_launch_measurement.FirstFrameP
+2026-12-27 14:24:48.292 E  lightBODY[9071:7c42] [com.apple.extensionkit:default] Failed to resolve host network app id to config: bundleID: com.apple.WebKit.Networking instance ID: Optional([_EXExtensionInstanceIdentifie
+2026-12-27 14:24:48.387 E  lightBODY[9071:7c38] [com.apple.app_launch_measurement:General] Failed to send CA Event for app launch measurements for ca_event_type: 1 event_name: com.apple.app_launch_measurement.ExtendedLau
+2026-12-27 14:24:49.260 E  lightBODY[9071:7c64] [com.apple.WebKit:ResourceLoadStatistics] WebContent[9078] Unable to hide query parameters from script (missing data)

@@ -1,0 +1,24 @@
+success({"lb":{"os":"ios","v":2,"notif":"granted"},"sw":true,"cam":true,"partage":true,"haut":"68px","ua":"Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) lightBODY/2"})
+rappels en attente : 26
+meals.col-2026-12-27 | Un petit creux ? | Vise ~220 kcal et 20 g de protéines. Idée : Fromage blanc, amandes & miel.
+train-2026-12-27 | Séance dans 30 minutes | Bois un coup et prépare tes charges.
+recap-2026-12-27 | Ta semaine est prête | Ton récap t’attend : ce qui a marché, et quoi ajuster.
+meals.din-2026-12-27 | C’est l’heure du dîner | Vise ~880 kcal et 60 g de protéines. Idée : Gnocchis poulet, tomate & mozzarella.
+goal-2026-12-27 | Encore 31 g de protéines | Il te reste 880 kcal. Skyr, œufs, thon ou shake : au choix.
+bed-2026-12-27 | Coucher dans 30 minutes | Réveil à 7h : ça te fait 8 h de sommeil. Baisse la lumière et pose le téléphone.
+success(ok)
+rappels en attente : 25
+meals.col-2026-12-27 | Un petit creux ? | Vise ~220 kcal et 20 g de protéines. Idée : Fromage blanc, amandes & miel.
+train-2026-12-27 | Séance dans 30 minutes | Bois un coup et prépare tes charges.
+recap-2026-12-27 | Ta semaine est prête | Ton récap t’attend : ce qui a marché, et quoi ajuster.
+meals.din-2026-12-27 | C’est l’heure du dîner | Vise ~880 kcal et 60 g de protéines. Idée : Gnocchis poulet, tomate & mozzarella.
+goal-2026-12-27 | Encore 31 g de protéines | Il te reste 880 kcal. Skyr, œufs, thon ou shake : au choix.
+bed-2026-12-27 | Coucher dans 30 minutes | Réveil à 7h : ça te fait 8 h de sommeil. Baisse la lumière et pose le téléphone.
+success(ok)
+rappels en attente : 16
+meals.col-2026-12-27 | Un petit creux ? | Vise ~220 kcal et 20 g de protéines. Idée : Fromage blanc, amandes & miel.
+train-2026-12-27 | Séance dans 30 minutes | Bois un coup et prépare tes charges.
+recap-2026-12-27 | Ta semaine est prête | Ton récap t’attend : ce qui a marché, et quoi ajuster.
+meals.din-2026-12-27 | C’est l’heure du dîner | Vise ~880 kcal et 60 g de protéines. Idée : Gnocchis poulet, tomate & mozzarella.
+goal-2026-12-27 | Encore 31 g de protéines | Il te reste 880 kcal. Skyr, œufs, thon ou shake : au choix.
+bed-2026-12-27 | Coucher dans 30 minutes | Réveil à 7h : ça te fait 8 h de sommeil. Baisse la lumière et pose le téléphone.
