@@ -7,7 +7,7 @@
 **Perds du gras, pas du muscle.**
 Une appli gratuite pour suivre tes calories et tes protéines, scanner tes produits, suivre ton % de gras semaine après semaine et préparer tes courses.
 
-[**Ouvrir l'app →**](https://kaiokrr.github.io/LightBODY/) · [**Télécharger l'appli Android (APK) →**](https://github.com/Kaiokrr/LightBODY/releases/latest/download/lightBODY.apk)
+[**Ouvrir l'app →**](https://kaiokrr.github.io/LightBODY/) · [**Télécharger l'appli Android (APK) →**](https://kaiokrr.github.io/LightBODY/installer/lightBODY.apk)
 
 </div>
 
@@ -79,7 +79,7 @@ Le poids sur la balance ne dit pas tout, et il bouge de ±1 kg d'un jour à l'au
 
 ## Installer sur ton téléphone
 
-**Android (Android 7 ou plus)** : télécharge [`lightBODY.apk`](https://github.com/Kaiokrr/LightBODY/releases/latest/download/lightBODY.apk) dans la dernière [Release](https://github.com/Kaiokrr/LightBODY/releases/latest), ouvre le fichier et touche **Installer**. Rappels, réveil et pas automatiques compris. L'appli propose elle-même les mises à jour.
+**Android (Android 7 ou plus)** : télécharge [`lightBODY.apk`](https://kaiokrr.github.io/LightBODY/installer/lightBODY.apk), ouvre le fichier et touche **Installer**. Rappels, réveil et pas automatiques compris. L'appli propose elle-même les mises à jour.
 
 **iPhone et ordinateur** : ouvre **https://kaiokrr.github.io/LightBODY/**. Sur iPhone, dans Safari : **Partager → Sur l'écran d'accueil**.
 
