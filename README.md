@@ -55,10 +55,11 @@ Le poids sur la balance ne dit pas tout, et il bouge de ±1 kg d'un jour à l'au
 
 ### Et aussi
 
-- ✨ Animations façon iOS : anneaux et chiffres qui se remplissent, pastilles glissantes, fiches au ressort (désactivées si « Réduire les animations » est activé).
+- ✨ Animations façon iOS : barre en verre, sections et jours qui suivent le doigt, balayage pour supprimer, anneaux qui éclatent, vibrations dans les applis (désactivées si « Réduire les animations » est activé).
 - 🎨 8 couleurs × nuit, jour ou auto (suit ton téléphone) : toute l’appli change, barre du bas comprise.
 - 🧭 4 onglets clairs : **Jour** (quoi faire maintenant, calories, objectifs, journal), **Repas** (idées, aliments, courses), **Progrès** (mesures, photos, muscu), **Agenda** (calendrier, ma journée : sommeil et heures des repas).
 - ⏰ La carte **Maintenant** change avec l'heure et ce que tu as déjà mangé : petit-déj, midi, dîner, séance, coucher.
+- 👟 Pas comptés tout seuls dans les applis : compteur du téléphone et Santé Connect sur Android, podomètre de l'iPhone. La cible monte seulement si tu bouges plus que d'habitude. Plus de 40 sports à noter.
 - 🔔 Rappels dans les applis Android et iPhone : repas, bilan du soir, coucher, réveil, mesure, séance. Calculés et programmés sur le téléphone, sans serveur.
 - ⬆️ Mises à jour vérifiées à chaque ouverture, installées seulement si tu dis oui.
 - 📱 Installable sur l'écran d'accueil, marche hors ligne et avec un réseau faible.
