@@ -2845,6 +2845,10 @@
     if (profDraft) C = compute(profDraft);
     const profOk = !!(p.age && p.height && (p._w ?? latest().w));
     const segBtns = (act, cur, opts) => opts.map(([v, l, s]) => `<button type="button" class="${String(cur) === String(v) ? 'on' : ''}" data-act="${act}" data-arg="${v}">${l}${s ? `<small>${s}</small>` : ''}</button>`).join('');
+    const looks = `<div class="card"><h3>Apparence</h3>
+        <div class="seg modes" role="group" aria-label="Mode d’affichage">${[['night', 'Nuit', 'moon'], ['day', 'Jour', 'sun'], ['auto', 'Auto', 'phone']].map(([m, l, i]) => `<button type="button" class="${(S.mode || 'night') === m ? 'on' : ''}" data-act="thememode" data-arg="${m}" aria-pressed="${(S.mode || 'night') === m}">${ico(i, 17)}${l}</button>`).join('')}</div>
+        ${S.mode === 'auto' ? '<p class="hint">Auto suit le réglage clair ou sombre de ton téléphone.</p>' : ''}
+        <div class="themes" role="group" aria-label="Couleur de l’appli">${THEMES.map(([id, l]) => `<button type="button" class="${(S.theme || 'violet') === id ? 'on' : ''}" data-act="theme" data-arg="${id}" aria-pressed="${(S.theme || 'violet') === id}"><span class="tprev" data-theme="${id}" data-mode="${modeNow()}" aria-hidden="true"><i class="a"></i><span class="b"><i></i></span><span class="c"><i class="on"></i><i></i><i class="plus"></i><i></i><i></i></span></span>${l}</button>`).join('')}</div></div>`;
     $('#view-profile').innerHTML = `
       <div class="title">Profil</div>
       <div class="card hero">
@@ -2857,10 +2861,7 @@
           <details class="how"><summary>Comment c’est calculé ?</summary><p class="hint">${C.lbm ? 'Calories calculées avec ta masse maigre (% de gras). ' : C.goal !== 'seche' ? 'Calories calculées avec poids, taille et âge (ajoute ton % de gras pour affiner). ' : ''}${p.protLevel === 'modere' ? `Protéines : 1,6 g par kg de poids (modéré), assez pour la plupart des gens qui font de la muscu.${C.goal === 'maintien' ? ' Calories = ta maintenance.' : ''}` : C.goal === 'masse' ? `Protéines : ${C.lbm ? '2,2 g par kg de masse maigre' : '1,8 g par kg'}, pour construire du muscle. Surplus modéré pour limiter le gras.` : C.goal === 'maintien' ? `Protéines : ${C.lbm ? '2 g par kg de masse maigre' : '1,8 g par kg'}. Calories = ta maintenance.` : `Protéines : ${C.lbm ? '2,2 g par kg de masse maigre' : '1,8 g par kg (ajoute tes mensurations pour affiner)'}, pour garder tes muscles pendant la sèche.`}</p></details>`
         : '<p class="soft">Remplis âge, taille et poids juste en dessous pour voir ton bilan et calculer tes cibles.</p>'}
       </div>
-      <div class="card"><h3>Apparence</h3>
-        <div class="seg modes" role="group" aria-label="Mode d’affichage">${[['night', 'Nuit', 'moon'], ['day', 'Jour', 'sun'], ['auto', 'Auto', 'phone']].map(([m, l, i]) => `<button type="button" class="${(S.mode || 'night') === m ? 'on' : ''}" data-act="thememode" data-arg="${m}" aria-pressed="${(S.mode || 'night') === m}">${ico(i, 17)}${l}</button>`).join('')}</div>
-        ${S.mode === 'auto' ? '<p class="hint">Auto suit le réglage clair ou sombre de ton téléphone.</p>' : ''}
-        <div class="themes" role="group" aria-label="Couleur de l’appli">${THEMES.map(([id, l]) => `<button type="button" class="${(S.theme || 'violet') === id ? 'on' : ''}" data-act="theme" data-arg="${id}" aria-pressed="${(S.theme || 'violet') === id}"><span class="tprev" data-theme="${id}" data-mode="${modeNow()}" aria-hidden="true"><i class="a"></i><span class="b"><i></i></span><span class="c"><i class="on"></i><i></i><i class="plus"></i><i></i><i></i></span></span>${l}</button>`).join('')}</div></div>
+      ${profOk ? looks : ''}
       <details class="shopset" id="profBox" ${profDraft || !profOk ? 'open' : ''}><summary><span class="info"><b>Mes infos et mon objectif</b><span class="sub">${profOk ? `${p.sex === 'f' ? 'Femme' : 'Homme'} · ${fmt(p.age)} ans · ${fmt(p.height)} cm · ${{ seche: 'sèche', maintien: 'maintien', masse: 'prise de masse' }[p.goal || 'seche']}` : 'à remplir pour calculer tes cibles'}</span></span><span class="l">Modifier</span></summary>
       <form class="card" id="profileForm">
         <div class="f"><span class="soft">Sexe</span><div class="seg">${segBtns('psex', p.sex, [['m', 'Homme'], ['f', 'Femme']])}</div></div>
@@ -2883,6 +2884,7 @@
         <div class="f"><span class="soft">Protéines</span><div class="seg">${segBtns('pprot', p.protLevel || 'standard', [['standard', 'Standard', C.lbm ? '2,2 g/kg maigre' : '1,8 g/kg'], ['modere', 'Modéré', '1,6 g/kg de poids']])}</div></div>
         <div class="grid2"><button class="btn ghost" type="button" data-act="discard">Annuler</button><button class="btn primary" type="submit">Enregistrer</button></div>
       </form></details>
+      ${profOk ? '' : looks}
       <details class="shopset" ${S.override.kcal || S.override.prot ? 'open' : ''}><summary><span class="info"><b>Objectifs manuels</b><span class="sub">${S.override.kcal || S.override.prot ? `fixés : ${[S.override.kcal ? fmt(S.override.kcal) + ' kcal' : '', S.override.prot ? fmt(S.override.prot) + ' g' : ''].filter(Boolean).join(' · ')}` : 'calcul automatique'}</span></span><span class="l">Modifier</span></summary>
       <form class="card" id="overrideForm">
         <div class="grid2">

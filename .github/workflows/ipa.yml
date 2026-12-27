@@ -12,7 +12,11 @@ permissions:
 
 jobs:
   ios:
-    runs-on: macos-latest
+    # plusieurs types de Mac : le premier libre suffit
+    strategy:
+      fail-fast: false
+      matrix: { mac: [macos-latest, macos-15-intel, macos-15, macos-26] }
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -25,7 +29,7 @@ jobs:
       - run: bash apps/tests/ios.sh
         continue-on-error: true
       - run: rm -rf sortie/sim
-      - name: Déposer le résultat sur la branche sortie-ios
+      - name: Déposer le résultat sur la branche sortie-ios-…
         run: |
           cd sortie && git init -q -b sortie && git add -A && git -c user.name=github-actions -c user.email=actions@github.com commit -qm "Essai ios"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" sortie:sortie-ios
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" sortie:sortie-ios-${{ matrix.mac }}
