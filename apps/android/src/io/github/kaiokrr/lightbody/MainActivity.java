@@ -7,7 +7,6 @@ import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
@@ -15,6 +14,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.provider.MediaStore;
 import android.provider.Settings;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.JavascriptInterface;
@@ -41,10 +41,11 @@ import org.json.JSONObject;
 /** Coquille Android de lightBODY : affiche l'appli web et lui ajoute rappels, appareil photo, partage et fichiers. */
 public class MainActivity extends Activity {
   static final String SITE = "https://kaiokrr.github.io/LightBODY/", HOTE = "kaiokrr.github.io";
-  static final int VERSION = 1;
-  private static final int P_CAMERA_DIRECT = 1, P_CAMERA_PHOTO = 2, P_NOTIF = 3, R_FICHIER = 10, R_PHOTO = 11, R_ENREGISTRER = 12, R_SOURCES = 13;
+  static final int VERSION = 2;
+  private static final int P_CAMERA_DIRECT = 1, P_CAMERA_PHOTO = 2, P_NOTIF = 3, P_PAS = 4, P_SANTE = 5, R_FICHIER = 10, R_PHOTO = 11, R_ENREGISTRER = 12, R_SOURCES = 13;
 
   private WebView web;
+  private Pas pas;
   private boolean pret;
   private String aOuvrir, aEnregistrer;
   private ValueCallback<Uri[]> choix;
@@ -55,6 +56,7 @@ public class MainActivity extends Activity {
   @Override protected void onCreate(Bundle etat) {
     super.onCreate(etat);
     SharedPreferences p = Rappels.prefs(this);
+    pas = new Pas(this);
     couleurs(p.getInt("bg", 0xFF0B0814), p.getInt("bar", 0xFF281E3C), p.getBoolean("day", false));
     FrameLayout racine = new FrameLayout(this);
     web = new WebView(this);
@@ -75,7 +77,7 @@ public class MainActivity extends Activity {
     web.setWebChromeClient(new Chrome());
     aOuvrir = getIntent().getStringExtra("act");
     web.loadUrl(SITE);
-    essai(getIntent());
+    Essai.lancer(this, web, getIntent());
   }
 
   @Override protected void onNewIntent(Intent i) {
@@ -83,7 +85,7 @@ public class MainActivity extends Activity {
     setIntent(i);
     String act = i.getStringExtra("act");
     if (act != null) { if (pret) js("window.lbOpen && lbOpen(" + JSONObject.quote(act) + ")"); else aOuvrir = act; }
-    essai(i);
+    Essai.lancer(this, web, i);
   }
 
   @Override protected void onResume() { super.onResume(); web.onResume(); Rappels.nettoyer(this); }
@@ -96,12 +98,6 @@ public class MainActivity extends Activity {
   }
 
   private void js(String code) { runOnUiThread(() -> web.evaluateJavascript(code, null)); }
-
-  /** Uniquement dans la version de test (debuggable) : exécute un script reçu par adb. */
-  private void essai(Intent i) {
-    String code = i.getStringExtra("js");
-    if (code != null && (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) web.postDelayed(() -> web.evaluateJavascript(code, r -> android.util.Log.i("LBTEST", String.valueOf(r))), 300);
-  }
 
   private void couleurs(int fond, int barre, boolean jour) {
     getWindow().setStatusBarColor(fond);
@@ -162,10 +158,39 @@ public class MainActivity extends Activity {
         startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, o.getString("name")), R_ENREGISTRER);
         break;
       }
+      case "steps": envoyerPas(); break;
+      case "stepsask": demanderPas(); break;
+      case "stepsante": if (pas.santePossible()) requestPermissions(new String[] { Pas.LIRE_SANTE }, P_SANTE); break;
+      case "haptic": vibrer(d.replace("\"", "")); break;
       case "open": startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(new JSONObject(d).getString("url")))); break;
       case "update": telecharger(new JSONObject(d).getString("url")); break;
       default: break;
     }
+  }
+
+  private void envoyerPas() { pas.lire(x -> js("window.lbSteps && lbSteps(" + x + ")")); }
+
+  private void demanderPas() {
+    SharedPreferences p = Rappels.prefs(this);
+    if (!pas.telephone()) { if (pas.santePossible()) requestPermissions(new String[] { Pas.LIRE_SANTE }, P_SANTE); else envoyerPas(); return; }
+    if (pas.telephoneOk()) { pas.demarrer(ok -> envoyerPas()); return; }
+    // refusé deux fois : Android ne repose plus la question, il faut passer par les réglages
+    if (p.getBoolean("pasDemande", false) && !shouldShowRequestPermissionRationale(Manifest.permission.ACTIVITY_RECOGNITION)) startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+    else requestPermissions(new String[] { Manifest.permission.ACTIVITY_RECOGNITION }, P_PAS);
+    p.edit().putBoolean("pasDemande", true).apply();
+  }
+
+  private void vibrer(String quoi) {
+    int k;
+    switch (quoi) {
+      case "tick": k = HapticFeedbackConstants.CLOCK_TICK; break;
+      case "select": k = Build.VERSION.SDK_INT >= 27 ? HapticFeedbackConstants.TEXT_HANDLE_MOVE : HapticFeedbackConstants.CLOCK_TICK; break;
+      case "success": k = Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.LONG_PRESS; break;
+      case "warn": k = Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.REJECT : HapticFeedbackConstants.LONG_PRESS; break;
+      case "heavy": k = HapticFeedbackConstants.LONG_PRESS; break;
+      default: k = HapticFeedbackConstants.VIRTUAL_KEY;
+    }
+    web.performHapticFeedback(k);
   }
 
   /** Mise à jour de la coquille : télécharge l'APK du site puis ouvre l'installateur d'Android (qui vérifie que la signature est la même). */
@@ -266,7 +291,9 @@ public class MainActivity extends Activity {
 
   @Override public void onRequestPermissionsResult(int code, String[] noms, int[] res) {
     boolean ok = res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED;
-    if (code == P_NOTIF) js("window.lbNotif && lbNotif('" + etatNotif() + "')");
+    if (code == P_PAS) { if (ok) pas.demarrer(x -> envoyerPas()); else envoyerPas(); }
+    else if (code == P_SANTE) envoyerPas();
+    else if (code == P_NOTIF) js("window.lbNotif && lbNotif('" + etatNotif() + "')");
     else if (code == P_CAMERA_PHOTO) { if (ok) prendrePhoto(); else choisirFichier(true); }
     else if (code == P_CAMERA_DIRECT && demandeCamera != null) { if (ok) demandeCamera.grant(new String[] { PermissionRequest.RESOURCE_VIDEO_CAPTURE }); else demandeCamera.deny(); demandeCamera = null; }
   }

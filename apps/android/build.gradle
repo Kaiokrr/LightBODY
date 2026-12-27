@@ -1,0 +1,21 @@
+// Coquille Android de lightBODY. Construire : gradle assembleRelease (APK non signée) ou assembleDebug (essais)
+plugins { id 'com.android.application' version '8.7.3' }
+
+android {
+  namespace 'io.github.kaiokrr.lightbody'
+  compileSdk 35
+  defaultConfig { applicationId 'io.github.kaiokrr.lightbody'; minSdk 24; targetSdk 34; versionCode 2; versionName '1.1' }
+  compileOptions { sourceCompatibility JavaVersion.VERSION_11; targetCompatibility JavaVersion.VERSION_11 }
+  sourceSets {
+    main { manifest.srcFile 'AndroidManifest.xml'; java.srcDirs = ['src']; res.srcDirs = ['res'] }
+    debug { manifest.srcFile 'essai/AndroidManifest.xml'; java.srcDirs = ['essai/src'] }
+    release { java.srcDirs = ['sans-essai/src'] }
+  }
+  buildTypes { release { minifyEnabled true; shrinkResources true; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard.pro' } }
+  lint { checkReleaseBuilds false; abortOnError false }
+}
+
+dependencies {
+  // compteur de pas du téléphone : enregistré par les services Google, sur l'appareil, sans compte
+  implementation 'com.google.android.gms:play-services-fitness:21.2.0'
+}

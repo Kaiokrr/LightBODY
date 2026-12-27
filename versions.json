@@ -1,16 +1,28 @@
 {
-  "web": "86",
+  "web": "87",
   "notes": [
-    "Rappels au bon moment dans les applis Android et iPhone",
-    "Tu choisis quand faire les mises à jour",
-    "Un lien pour partager l’appli"
+    "Nouveau logo",
+    "Tes pas se comptent tout seuls dans les applis",
+    "Plus de 40 sports à noter",
+    "Animations et vibrations partout, barre du bas en verre",
+    "Balaie un aliment vers la gauche pour le supprimer"
   ],
   "android": {
-    "v": 1,
-    "url": "https://kaiokrr.github.io/LightBODY/installer/lightBODY.apk"
+    "v": 2,
+    "url": "https://kaiokrr.github.io/LightBODY/installer/lightBODY.apk",
+    "notes": [
+      "Compteur de pas automatique",
+      "Vibrations",
+      "Nouveau logo"
+    ]
   },
   "ios": {
-    "v": 1,
-    "url": "https://kaiokrr.github.io/LightBODY/installer/lightBODY.ipa"
+    "v": 2,
+    "url": "https://kaiokrr.github.io/LightBODY/installer/lightBODY.ipa",
+    "notes": [
+      "Compteur de pas automatique",
+      "Vibrations",
+      "Nouveau logo"
+    ]
   }
 }

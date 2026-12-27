@@ -6,7 +6,7 @@ import WebKit
 
 // Coquille iPhone de lightBODY : affiche l'appli web et lui ajoute rappels, appareil photo, partage et fichiers.
 let SITE = URL(string: "https://kaiokrr.github.io/LightBODY/")!
-let VERSION = 1
+let VERSION = 2
 
 @main
 struct LightBodyApp: App {
@@ -139,6 +139,11 @@ final class EcranWeb: UIViewController, WKUIDelegate, WKNavigationDelegate, WKSc
     case "plan": Rappels.recevoir(valeur as? [[String: Any]] ?? [])
     case "test": Task { await Rappels.essai(d) }
     case "settings": if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
+    case "haptic": Toucher.jouer(valeur as? String ?? "")
+    case "steps", "stepsask":
+      if c == "stepsask", Pas.etat() == "denied", let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u); return }
+      if c == "steps", Pas.etat() == "default" { return } // la demande d'iOS n'apparaît que si tu touches le bouton
+      Task { let x = await Pas.lire(); js("window.lbSteps && lbSteps(\(x))") }
     case "open": if let s = d["url"] as? String, let u = URL(string: s), u.scheme == "https" { UIApplication.shared.open(u) }
     case "share": partager([d["text"] as? String ?? ""])
     case "save":
@@ -168,6 +173,10 @@ final class EcranWeb: UIViewController, WKUIDelegate, WKNavigationDelegate, WKSc
 
   func webView(_ w: WKWebView, requestMediaCapturePermissionFor o: WKSecurityOrigin, initiatedByFrame f: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
     decisionHandler(o.host == SITE.host && type == .camera ? .grant : .deny) // iOS demande quand même une fois l'accès à la caméra
+  }
+
+  func webView(_ w: WKWebView, requestDeviceOrientationAndMotionPermissionFor o: WKSecurityOrigin, initiatedByFrame f: WKFrameInfo, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+    decisionHandler(o.host == SITE.host ? .grant : .deny) // le ciel de l'accueil suit l'inclinaison
   }
 
   func webView(_ w: WKWebView, didFinish n: WKNavigation!) { panne?.removeFromSuperview(); panne = nil; essai() }
