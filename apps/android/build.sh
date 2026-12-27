@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Construit l'APK non signée avec les seuls outils du SDK Android (pas de Gradle). usage : build.sh <sortie.apk> [--debug-mode]
 set -euo pipefail
+SDK=${ANDROID_HOME:?ANDROID_HOME manquant}; OUT=$(realpath -m "$1"); shift
 cd "$(dirname "$0")"
-SDK=${ANDROID_HOME:?ANDROID_HOME manquant}; OUT=$(realpath -m "$1"); shift || true
 BT=$(ls -d "$SDK"/build-tools/3* | sort -V | tail -1); JAR=$(ls -d "$SDK"/platforms/android-3[4-6]/android.jar | sort -V | tail -1)
 T=$(mktemp -d); mkdir -p "$T/gen" "$T/cls"
 "$BT/aapt2" compile --dir res -o "$T/res.zip"
