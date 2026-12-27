@@ -1,7 +1,7 @@
 // Cache de l'app pour qu'elle s'ouvre hors ligne. Open Food Facts n'est jamais mis en cache.
-const CACHE = 'lightbody-v84';
+const CACHE = 'lightbody-v85';
 const OCR = 'lightbody-ocr-1'; // lecteur d'étiquettes (≈ 20 Mo) : gardé d'une version à l'autre, à renommer seulement si les modèles changent
-const FILES = ['./', 'index.html', 'style.css?v=84', 'app.js?v=84', 'data.js?v=84', 'ciqual.js?v=84', 'etiquette.js?v=84', 'ocr-worker.js?v=84', 'vendor/barcode-detector.js', 'vendor/zxing_reader.wasm', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-180.png'];
+const FILES = ['./', 'index.html', 'style.css?v=85', 'app.js?v=85', 'data.js?v=85', 'ciqual.js?v=85', 'etiquette.js?v=85', 'ocr-worker.js?v=85', 'vendor/barcode-detector.js', 'vendor/zxing_reader.wasm', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-180.png'];
 
 self.addEventListener('install', e => {
   // un fichier manquant ne doit pas bloquer l'installation

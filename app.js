@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '84';
+  const APP_VERSION = '85';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -37,6 +37,7 @@
     coachLevel: 'rapide',
     photos: {},              // jour -> {front: 1, side: 1} (les images sont dans IndexedDB, sur le téléphone)
     photoSkip: null,
+    notif: null,             // rappels (applis Android / iPhone) : {on, meals, goal, bed, wake, measure, train, photo, recap}
     shop: { budget: 0, days: 7, meals: 3, levels: ['rapide', 'simple'], pantry: true, seed: 1, plan: null, store: null, halal: false, pork: false, ban: [], got: {}, extra: [], tier: null, mode: 'single', useFridge: true, paid: {}, unavail: {}, hist: [], step: 'setup' }
   });
   const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') || d; } catch { return d; } };
@@ -67,7 +68,7 @@
       for (const k of [OPKEY, 'lightbody.fbidx', KEY + '.abime']) try { localStorage.removeItem(k); } catch {}
       try { localStorage.setItem(KEY, now); } catch { toast('⚠️ Mémoire pleine : exporte une sauvegarde (Profil) puis supprime des photos de produits'); }
     }
-    backupSoon();
+    backupSoon(); notifSoon();
   };
   // Copie de secours : une par jour sur les 7 derniers jours, dans une autre mémoire du téléphone (IndexedDB)
   const bdb = () => new Promise((res, rej) => { const r = indexedDB.open('lightbody-secours', 1); r.onupgradeneeded = () => r.result.createObjectStore('b'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
@@ -108,11 +109,16 @@
   const dayQuery = matchMedia('(prefers-color-scheme: light)');
   const modeNow = () => S.mode === 'day' ? 'day' : S.mode === 'auto' && dayQuery.matches ? 'day' : 'night';
   // Les couleurs sont toutes dans style.css : ici on choisit juste le thème et le mode, y compris la barre d'état du téléphone
+  // Applis Android et iPhone : la même appli dans une coquille qui ajoute rappels, partage et enregistrement de fichiers
+  const APP = window.LBAndroid ? { os: 'android', info: () => { try { return JSON.parse(window.LBAndroid.info()); } catch { return {}; } }, post: (c, d) => { try { window.LBAndroid.post(c, JSON.stringify(d ?? null)); } catch {} } }
+    : window.webkit?.messageHandlers?.lb ? { os: 'ios', info: () => window.__LB || {}, post: (c, d) => { try { window.webkit.messageHandlers.lb.postMessage({ c, d: JSON.stringify(d ?? null) }); } catch {} } } : null;
+  const SITE = 'https://kaiokrr.github.io/LightBODY/', INSTALL = SITE + 'installer/';
   function applyTheme() {
     const t = THEMES.some(x => x[0] === S.theme) ? S.theme : 'violet', root = document.documentElement;
     root.dataset.theme = t; root.dataset.mode = modeNow();
     document.querySelector('meta[name=theme-color]')?.setAttribute('content', getComputedStyle(root).getPropertyValue('--bg').trim() || '#0b0814');
     try { localStorage.setItem('lightbody.theme', t); localStorage.setItem('lightbody.mode', S.mode || 'night'); } catch {}
+    if (APP) { const v = n => getComputedStyle(root).getPropertyValue(n).trim(); APP.post('colors', { bg: v('--bg'), bar: v('--bar'), day: root.dataset.mode === 'day' }); }
   }
   applyTheme();
   dayQuery.addEventListener?.('change', () => { if (S.mode === 'auto') { applyTheme(); render(); } });
@@ -160,6 +166,8 @@
     gear: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>', lock: '<rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', unlock: '<rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 7.6-1.7"/>',
     moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/>', sun: '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M18.7 5.3l-1.8 1.8M7.1 16.9l-1.8 1.8"/>', phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
     flip: '<path d="M4 11a8 8 0 0 1 14-4.5L20 8.5M20 4v4.5h-4.5M20 13a8 8 0 0 1-14 4.5L4 15.5M4 20v-4.5h4.5"/>', layers: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3.5 12.5L12 17l8.5-4.5"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>', dumb: '<path d="M6.5 6v12M17.5 6v12M3.5 9v6M20.5 9v6M6.5 12h11"/>',
+    leaf: '<path d="M5 19c0-9 5-14 15-14 0 10-5 15-14 14M5 19c2-5 5-8 9-9"/>', drum: '<path d="M14.5 3.5c3.5-.8 6.8 2.5 6 6-.7 3.2-4 4-6.500 4.500-1.500.3-2.500 1-3.500 2l-1.500 1.500-3-3L7.500 13c1-1 1.700-2 2-3.500.5-2.500 1.800-5.300 5-6z"/><path d="M6 14.500l-2.300 2.300a1.800 1.800 0 1 0 1.500 3 1.800 1.800 0 1 0 3-1.500L10.500 18"/>',
+    bell: '<path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 2h-15z"/><path d="M10 21h4"/>', alarm: '<circle cx="12" cy="13" r="7.500"/><path d="M12 9v4l2.500 2M4 5l3-2.500M20 5l-3-2.500"/>',
     trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
     book: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5M8 7h7"/>',
     flame: '<path d="M12 3c1 3 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3 0-6 1-8.5z"/>', edit: '<path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/>',
@@ -288,10 +296,14 @@
     return { L, el, ...e, dW, dF, exp, w, bf, bf0, fm, st, next: nextMeasureDay() };
   }
   const ST_TXT = { ok: ['✓', 'dans les temps'], near: ['≈', 'un peu à côté'], bad: ['✗', 'pas dans le rythme'] };
-  function estimateHtml(C, compact) {
+  // L'objectif de la semaine : forme de ticket, couleur pleine du thème. Rien d'autre dans l'appli n'a cette tête-là
+  function missionCard() {
+    const first = !S.measures.length, late = first ? 0 : daysBetween(nextMeasureDay(), todayKey());
+    return `<button class="ticket" data-act="measure" data-arg="${todayKey()}"><span class="tkb"><span class="kick">${first ? 'Premier objectif' : 'Objectif de la semaine'}</span><b>${first ? 'Fais ta mesure de départ' : 'C’est le jour de ta mesure'}</b><span>${late > 0 ? `Elle t’attend depuis ${late} jour${late > 1 ? 's' : ''}` : 'Le matin à jeun, 1 minute'}</span></span><span class="stub">${ico('ruler', 28)}<em>Go</em></span></button>`;
+  }
+  function estimateHtml(C) {
     const E = estimate(C);
-    if (!S.measures.length) return `<button class="card estcard due" data-act="measure" data-arg="${todayKey()}"><span class="ico">${ico('ruler', 22)}</span><span><b>Fais ta mesure de départ</b><span>${GOAL() === 'seche' ? 'Poids, tour de taille et tour de cou' : 'Ton poids'} : c’est la base pour suivre ta progression chaque semaine.</span></span></button>`;
-    if (measureDue()) return `<button class="card estcard due" data-act="measure" data-arg="${todayKey()}"><span class="ico">${ico('ruler', 22)}</span><span><b>C’est le jour de ta mesure</b><span>Le matin, à jeun, après être passé aux toilettes. Ensuite : ton bilan de la semaine.</span></span></button>`;
+    if (measureDue()) return missionCard();
     if (!E) return '';
     const left = daysBetween(todayKey(), E.next), g = C.goal;
     const fat = Math.abs(E.dF) >= 0.05 ? `${E.dF < 0 ? '−' : '+'}${fmt(Math.abs(E.dF), 1)} kg de gras` : 'gras stable';
@@ -300,7 +312,7 @@
       <div class="row"><b>Estimation du jour</b><span class="muted">mesure dans ${left} j</span></div>
       ${E.n ? `<div class="estmain"><div><strong>${E.bf != null ? fmt(E.bf, 1) + ' %' : fmt(E.w, 1) + ' kg'}</strong><span>${E.bf != null ? `de gras · ~${fmt(E.w, 1)} kg` : 'poids estimé'}</span></div>
         <div><strong class="${E.st === 'ok' ? 'green' : E.st === 'bad' ? 'red' : 'orange'}">${ST_TXT[E.st][0]} ${E.dW < 0 ? '−' : '+'}${fmt(Math.abs(E.dW), 1)} kg</strong><span>${g === 'masse' ? `dont ${fat}` : fat} · ${expTxt}</span></div></div>
-        ${compact ? '' : `<p class="hint" style="margin:0">Depuis ta mesure du ${esc(shortDate(E.L.d))} : ${E.n} jour${E.n > 1 ? 's' : ''} comptés${E.skipped ? `, ${E.skipped} sans journal ou incomplet${E.skipped > 1 ? 's' : ''} (pas compté${E.skipped > 1 ? 's' : ''})` : ''}. ${ST_TXT[E.st][1][0].toUpperCase() + ST_TXT[E.st][1].slice(1)} d’après ce que tu as mangé. C’est une estimation : la vraie réponse, c’est la mesure.</p>`}`
+        ${`<p class="hint" style="margin:0">Depuis ta mesure du ${esc(shortDate(E.L.d))} : ${E.n} jour${E.n > 1 ? 's' : ''} comptés${E.skipped ? `, ${E.skipped} sans journal ou incomplet${E.skipped > 1 ? 's' : ''} (pas compté${E.skipped > 1 ? 's' : ''})` : ''}. ${ST_TXT[E.st][1][0].toUpperCase() + ST_TXT[E.st][1].slice(1)} d’après ce que tu as mangé. C’est une estimation : la vraie réponse, c’est la mesure.</p>`}`
       : `<p class="soft" style="margin:0">Remplis ton journal : chaque journée complète affine l’estimation jusqu’à ta prochaine mesure (dans ${left} j).</p>`}
     </div>`;
   }
@@ -454,12 +466,12 @@
     return `<div class="card bilan"><div class="row"><h3>Ton bilan</h3><span class="muted">poids ${fmt(C.w, 1)} kg</span></div>
       <div class="grid2">
         <div class="stat"><b class="${tone[b.imcC[0]]}">${fmt(b.imc, 1)}</b><span>IMC · ${b.imcC[1]}</span></div>
-        <div class="stat"><b class="${b.bfC ? tone[b.bfC[0]] : ''}">${b.bf != null ? fmt(b.bf, 1) + ' %' : '–'}</b><span>${b.bfC ? '% de gras · ' + b.bfC[1] : ((p || S.profile).goal || 'seche') === 'seche' ? 'mesure taille + cou (Progrès) pour le % de gras' : '% de gras : optionnel'}</span></div>
+        <div class="stat"><b class="${b.bfC ? tone[b.bfC[0]] : ''}">${b.bf != null ? fmt(b.bf, 1) + ' %' : '–'}</b><span>${b.bfC ? '% de gras · ' + b.bfC[1] : ((p || S.profile).goal || 'seche') === 'seche' ? 'mesure taille + cou (Progrès › Mesures) pour le % de gras' : '% de gras : optionnel'}</span></div>
       </div>
-      <p class="hint">Poids « normal » pour ta taille : ${fmt(b.normal[0], 0)} à ${fmt(b.normal[1], 0)} kg (IMC 18,5–25). L’IMC ne voit pas la différence entre muscle et gras.</p>
+      ${b.warn.map(n => `<p class="warnline">${n}</p>`).join('')}
+      <details class="how"><summary>Qu’est-ce que ça veut dire ?</summary><p class="hint">Poids « normal » pour ta taille : ${fmt(b.normal[0], 0)} à ${fmt(b.normal[1], 0)} kg (IMC 18,5–25). L’IMC ne voit pas la différence entre muscle et gras.</p>
       ${b.notes.map(n => `<p class="soft">${n}</p>`).join('')}
-      ${b.warn.map(n => `<p class="warnline">⚠️ ${n}</p>`).join('')}
-      <p class="soft">Objectif conseillé : <b>${GOALS[b.reco]}</b>${b.reco === 'maintien' ? ' (ou prise de masse si tu veux plus de muscle)' : ''}${b.reco === ((p || S.profile).goal || 'seche') ? ' ✓' : ''}</p></div>`;
+      <p class="soft">Objectif conseillé : <b>${GOALS[b.reco]}</b>${b.reco === 'maintien' ? ' (ou prise de masse si tu veux plus de muscle)' : ''}${b.reco === ((p || S.profile).goal || 'seche') ? ' ✓' : ''}</p></details></div>`;
   }
 
   // ---------- Activité du jour (sport + pas) ----------
@@ -521,6 +533,7 @@
   // Déficit estimé d'une journée : ce que tu as dépensé (avec l'activité notée) moins ce que tu as mangé. Négatif = surplus.
   const dayGap = (k, C, eaten) => { const c = dayC(k, C), burn = c.act ? c.act.base + c.act.counted : c.tdee; return burn ? Math.round((burn - eaten) / 10) * 10 : null; };
   const fatG = d => Math.round(d / 7.7 / 5) * 5; // 7 700 kcal ≈ 1 kg de gras
+  const goalOk = (C, t) => t.n > 0 && !kcalLevel(t.kcal, C.K).lvl;
   function dayDefHtml(k, C, t) {
     if (C.goal !== 'seche' || !t.n || !C.hasTargets) return '';
     const open = dayOpen(k, t, C); if (!open && incomplete(t, C.K)) return '';
@@ -657,7 +670,7 @@
       else v = ['green', 'Bonne semaine'];
       text = `Moyenne ${fmt(st.avgK)} kcal pour ${fmt(KT)} visées et ${fmt(st.avgP)} g de protéines. ${st.green} jour${st.green > 1 ? 's' : ''} dans la cible sur ${st.logged} noté${st.logged > 1 ? 's' : ''}${st.skipped ? ` (+ ${st.skipped} incomplet${st.skipped > 1 ? 's' : ''}, pas compté${st.skipped > 1 ? 's' : ''})` : ''}.`;
       if (wq) text += ` Qualité des aliments : <span class="qtxt ${wq[0]}">${wq[1]}</span>.`;
-      if (wq && QSCORE[wq[0]] <= 2) actions.push('Qualité des aliments faible : remplace les produits sucrés ou gras par des options riches en protéines (onglet Aliments, tri par qualité).');
+      if (wq && QSCORE[wq[0]] <= 2) actions.push('Qualité des aliments faible : remplace les produits sucrés ou gras par des options riches en protéines (Repas › Aliments, tri par qualité).');
       if (dW != null) {
         text += ` Poids moyen ${sgn(dW, 1)} kg vs la semaine d'avant`;
         text += expected ? ` (rythme visé : ${G === 'masse' ? '+' : '−'}${fmt(expected, 1)} kg).` : '.';
@@ -704,7 +717,6 @@
       <div class="mealcard"><div class="meal-h"><b>${g.label}</b><span>${fmt(g.kcal)} kcal · ${fmt(g.prot)} g</span></div>
       <ul class="list">${g.es.map(e => `
         <li class="item ${compact ? 'compact' : ''} ${e.id === justAdded ? 'justadded' : ''}">
-          ${e.time ? `<span class="time">${esc(e.time)}</span>` : ''}
           <button class="info linkish" data-act="entry" data-arg="${esc(k)}|${esc(e.id)}"><div class="name">${(() => { const v = entryVerdict(e); return v ? `<i class="vdot ${v[0]}" title="${v[1]}"></i>` : ''; })()}${esc(e.name)}</div><div class="sub">${esc(e.qtyLabel || '')}</div></button>
           <div class="val">${fmt(e.kcal)} kcal<small>${fmt(e.prot, 1)} g prot.</small></div>
           </li>`).join('')}</ul></div>`).join('');
@@ -1114,18 +1126,6 @@
     if (measureDue()) out.push(['info', 'C’est le jour de ta mesure', 'Le matin, à jeun, avant de manger. Une fois par semaine, c’est tout ce qu’il faut.']);
     return out;
   }
-  function activityTip() {
-    const wd = (new Date().getDay() + 6) % 7; // 0 = lundi
-    const act = S.profile.activity;
-    if ([0, 2, 4].includes(wd)) return {
-      t: 'Séance muscu (40 min)',
-      p: GOAL() === 'masse' ? 'Vise la progression : ajoute un peu de charge ou une répétition chaque semaine. Sans entraînement, le surplus devient du gras.'
-        : act >= 1.55 ? 'Garde ta séance habituelle et vise des charges stables : en sèche, l\'objectif est de garder ta force.' : 'Full body : squats 4×10, pompes 4×max, rowing haltère ou sac à dos 4×12, fentes 3×10, gainage 3×40 s. La muscu dit à ton corps de garder le muscle.'
-    };
-    if (wd === 6) return { t: 'Repos actif', p: 'Au moins 6 000 pas et 10 min d\'étirements. Le repos fait partie du progrès.' };
-    return { t: 'Cardio léger', p: 'Marche active 45 min ou 8 000–10 000 pas. C\'est le moyen le plus simple d\'augmenter ta dépense sans avoir plus faim.' };
-  }
-
   // ---------- Prix (Open Prices > estimation > perso prioritaire) ----------
   const OPAPI = 'https://prices.openfoodfacts.org/api/v1/prices';
   const STALE = 3 * 864e5;
@@ -1338,9 +1338,9 @@
   let day = todayKey(), view = 'today';
   let calMonth = (() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); })();
   let calSel = todayKey();
-  // Barre du bas : 4 onglets, dont 2 menus (Suivi : agenda, progrès, photos ; Plan : conseils, courses)
+  // Barre du bas : 4 onglets et le bouton +. Chaque onglet montre ses sections en haut de l'écran, rien n'est caché dans un menu
   const NAV_ICON = {
-    today: '<path d="M7 3v8a2 2 0 0 0 4 0V3M9 11v10M17 21V3c-2 1-3 4-3 7h3"/>',
+    today: '<path d="M4 11l8-7 8 7v8a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 19zM9.500 20.500V14h5v6.500"/>',
     foods: '<path d="M12 7c-1.5-2-5-2-6.5.5S5 14 7 17.5 11 21 12 20c1 1 3 .9 5-2.5s2-7.5.5-10S13.5 5 12 7z"/><path d="M12 7c0-2 1-3.5 3-4"/>',
     calendar: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>',
     progress: '<path d="M3 5l6 6 4-4 8 8M21 9v6h-6"/>',
@@ -1348,19 +1348,20 @@
     photos: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/>',
     coach: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/>',
     shop: '<path d="M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 8H6"/><circle cx="10" cy="20.5" r="1"/><circle cx="17" cy="20.5" r="1"/>',
-    suivi: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
-    plan: '<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>'
+    routine: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    repas: '<path d="M7 3v8a2 2 0 0 0 4 0V3M9 11v10M17 21V3c-2 1-3 4-3 7h3"/>', progres: '<path d="M3 17l5-5 4 4 9-9M21 13V7h-6"/>', agenda: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>'
   };
-  const NAV = [['today', 'Jour'], { id: 'suivi', label: 'Suivi', items: [['calendar', 'Agenda'], ['progress', 'Progrès'], ['gym', 'Muscu'], ['photos', 'Photos']] }, { id: 'add', add: true, label: 'Ajouter', items: [['scan', 'Scanner un produit', 'scan'], ['search', 'Chercher un aliment', 'search'], ['manual', 'Étiquette ou à la main', 'edit'], ['homerecipes', 'Mes recettes', 'book'], ['gympick', 'Exercice de muscu', 'dumb']] }, ['foods', 'Aliments'], { id: 'plan', label: 'Plan', items: [['coach', 'Conseils'], ['shop', 'Courses']] }];
+  const NAV = [['today', 'Jour'], { id: 'repas', label: 'Repas', items: [['coach', 'Idées'], ['foods', 'Aliments'], ['shop', 'Courses']] }, { id: 'add', add: true },
+    { id: 'progres', label: 'Progrès', items: [['progress', 'Mesures'], ['photos', 'Photos'], ['gym', 'Muscu']] }, { id: 'agenda', label: 'Agenda', items: [['calendar', 'Calendrier'], ['routine', 'Ma journée']] }];
+  const lastSub = {}; // dernière section ouverte dans chaque onglet
   const navSvg = (k, sz = 22) => `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_ICON[k]}</svg>`;
   let navX = null;
   function drawNav() {
     const nav = document.querySelector('nav.tabs'); if (!nav) return;
     nav.innerHTML = NAV.map(n => {
       if (Array.isArray(n)) return `<button type="button" data-view="${n[0]}" class="${view === n[0] ? 'active' : ''}">${navSvg(n[0])}${n[1]}</button>`;
-      if (n.add) return `<button type="button" class="navadd" data-group="add" aria-haspopup="menu" aria-expanded="false" aria-label="Ajouter un aliment ou un exercice">${ico('plus', 26)}</button>`;
-      const cur = n.items.find(([v]) => v === view);
-      return `<button type="button" data-group="${n.id}" class="${cur ? 'active' : ''}" aria-haspopup="menu" aria-expanded="false">${navSvg(cur ? cur[0] : n.id)}<span>${cur ? cur[1] : n.label}<i class="caret">▴</i></span></button>`;
+      if (n.add) return `<button type="button" class="navadd" data-act="add" aria-label="Ajouter">${ico('plus', 26)}</button>`;
+      return `<button type="button" data-group="${n.id}" class="${n.items.some(([v]) => v === view) ? 'active' : ''}">${navSvg(n.id)}${n.label}</button>`;
     }).join('') + '<i class="navpill" aria-hidden="true"></i>';
     // pastille sous l'onglet actif : elle glisse depuis l'ancien onglet
     const pill = nav.querySelector('.navpill'), act = nav.querySelector('button.active:not(.navadd) svg');
@@ -1373,16 +1374,11 @@
   }
   // iOS : quand la page raccourcit d'un coup, Safari peut laisser la barre du bas décalée jusqu'au prochain défilement
   function fixNav() { const n = document.querySelector('nav.tabs'); if (!n) return; requestAnimationFrame(() => { window.scrollTo(0, window.scrollY); n.style.transform = 'translateZ(0)'; requestAnimationFrame(() => { n.style.transform = ''; }); }); }
-  function closeNavMenu() { document.querySelector('.navmenu')?.remove(); document.querySelectorAll('nav.tabs [aria-expanded=true]').forEach(b => b.setAttribute('aria-expanded', 'false')); }
-  function openNavMenu(btn) {
-    const g = NAV.find(n => n.id === btn.dataset.group); if (!g) return;
-    const open = document.querySelector('.navmenu'); closeNavMenu(); if (open && open.dataset.group === g.id) return;
-    const r = btn.getBoundingClientRect(), nav = document.querySelector('nav.tabs').getBoundingClientRect();
-    const m = document.createElement('div'); m.className = 'navmenu'; m.dataset.group = g.id; m.setAttribute('role', 'menu');
-    m.innerHTML = g.items.map(([v, l, i]) => g.add ? `<button type="button" role="menuitem" data-act="${v}">${ico(i, 20)}${l}</button>` : `<button type="button" role="menuitem" data-view="${v}" class="${view === v ? 'on' : ''}">${navSvg(v, 20)}${l}</button>`).join('');
-    document.body.appendChild(m);
-    const w = m.offsetWidth; m.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px'; m.style.bottom = (window.innerHeight - nav.top + 8) + 'px';
-    btn.setAttribute('aria-expanded', 'true');
+  // Sections de l'onglet, en gros en haut de l'écran
+  function drawSub() {
+    const el = $('#subnav'), g = NAV.find(n => n.items?.some(([v]) => v === view)); el.hidden = !g; if (!g) return;
+    lastSub[g.id] = view;
+    el.innerHTML = g.items.map(([v, l]) => `<button type="button" role="tab" data-view="${v}" class="${v === view ? 'on' : ''}" aria-selected="${v === view}">${l}</button>`).join('');
   }
   // Petite cascade d'apparition (cartes qui montent l'une après l'autre)
   function stagger(root, cls) {
@@ -1394,19 +1390,21 @@
   function go(v) {
     const same = v === view;
     // retoucher l'onglet où l'on est : retour au début de l'écran (catégories, premier onglet…)
-    const wasDeep = same && ((v === 'foods' && (foodCat !== 'tous' || foodQuery)) || (v === 'coach' && coachTab !== 'repas'));
-    if (same) { foodCat = 'tous'; foodQuery = ''; foodQual = 'tous'; coachTab = 'repas'; document.activeElement?.blur?.(); }
-    view = v; profDraft = null; closeNavMenu(); drawNav(); if (!same) enterFill = true;
+    const wasDeep = same && ((v === 'foods' && (foodCat !== 'tous' || foodQuery)));
+    if (same) { foodCat = 'tous'; foodQuery = ''; foodQual = 'tous'; document.activeElement?.blur?.(); }
+    const flat = NAV.flatMap(n => n.items ? n.items.map(x => x[0]) : [n[0]]), dir = flat.indexOf(v) < flat.indexOf(view) ? 'slide-r' : 'slide-l', sib = !same && NAV.some(n => n.items?.some(x => x[0] === v) && n.items.some(x => x[0] === view));
+    view = v; profDraft = null; drawNav(); drawSub(); if (!same) enterFill = true;
     document.querySelectorAll('.view').forEach(x => x.classList.toggle('active', x.id === 'view-' + v));
     render(); window.scrollTo({ top: 0, behavior: same ? 'smooth' : 'instant' }); fixNav();
-    if (!same) stagger($('#view-' + v), 'enter');
+    if (sib) slideView(dir); else if (!same) stagger($('#view-' + v), 'enter');
     else if (wasDeep) slideView('slide-r');
   }
   drawNav();
   document.addEventListener('click', e => {
-    const item = e.target.closest('.navmenu [data-view]'); if (item) return go(item.dataset.view);
-    const b = e.target.closest('nav.tabs button'); if (b) return b.dataset.group ? openNavMenu(b) : go(b.dataset.view);
-    if (!e.target.closest('.navmenu') || e.target.closest('.navmenu [data-act]')) setTimeout(closeNavMenu, 0);
+    const sub = e.target.closest('#subnav [data-view]'); if (sub) return go(sub.dataset.view);
+    const b = e.target.closest('nav.tabs button:not(.navadd)'); if (!b) return;
+    if (!b.dataset.group) return go(b.dataset.view);
+    const g = NAV.find(n => n.id === b.dataset.group); go(g.items.some(([v]) => v === view) ? view : lastSub[g.id] || g.items[0][0]);
   });
   $('#btnProfile').addEventListener('click', () => go('profile'));
   // Animations « à la Apple » pour les changements d'écran internes et les listes qui se réordonnent
@@ -1440,7 +1438,7 @@
   // En-tête qui se floute au défilement
   addEventListener('scroll', () => document.querySelector('.top')?.classList.toggle('scrolled', scrollY > 8), { passive: true });
   // Retour haptique léger (Android ; ignoré sur iPhone)
-  document.addEventListener('click', e => { if (navigator.vibrate && e.target.closest('.cta, .btn.primary, .addbig, .chk, nav.tabs button, .navmenu button, input[type=checkbox]')) try { navigator.vibrate(8); } catch {} }, true);
+  document.addEventListener('click', e => { if (navigator.vibrate && e.target.closest('.cta, .btn.primary, .addbig, .chk, nav.tabs button, .subnav button, input[type=checkbox]')) try { navigator.vibrate(8); } catch {} }, true);
   function dayLabel(k) {
     if (k === todayKey()) return "Aujourd'hui";
     if (k === addDays(todayKey(), -1)) return 'Hier';
@@ -1507,7 +1505,7 @@
     $('#daynav').hidden = view !== 'today';
     $('#dayLabel').textContent = dayLabel(day);
     $('#nextDay').disabled = day >= todayKey();
-    const fn = { today: renderToday, calendar: renderCalendar, coach: renderCoach, shop: renderShop, progress: renderProgress, profile: renderProfile, foods: renderFoods, photos: renderPhotos, gym: renderGym }[view];
+    const fn = { today: renderToday, calendar: renderCalendar, coach: renderCoach, shop: renderShop, progress: renderProgress, routine: renderRoutine, profile: renderProfile, foods: renderFoods, photos: renderPhotos, gym: renderGym }[view];
     try { fn(compute()); }
     catch (err) {
       console.error(err);
@@ -1517,37 +1515,19 @@
     }
   }
 
-  function activityCard(k, C) {
-    const a = S.activity[k] || {}, sessions = a.sessions || [], w = C.w || 70;
-    const filled = hasActivity(k);
-    const isToday = k === todayKey();
-    const brk = C.act ? `<p class="hint">Cible ${fmt(C.K)} = base ${fmt(C.act.base)}${C.act.steps ? ` + pas ${fmt(C.act.steps * SPORT_SHARE)}` : ''}${C.act.sess ? ` + sport ${fmt(C.act.sess * SPORT_SHARE)}` : ''}${C.act.deficit > 0 ? ` − déficit ${fmt(C.act.deficit)}${C.act.floor ? ' (remontée au minimum conseillé)' : ''}` : C.act.deficit < 0 ? ` + surplus ${fmt(-C.act.deficit)}` : ''}. Sport et pas comptés à 75 %.</p>`
-      : S.override.kcal && filled ? '<p class="hint">Tu as fixé tes calories à la main dans le profil : l’activité ne change pas ta cible.</p>' : '';
-    if (!filled) return `
-      <div class="actask">
-        <span class="soft">${isToday ? 'Ton activité ?' : 'Activité ?'}</span>
-        <button class="chip" data-act="actnone">Repos</button>
-        <button class="chip" data-act="actsession">Séance</button>
-        <button class="chip" data-act="actsteps">Pas</button>
-      </div>`;
-    const summary = [a.none && !sessions.length ? 'Repos' : '', ...sessions.map(x => `${SPORTS[x.type][1]} ${x.min} min`), a.steps != null ? `${fmt(a.steps)} pas` : ''].filter(Boolean).join(' · ');
-    const bonus = C.act ? (C.act.steps + C.act.sess) * SPORT_SHARE : 0;
-    return `
-      <details class="actbox" ${actOpen ? 'open' : ''}>
-        <summary>${ico('run', 18)}<span class="s">${esc(summary)}</span>${bonus ? `<b class="green">+${fmt(bonus)} kcal</b>` : ''}</summary>
-      <div class="actin">
-        <div class="row"><span class="soft">Détail de l’activité</span><button class="linkbtn" data-act="actreset">Effacer</button></div>
-        <div class="list">
-          ${a.none && !sessions.length ? '<div class="item compact"><div class="info"><div class="name">Repos</div><div class="sub">Pas de séance aujourd’hui</div></div></div>' : ''}
-          ${sessions.map((x, i) => `<div class="item compact"><div class="info"><div class="name">${SPORTS[x.type][1]}</div><div class="sub">${x.min} min · ${INTENS[x.int][1].toLowerCase()}</div></div>
-            <div class="val">~${fmt(sessionKcal(x, w))} kcal</div><button class="x" data-act="actdel" data-arg="${i}" aria-label="Retirer">×</button></div>`).join('')}
-          <button class="item compact ${a.steps != null && !a.stepsReal && isToday && new Date().getHours() >= 18 ? 'remind' : ''}" data-act="actsteps"><div class="info"><div class="name">${a.steps != null ? `${fmt(a.steps)} pas ${a.stepsReal ? '<span class="src reel">réel</span>' : '<span class="src estime">prévu</span>'}` : 'Ajouter mes pas'}</div>
-            <div class="sub">${a.steps == null ? 'estimation le matin, vrai chiffre le soir' : a.stepsReal ? 'vrai chiffre de la journée' : isToday && new Date().getHours() >= 18 ? 'Fin de journée : mets le vrai chiffre (app Santé)' : 'estimation, touche pour corriger le soir'}</div></div>
-            ${a.steps != null ? `<div class="val">~${fmt(Math.max(0, a.steps - BASE_STEPS) * 0.00057 * w)} kcal</div>` : ''}</button>
-        </div>
-        <button class="btn sm" data-act="actsession">${ico('plus', 16)}Ajouter une séance</button>
-        ${brk}
-      </div></details>`;
+  // Activité du jour : trois choix, puis ce qui est noté
+  function openActivity() {
+    const C = dayC(day, compute()), a = S.activity[day] || {}, sessions = a.sessions || [], w = C.w || 70, eve = day === todayKey() && new Date().getHours() >= 18;
+    const brk = C.act && hasActivity(day) ? `<p class="hint">Ta cible du jour : <b>${fmt(C.K)} kcal</b> = ${fmt(C.act.base)} de base${C.act.steps ? ` + ${fmt(C.act.steps * SPORT_SHARE)} pour les pas` : ''}${C.act.sess ? ` + ${fmt(C.act.sess * SPORT_SHARE)} pour le sport` : ''}${C.act.deficit > 0 ? ` − ${fmt(C.act.deficit)} de déficit${C.act.floor ? ' (remontée au minimum conseillé)' : ''}` : C.act.deficit < 0 ? ` + ${fmt(-C.act.deficit)} de surplus` : ''}.</p>`
+      : S.override.kcal && hasActivity(day) ? '<p class="hint">Tu as fixé tes calories à la main dans le profil : l’activité ne change pas ta cible.</p>' : '<p class="hint">Plus tu bouges, plus ta cible de calories monte.</p>';
+    openSheet(`<div id="actSheet"><h3>Tu as bougé ${day === todayKey() ? 'aujourd’hui' : 'ce jour-là'} ?</h3></div>
+      <div class="tiles3">
+        <button type="button" class="tile3 ${a.none && !sessions.length ? 'on' : ''}" data-act="actnone">${ico('moon', 26)}Repos</button>
+        <button type="button" class="tile3 ${sessions.length ? 'on' : ''}" data-act="actsession">${ico('dumb', 26)}${sessions.length ? 'Autre séance' : 'Séance'}</button>
+        <button type="button" class="tile3 ${a.steps != null ? 'on' : ''}" data-act="actsteps">${ico('run', 26)}${a.steps != null ? `${fmt(a.steps)} pas` : 'Pas'}</button></div>
+      ${a.steps != null && !a.stepsReal && eve ? '<p class="warnline">Fin de journée : remplace ton estimation par le vrai nombre de pas (app Santé).</p>' : ''}
+      ${sessions.length ? `<div class="list">${sessions.map((x, i) => `<div class="item compact"><div class="info"><div class="name">${SPORTS[x.type][1]}</div><div class="sub">${x.min} min · ${INTENS[x.int][1].toLowerCase()} · ~${fmt(sessionKcal(x, w))} kcal</div></div><button class="x" data-act="actdel" data-arg="${i}" aria-label="Retirer">×</button></div>`).join('')}</div>` : ''}
+      ${brk}${hasActivity(day) ? '<button type="button" class="linkbtn" data-act="actreset">Tout effacer</button>' : ''}`);
   }
   // ---------- Muscu : les charges, pour vérifier qu'on garde sa force ----------
   // 3e valeur : 'h' = poids d'un haltère, 'c' = poids du corps (+ lest éventuel), rien = charge totale
@@ -1598,7 +1578,6 @@
     const today = todayKey(), done = gymOn(today), F = strength(), ref = nextSession(), todo = ref ? gymOn(ref).filter(x => !done.some(y => y.ex === x.ex)) : [], exs = [...new Set([...S.gym.log].sort((a, b) => b.d.localeCompare(a.d)).map(x => x.ex))];
     const counted = (S.activity[today]?.sessions || []).some(x => x.type === 'muscu'), m = F && strengthMsg(F, C, true), cmp = x => { const L = liftLog(x.ex).filter(y => y.d < x.d), p = L[L.length - 1]; if (!p) return ''; const v = (best(x) / best(p) - 1) * 100; return `<b class="num ${v >= 1 ? 'green' : v <= -3 ? 'red' : 'muted'}">${Math.abs(v) < 1 ? '=' : `${sgn(v)} %`}</b>`; };
     $('#view-gym').innerHTML = `
-      <div><div class="title">Muscu</div><div class="subtitle">Note tes charges pour vérifier que tu gardes ta force</div></div>
       ${m ? `<div class="card hero gymv"><div class="row"><h3>${m[1]}</h3><span class="badge ${{ good: 'green', warn: 'orange', bad: 'red' }[m[0]]}">${sgn(F.pct, 1)} %</span></div><p class="soft">${m[2]}</p></div>`
         : S.gym.log.length ? '<p class="hint">Dès que tu auras refait un exercice à 10 jours d’écart ou plus, je te dirai si ta force tient.</p>' : ''}
       <div class="card">
@@ -1660,8 +1639,6 @@
     drawChart($('#liftChart'), L.map(x => ({ d: x.d, v: Math.round(best(x) * 10) / 10 })), 'kg', false);
   }
 
-  let actOpen = false;
-  document.addEventListener('toggle', e => { if (e.target.classList?.contains('actbox')) actOpen = e.target.open; }, true);
   function actDay() { return (S.activity[day] = S.activity[day] || { sessions: [] }); }
   function openSession(pre) {
     const C = compute(), w = C.w || 70;
@@ -1763,68 +1740,196 @@
     return out;
   }
   let gapNow = [];
-  function proteinGap(C, t) {
-    gapNow = []; const h = new Date().getHours() + new Date().getMinutes() / 60, need = Math.ceil(C.Pmin - t.prot);
-    if (day !== todayKey() || !t.n || !C.hasTargets || need < 4) return '';
+  function openGap() {
+    const C = dayC(day, compute()), t = totals(day), h = new Date().getHours() + new Date().getMinutes() / 60, need = Math.ceil(C.Pmin - t.prot); gapNow = [];
+    if (need < 4) return openDayDetail();
     const dined = entries(day).some(e => e.time && momentOf(e.time)[0] === 'din' && e.kcal >= 200);
-    if (h >= 4.5 && h < 17 && !dined) return '';
-    if (h < 4.5 || t.kcal < C.K * .25) return ''; // pas la peine tant que la journée est presque vide
     const z = kcalZone(C.K), over = t.kcal > z.hi, room = over ? 160 : Math.max(150, Math.min(z.hi - t.kcal, 700)), ideas = gapNow = proteinIdeas(C, need, room, dined || h >= 21.5), any = (S.fridge || []).length > 0;
     const two = ideas.length > 1 && ideas[0].prot < need * .8 ? ideas[0].prot + ideas[1].prot : 0;
-    return `<div class="card gap">
-      <div class="row"><h3>Il te manque ${fmt(need)} g de protéines</h3><button type="button" class="linkbtn" data-act="fridge">Mon frigo</button></div>
-      <p class="soft">${over ? `Côté calories tu es déjà au-dessus, donc seulement si tu as encore faim. Demain, commence plus tôt dans la journée.` : `Pour valider ta journée (${fmt(C.Pmin)} g). Il reste ${fmt(Math.max(0, C.K - t.kcal))} kcal${dined ? '' : ', à compter dans ton dîner'}.`}</p>
-      ${ideas.length ? `<div class="gaplist">${ideas.map((x, i) => `<div class="gapit"><button type="button" class="info" data-act="gapopen" data-arg="${i}"><span class="name">${esc(x.f.name)}</span><span class="sub">${esc(x.p.lbl)}${x.raw ? ', poids cru' : ''} · ${fmt(x.kcal)} kcal · ${esc(x.why)}</span></button><b class="green num">+${fmt(x.prot)} g</b><button type="button" class="acc" data-act="gapadd" data-arg="${i}" aria-label="Ajouter ${esc(x.f.name)}">${ico('plus', 18)}</button></div>`).join('')}</div>
-        ${two ? `<p class="hint">Les deux premiers ensemble : +${fmt(two)} g${two >= need ? ', journée validée' : ''}.</p>` : ''}`
-        : `<button type="button" class="btn" data-act="fridge">${ico('box', 18)}${any ? 'Rien de riche en protéines dans ton frigo : mets-le à jour' : 'Dis-moi ce que tu as chez toi'}</button>`}</div>`;
+    openSheet(`<div><h3>Il te manque ${fmt(need)} g de protéines</h3><p class="soft">${over ? 'Côté calories tu es déjà au-dessus : seulement si tu as encore faim.' : `Il reste ${fmt(Math.max(0, C.K - t.kcal))} kcal${dined ? '' : ', à compter dans ton prochain repas'}.`}</p></div>
+      ${ideas.length ? `<div class="gaplist">${ideas.map((x, i) => `<div class="gapit"><button type="button" class="info" data-act="gapopen" data-arg="${i}"><span class="name">${esc(x.f.name)}</span><span class="sub">${esc(x.p.lbl)}${x.raw ? ', poids cru' : ''} · ${fmt(x.kcal)} kcal · ${esc(x.why)}</span></button><b class="green num">+${fmt(x.prot)} g</b><button type="button" class="acc" data-act="gapadd" data-arg="${i}" aria-label="Ajouter ${esc(x.f.name)}">${ico('plus', 20)}</button></div>`).join('')}</div>
+        ${two ? `<p class="hint">Les deux premiers ensemble : +${fmt(two)} g${two >= need ? ', journée validée' : ''}.</p>` : ''}` : ''}
+      <button type="button" class="btn" data-act="fridge">${ico('box', 18)}${any ? (ideas.length ? 'Mon frigo' : 'Rien de riche en protéines dans ton frigo : mets-le à jour') : 'Dis-moi ce que tu as chez toi'}</button>`);
   }
   const gapFill = x => ({ unit: x.p.u, ...(x.p.pg ? { [PIECES[x.p.u].key]: x.p.pg, [PIECES[x.p.u].last]: x.p.q } : {}) });
+  // ---------- Carte « Maintenant » : le bon message au bon moment, calé sur tes horaires et tes habitudes ----------
+  const SLOT = { pdj: ['petit-déjeuner', .25, .25], dej: ['déjeuner', .35, .3], col: ['collation', .1, .15], din: ['dîner', .3, .3] }, SLOTS4 = Object.keys(SLOT);
+  // Heure de chaque repas : l'heure à laquelle tu manges d'habitude (médiane sur 3 semaines), sinon celle de « Ma journée »
+  function mealTimes(C) {
+    const plan = mealPlan(C).meals, at = re => plan.find(m => re.test(m.name))?.t ?? 720, base = { pdj: at(/^Petit/), dej: at(/^Déj/), col: at(/^Coll/), din: at(/^Dîn/) };
+    const lim = { pdj: [270, 629], dej: [630, 899], col: [900, 1079], din: [1080, 1335] }, seen = { pdj: [], dej: [], col: [], din: [] }; let days = 0;
+    for (let i = 1; i <= 21; i++) { const g = mealGroups(addDays(todayKey(), -i)).filter(x => SLOT[x.id]); if (g.length < 2) continue; days++; for (const x of g) if (x.kcal >= 60) seen[x.id].push(toMin(x.es[0].time)); }
+    return Object.fromEntries(SLOTS4.map(id => { const l = seen[id].sort((a, b) => a - b), n = l.length; return [id, { t: clamp(n >= 4 ? l[n >> 1] : base[id], ...lim[id]), skip: days >= 8 ? n / days < .2 : id === 'pdj' && base.pdj > 645 }]; }));
+  }
+  // Quels repas sont déjà pris aujourd'hui (un déjeuner tardif, après 15 h, compte comme déjeuner) ou sautés
+  function mealState(C, T) {
+    const today = todayKey(), g = Object.fromEntries(mealGroups(today).map(x => [x.id, x.kcal]));
+    if (!((g.dej || 0) >= C.K * .12) && (g.col || 0) >= C.K * .2) { g.dej = g.col; g.col = 0; }
+    return { done: id => id === 'col' ? (g.col || 0) >= 60 : (g[id] || 0) >= C.K * SLOT[id][1] * .35, off: id => T[id].skip || (S.nowSkip?.d === today && S.nowSkip.ids.includes(id)) };
+  }
+  function nowState(C, t) {
+    const today = todayKey(), n = toMin(nowHM()), T = mealTimes(C), tm = S.timing, wake = toMin(tm.wake || '07:00'), bed = toMin(tm.sleep || '23:00');
+    const inR = (a, b) => { a = (a + 1440) % 1440; b = (b + 1440) % 1440; return a <= b ? n >= a && n < b : n >= a || n < b; };
+    if (inR(bed - 30, wake - 75)) { const m = (wake - n + 1440) % 1440; return { sky: 'nuit', title: 'Bonne nuit', sub: `Si tu dors maintenant : <b>${Math.floor(m / 60)} h${m % 60 ? ' ' + pad(m % 60) : ''}</b> de sommeil. C’est là que tu récupères.` }; }
+    if (bed < wake && n < bed) { const m = bed - n; return { sky: 'nuit', title: 'Bientôt dodo', sub: `Coucher prévu dans <b>${m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ' ' + pad(m % 60) : ''}` : `${m} min`}</b>. Si tu as faim, reste léger.` }; }
+    const sky = n < 600 ? 'matin' : n < 900 ? 'midi' : n < 1080 ? 'aprem' : 'soir';
+    if (S.measures.length && measureDue() && n < 660 && !t.n) return { sky, title: 'Avant de manger, ta mesure', sub: 'À jeun, une minute, et ta semaine est lancée.', btn: ['measure', 'Faire ma mesure', 'ruler', today] };
+    const { done, off } = mealState(C, T);
+    const from = { pdj: 75, dej: 75, col: 30, din: 75 }, to = { pdj: 150, dej: 150, col: 75, din: 200 }, todo = SLOTS4.filter(id => !done(id) && !off(id) && n <= T[id].t + to[id]);
+    const left = C.K - t.kcal, pl = Math.max(0, C.P - t.prot), aim = id => { const L = todo.filter(x => T[x].t >= T[id].t), k = L.reduce((a, x) => a + SLOT[x][1], 0), q = L.reduce((a, x) => a + SLOT[x][2], 0);
+      return left < 150 ? 'Tes calories sont presque toutes utilisées : reste léger.' : `Vise <b>~${fmt(Math.round(clamp(left * SLOT[id][1] / k, 80, C.K * (id === 'col' ? .15 : .5)) / 10) * 10)} kcal</b> et <b>${fmt(clamp(Math.round(pl * SLOT[id][2] / q / 5) * 5, 10, id === 'col' ? 30 : 60))} g</b> de protéines`; };
+    const train = tm.train && !(S.activity[today]?.sessions || []).length ? toMin(tm.train) : null;
+    if (train != null && inR(train - 60, train)) return { sky: 'sport', title: `Séance dans ${(train - n + 1440) % 1440} min`, sub: 'Bois un coup, et prépare tes charges.', btn: ['gympick', 'Mes charges', 'dumb'] };
+    const id = todo.find(x => n >= T[x].t - from[x]);
+    if (id) {
+      const late = n > T[id].t + 60, soon = n < T[id].t - 15;
+      const title = { pdj: soon ? 'Bientôt le petit-déj' : late ? 'Tu as pris un petit-déj ?' : 'C’est l’heure du petit-déj', dej: soon ? 'On mange bientôt' : late ? 'Tu as mangé ce midi ?' : 'C’est l’heure de manger', col: 'Un petit creux ?', din: soon ? 'Bientôt le dîner' : late ? 'Tu as dîné ?' : 'C’est l’heure du dîner' }[id];
+      return { sky, title, sub: aim(id), meal: id, late: late || id === 'col' };
+    }
+    if (train != null && inR(train + 60, train + 200)) return { sky: 'sport', title: 'Séance terminée ?', sub: 'Note-la : ta cible de calories monte.', btn: ['actsession', 'Noter ma séance', 'dumb'] };
+    const next = todo[0]; if (next) return { sky, title: `Prochain repas vers ${hmShort(toHM(T[next].t))}`, sub: aim(next) };
+    // fin de journée : où tu en es, en une phrase
+    const z = kcalZone(C.K), need = Math.ceil(C.Pmin - t.prot), gap = dayGap(day, C, t.kcal);
+    if (!t.n) return { sky, title: 'Rien de noté aujourd’hui', sub: 'Ajoute au moins tes repas principaux, même à peu près.' };
+    if (need >= 4) return { sky, title: `Encore ${fmt(need)} g de protéines`, sub: t.kcal > z.hi ? 'Seulement si tu as encore faim.' : 'Et ta journée est validée.', btn: ['gapsheet', 'Voir 3 idées', 'bulb'] };
+    if (t.kcal > z.hi) return { sky, title: 'Un peu au-dessus aujourd’hui', sub: 'Un écart isolé ne change rien : demain, tu reprends normalement.' };
+    if (t.kcal < z.lo) return { sky, title: `Il te reste ${fmt(left)} kcal`, sub: 'Une petite collation et tu es dans ta cible.' };
+    return { sky, win: true, title: 'Journée réussie', sub: C.goal === 'seche' && gap >= 50 ? `<b>~${fmt(gap)} kcal</b> de déficit, protéines validées.` : 'Calories et protéines dans la cible.' };
+  }
+  // Petit ciel dessiné selon le moment : soleil qui se lève, plein midi, coucher, lune et étoiles
+  const HILL = '<path class="h1" d="M0 178c70-26 128-30 196-12s112 8 164-22v56H0z"/>', HILL2 = '<path class="h2" d="M96 170c56-40 104-48 156-26s76 0 108-26v82H96z"/>', halo = (x, y, q) => `<circle fill="url(#halo)" class="halo" cx="${x}" cy="${y}" r="${q}"/>`;
+  const SKY = {
+    matin: halo(292, 100, 92) + '<circle class="sun" cx="292" cy="100" r="33"/>' + HILL2 + HILL,
+    midi: halo(300, 54, 92) + '<circle class="sun" cx="300" cy="54" r="30"/><path class="cloud" d="M276 112a11 11 0 0 1 2-22 17 17 0 0 1 32-3 13 13 0 0 1 4 25z"/>' + HILL,
+    aprem: halo(292, 72, 92) + '<circle class="sun" cx="292" cy="72" r="31"/><path class="cloud" d="M296 122a10 10 0 0 1 2-20 15 15 0 0 1 28-3 12 12 0 0 1 4 23z"/>' + HILL,
+    soir: halo(290, 112, 104) + '<circle class="sun" cx="290" cy="112" r="36"/>' + HILL2 + HILL,
+    nuit: halo(296, 66, 96) + '<path class="moon" d="M318 82a32 32 0 1 1-32-44 25 25 0 0 0 32 44z"/><g class="stars"><circle cx="236" cy="34" r="2"/><circle cx="256" cy="92" r="1.6"/><circle cx="340" cy="30" r="1.9"/><circle cx="206" cy="66" r="1.4"/><circle cx="342" cy="112" r="2"/><circle cx="268" cy="20" r="1.5"/></g>' + HILL,
+    sport: halo(292, 76, 96) + '<g class="bar" transform="rotate(-18 292 76)"><rect x="240" y="71" width="104" height="10" rx="5"/><rect x="248" y="50" width="15" height="52" rx="6"/><rect x="321" y="50" width="15" height="52" rx="6"/><rect x="234" y="60" width="10" height="32" rx="5"/><rect x="340" y="60" width="10" height="32" rx="5"/></g>'
+  };
+  function nowCard(C, t) {
+    const btn = (a, l, i, cls, arg) => `<button type="button" class="nbtn ${cls || ''}" data-act="${a}" ${arg ? `data-arg="${arg}"` : ''} ${l ? '' : `aria-label="${{ scan: 'Scanner', search: 'Chercher un aliment', goideas: 'Une idée de repas' }[a]}"`}>${ico(i, 20)}${l || ''}</button>`;
+    let st;
+    if (!C.hasTargets) st = { sky: 'matin', title: 'Bienvenue', sub: 'Remplis ton profil : je calcule tes calories et tes protéines.', btn: ['goprofile', 'Mon profil', 'edit'] };
+    else if (day !== todayKey()) { const v = status(day, C), gap = t.n && !incomplete(t, C.K) ? dayGap(day, C, t.kcal) : null; st = { sky: 'past', kick: longDay(day), title: !t.n ? 'Rien de noté ce jour-là' : { green: 'Cible tenue', orange: 'Un peu à côté', red: 'Loin de la cible' }[v] || 'Journée en cours', sub: C.goal === 'seche' && gap >= 50 ? `<b>~${fmt(gap)} kcal</b> de déficit` : t.n ? `${fmt(t.kcal)} kcal · ${fmt(t.prot)} g de protéines` : 'Tu peux encore ajouter tes repas.' }; }
+    else st = nowState(C, t);
+    return `<section class="now s-${st.sky} ${st.win ? 'win' : ''}" id="now">${SKY[st.sky] ? `<svg class="sky" viewBox="0 0 360 200" preserveAspectRatio="xMaxYMax slice" aria-hidden="true"><defs><radialGradient id="halo"><stop offset="0" stop-color="var(--sk)" stop-opacity=".55"/><stop offset="1" stop-color="var(--sk)" stop-opacity="0"/></radialGradient></defs>${SKY[st.sky]}</svg>` : ''}
+      <span class="kick ${st.kick ? '' : 'clock'}">${st.kick ? esc(st.kick) : hmShort(nowHM())}</span><h2>${st.title}</h2><p>${st.sub}</p>
+      <div class="nbtns">${st.btn ? btn(st.btn[0], st.btn[1], st.btn[2], 'main', st.btn[3]) + btn('scan', '', 'scan') + btn('search', '', 'search') : btn('scan', 'Scanner', 'scan', 'main') + btn('search', 'Chercher', 'search') + (st.meal ? btn('goideas', '', 'bulb') : '')}</div>
+      ${st.late && st.meal !== 'col' ? `<button type="button" class="nskip" data-act="nowskip" data-arg="${st.meal}">Je l’ai sauté</button>` : st.meal === 'col' ? `<button type="button" class="nskip" data-act="nowskip" data-arg="col">Pas faim</button>` : ''}</section>`;
+  }
+  // Objectifs du jour : des anneaux colorés à remplir, chacun ouvre ce qu'il faut faire
+  function goalsCard(C, t) {
+    if (!C.hasTargets) return '';
+    const isToday = day === todayKey(), z = kcalZone(C.K), a = S.activity[day] || {}, tp = S.photos[day] || {}, h = new Date().getHours(), over = t.kcal > z.hi;
+    const G = [{ id: 'kcal', i: 'flame', l: 'Calories', p: t.kcal / z.lo, ok: goalOk(C, t), bad: over && !goalOk(C, t), act: 'daydetail' }, { id: 'prot', i: 'drum', l: 'Protéines', p: t.prot / C.Pmin, ok: t.prot >= C.Pmin, act: isToday && t.prot < C.Pmin ? 'gapsheet' : 'daydetail' },
+      { id: 'act', i: 'run', l: 'Activité', p: hasActivity(day) ? 1 : 0, ok: hasActivity(day) && !(isToday && h >= 18 && a.steps != null && !a.stepsReal), act: 'activity' }];
+    if (isToday && S.photoSkip !== day && (usesPhotos() || h >= 18 || tp.front || tp.side)) G.push({ id: 'photo', i: 'cam', l: 'Photo', p: ((tp.front ? 1 : 0) + (tp.side ? 1 : 0)) / 2, ok: !!(tp.front && tp.side), act: 'pcap', arg: tp.front ? 'side' : 'front' });
+    let streak = 0; for (let k = totals(todayKey()).n ? todayKey() : addDays(todayKey(), -1); totals(k).n && streak < 999; k = addDays(k, -1)) streak++;
+    const n = G.filter(x => x.ok).length, all = n === G.length;
+    return `<section class="goals ${all ? 'all' : ''}"><div class="gh"><h2>${all ? 'Tout est validé !' : 'Objectifs du jour'}</h2>${streak >= 2 ? `<span class="streak" aria-label="${streak} jours notés d’affilée">${ico('flame', 15)}${streak} jours</span>` : `<span class="muted">${n}/${G.length}</span>`}</div>
+      <div class="gl">${G.map(x => `<button type="button" class="goal g-${x.id} ${x.ok ? 'ok' : ''} ${x.bad ? 'bad' : ''}" data-act="${x.act}" ${x.arg ? `data-arg="${x.arg}"` : ''} aria-label="${x.l} : ${x.ok ? 'validé' : 'à faire'}"><span class="gr"><svg viewBox="0 0 64 64" aria-hidden="true"><circle class="t" cx="32" cy="32" r="28"/><circle class="b" data-m="g${x.id}" cx="32" cy="32" r="28" stroke-dasharray="176" stroke-dashoffset="${(176 * (1 - clamp(x.p, 0, 1))).toFixed(1)}"/></svg>${ico(x.i, 24)}${x.ok ? `<i class="gk">${ico('check', 12)}</i>` : ''}</span>${x.l}</button>`).join('')}</div></section>`;
+  }
+  // Récap de la semaine : une seule fois, dimanche ou lundi, avec les 7 jours en barres
+  function recapCard(C) {
+    const wd = new Date().getDay(); if (day !== todayKey() || wd > 1) return '';
+    const mon = wd === 0 ? mondayOf(todayKey()) : addDays(mondayOf(todayKey()), -7); if (S.recapSeen === mon) return '';
+    const R = weekRecap(mon, C); if (R.st.logged < 3) return '';
+    return `<button class="report" data-act="recap" data-arg="${mon}"><span class="wb" aria-hidden="true">${[0, 1, 2, 3, 4, 5, 6].map(i => { const k = addDays(mon, i), tt = totals(k), s2 = status(k, C); return `<i class="${s2 || ''}" style="height:${tt.n ? Math.round(clamp(tt.kcal / dayC(k, C).K, .15, 1.3) / 1.3 * 100) : 6}%"></i>`; }).join('')}</span><span class="rx"><span class="kick">Récap de la semaine</span><b>${esc(R.v[1])}</b></span><i class="chev">›</i></button>`;
+  }
+  // Tout le détail de la journée, seulement quand on touche la carte des calories
+  function openDayDetail() {
+    const C = dayC(day, compute()), t = totals(day), z = kcalZone(C.K), q = dayQuality(day), a = S.activity[day] || {}, row = (l, v, h) => `<div class="fact"><span>${l}${h ? `<small>${h}</small>` : ''}</span><b class="num">${v}</b></div>`;
+    openSheet(`<h3>${day === todayKey() ? 'Ta journée' : esc(longDay(day))} en détail</h3>
+      <div class="facts">${row('Calories', `${fmt(t.kcal)} / ${fmt(C.K)}`, `ok entre ${fmt(z.lo)} et ${fmt(z.hi)}`)}${row('Protéines', `${fmt(t.prot)} / ${fmt(C.P)} g`, `validées dès ${fmt(C.Pmin)} g`)}
+        ${t.withMacros ? row('Glucides', `${fmt(t.carbs)} g`) + row('Lipides', `${fmt(t.fat)} g`, t.withMacros < t.n ? `connus pour ${t.withMacros} aliment${t.withMacros > 1 ? 's' : ''} sur ${t.n}` : '') : ''}
+        ${q ? `<div class="fact"><span>Qualité des aliments</span><span class="qb ${q[0]}">${q[1]}</span></div>` : ''}
+        ${row('Activité', hasActivity(day) ? esc([a.none && !(a.sessions || []).length ? 'Repos' : '', ...(a.sessions || []).map(x => `${SPORTS[x.type][1]} ${x.min} min`), a.steps != null ? `${fmt(a.steps)} pas` : ''].filter(Boolean).join(' · ')) : 'à noter', C.act && C.root?.K && Math.abs(C.K - C.root.K) >= 30 ? `cible d’un jour normal : ${fmt(C.root.K)} kcal` : '')}</div>
+      ${dayDefHtml(day, C, t)}
+      <div class="grid2"><button class="btn" data-act="activity">${ico('run', 18)}Activité</button><button class="btn" data-act="goprofile">${ico('edit', 18)}Mes cibles</button></div>`);
+  }
   function renderToday(C) {
     C = dayC(day, C);
-    const t = totals(day);
-    const left = C.K - t.kcal, kl = kcalLevel(t.kcal, C.K), z = kl.z, okP = t.prot >= C.Pmin;
+    const t = totals(day), left = C.K - t.kcal, kl = kcalLevel(t.kcal, C.K), z = kl.z;
     const kp = Math.min(t.kcal / C.K * 100, 100), kb = Math.min(t.kcal / z.hi * 100, 100), pp = Math.min(t.prot / C.P * 100, 100);
     const kc = kl.dir > 0 ? (kl.lvl > 1 ? 'over' : 'near') : !kl.lvl && t.n ? 'inz' : '';
     // barres : rouge = loin de l'objectif, orange = presque, vert = atteint (mêmes seuils que l'agenda)
     const barCls = l => !t.n ? '' : ['inz', 'near', 'over'][l], kBar = barCls(kl.lvl), pBar = barCls(protLevel(t.prot, C));
-    const sg = suggestions(day, C, S.coachLevel, 1), sug = sg.list[0];
-    const isMon = new Date().getDay() === 1 || new Date().getDay() === 0;
-    const lastMon = new Date().getDay() === 0 ? mondayOf(todayKey()) : addDays(mondayOf(todayKey()), -7);
-    const recap = isMon && day === todayKey() ? weekRecap(lastMon, C) : null;
-    const foods = quickFoods(8), gap = proteinGap(C, t);
+    const isToday = day === todayKey();
     $('#view-today').innerHTML = `
-      <div class="card hero">
-        <div class="herorow">
-          <div class="ring big2 ${kc}"><svg viewBox="0 0 112 112" aria-hidden="true"><circle class="t" cx="56" cy="56" r="48"/><circle class="b" data-m="ring" cx="56" cy="56" r="48" stroke-dasharray="301.6" stroke-dashoffset="${301.6 * (1 - kp / 100)}"/></svg>
-            <div><strong class="num" data-count="${Math.round(Math.abs(left))}" data-pre="${left < 0 ? '+' : ''}">${left < 0 ? '+' : ''}${fmt(Math.abs(left))}</strong><span>${kl.dir > 0 ? 'au-dessus' : left < 0 ? 'en plus ✓' : kc === 'inz' ? 'restantes ✓' : 'kcal restantes'}</span></div></div>
-          <div class="herobars">
-            <div class="bar"><div class="row"><span class="soft">Calories</span><b class="num">${fmt(t.kcal)} <span class="muted">/ ${fmt(C.K)}</span></b></div><div class="track kz"><b class="zone" style="left:${z.lo / z.hi * 100}%"></b><i data-m="kbar" class="${kBar}" style="width:${kb}%"></i></div>
-              <span class="minlbl ${kc === 'inz' ? 'ok' : ''}">${C.goal === 'seche' ? 'ok' : 'bon'} entre ${fmt(z.lo)} et ${fmt(z.hi)}${kc === 'inz' ? ' ✓' : ''}</span>${C.act && C.root?.K && Math.abs(C.K - C.root.K) >= 30 ? `<span class="minlbl">${fmt(C.root.K)} un jour normal</span>` : ''}</div>
-            <div class="bar"><div class="row"><span class="soft">Protéines</span><b class="num">${fmt(t.prot)} <span class="muted">/ ${fmt(C.P)} g</span></b></div><div class="track prot ${okP ? 'okmin' : ''}"><i data-m="pbar" class="${pBar}" style="width:${pp}%"></i>${C.Pmin < C.P ? `<b class="minmark" style="left:${C.Pmin / C.P * 100}%" title="Validé dès ${fmt(C.Pmin)} g"></b>` : ''}</div>
-              ${C.Pmin < C.P ? `<span class="minlbl">bon dès ${fmt(C.Pmin)} g${okP ? ' ✓' : ''}</span>` : ''}</div>
-            ${t.withMacros ? `<p class="macros" style="margin:2px 0 0">Glucides <b>${fmt(t.carbs)} g</b> · Lipides <b>${fmt(t.fat)} g</b>${t.withMacros < t.n ? ` <span class="muted">(${t.withMacros}/${t.n} aliments connus)</span>` : ''}</p>` : ''}
-          </div>
-        </div>
-        ${dayDefHtml(day, C, t)}
-        ${activityCard(day, C)}
-      </div>
-      <div class="actrow">
-        <button class="cta" data-act="scan">${ico('scan', 22)}Scanner</button>
-        <button class="sqbtn" data-act="search" aria-label="Rechercher">${ico('search', 22)}</button>
-        <button class="sqbtn" data-act="manual" aria-label="Étiquette ou à la main">${ico('edit', 21)}</button>
-      </div>
-      ${foods.length ? `<div class="quick scrollx" aria-label="Ajout rapide">${foods.map(f => `<button class="qk" data-act="food" data-arg="${esc(f.key)}">${f.fav ? '<i class="fstar">★</i>' : ''}<span class="name">${esc(f.name)}</span>${ico('plus', 15)}</button>`).join('')}<button class="qk all" data-act="gofoods">Tous</button></div>` : ''}
-      ${gap}
-      ${measureDue() ? estimateHtml(C, true) : ''}
-      ${recap ? `<button class="tip" data-act="gocal" data-arg="${lastMon}"><span class="ico">${ico('cal', 20)}</span><span><b>Récap de ta semaine : ${esc(recap.v[1])}</b><span>Touche pour voir le détail et les actions</span></span></button>` : ''}
-      ${sug && !(gap && sg.light) ? `<button class="tip" data-act="recipe" data-arg="${sug.r.id}|${sug.f}"><span class="ico">${ico('bulb', 20)}</span><span><b>Idée ${esc(sg.meal.label.toLowerCase())} : ${esc(sug.r.name)}</b><span>${fmt(sug.s.kcal)} kcal · ${fmt(sug.s.prot)} g prot. · ${sug.r.time} min</span></span></button>` : ''}
-      <div class="sec"><h2>Journal</h2><span>${(() => { const q = dayQuality(day); return q ? `qualité <span class="qtxt ${q[0]}">${q[1]}</span>` : `${t.n} aliment${t.n > 1 ? 's' : ''}`; })()}</span></div>
-      ${t.n ? `<div class="journal">${journalHtml(day, false)}</div>`
-        : `<div class="empty">${C.hasTargets ? 'Rien pour l’instant : scanne ton premier aliment.' : 'Commence par ton profil (icône en haut à droite) et une mesure dans Progrès.'}</div>`}
-      ${measureDue() ? '' : estimateHtml(C, true)}
-      ${photoNudge()}`;
+      ${nowCard(C, t)}
+      ${C.hasTargets ? `<button type="button" class="card hero herob" data-act="daydetail" aria-label="Voir le détail de la journée">
+        <span class="ring big2 ${kc}"><svg viewBox="0 0 112 112" aria-hidden="true"><circle class="t" cx="56" cy="56" r="48"/><circle class="b" data-m="ring" cx="56" cy="56" r="48" stroke-dasharray="301.6" stroke-dashoffset="${301.6 * (1 - kp / 100)}"/></svg>
+          <span class="rin"><strong class="num" data-count="${Math.round(Math.abs(left))}" data-pre="${left < 0 ? '+' : ''}">${left < 0 ? '+' : ''}${fmt(Math.abs(left))}</strong><span>${kl.dir > 0 ? 'au-dessus' : left < 0 ? 'en plus ✓' : kc === 'inz' ? 'restantes ✓' : 'kcal restantes'}</span></span></span>
+        <span class="herobars">
+          <span class="bar"><span class="row"><span class="soft">Calories</span><b class="num">${fmt(t.kcal)} <span class="muted">/ ${fmt(C.K)}</span></b></span><span class="track kz"><b class="zone" style="left:${z.lo / z.hi * 100}%"></b><i data-m="kbar" class="${kBar}" style="width:${kb}%"></i></span></span>
+          <span class="bar"><span class="row"><span class="soft">Protéines</span><b class="num">${fmt(t.prot)} <span class="muted">/ ${fmt(C.P)} g</span></b></span><span class="track prot"><i data-m="pbar" class="${pBar}" style="width:${pp}%"></i></span></span>
+        </span></button>` : ''}
+      ${C.hasTargets ? bellCard() : ''}
+      ${isToday && C.hasTargets && measureDue() ? (S.measures.length && !t.n && new Date().getHours() < 11 ? '' : missionCard()) : recapCard(C)}
+      ${goalsCard(C, t)}
+      ${t.n || C.hasTargets ? `<div class="sec"><h2>Journal</h2>${t.n ? `<span>${t.n} aliment${t.n > 1 ? 's' : ''}</span>` : ''}</div>` : ''}
+      ${t.n ? `<div class="journal">${journalHtml(day, false)}</div>` : C.hasTargets ? '<div class="empty">Ce que tu manges s’affichera ici.</div>' : ''}`;
   }
+  // ---------- Rappels ----------
+  const usesPhotos = () => Object.keys(S.photos).some(k => k >= addDays(todayKey(), -21) && (S.photos[k].front || S.photos[k].side));
+  const NOTIFS = [['meals', 'Repas', 'À l’heure où tu manges, avec une idée de plat', 'flame', '#ff9f43', 1], ['goal', 'Bilan du soir', 'Les calories et protéines qu’il te reste', 'drum', '#ff6b8b', 1], ['bed', 'Coucher', '30 minutes avant l’heure prévue', 'moon', '#a986ff', 1],
+    ['wake', 'Réveil', APP?.os === 'android' ? 'Sonne en boucle jusqu’à ce que tu l’arrêtes' : 'À ton heure de lever', 'alarm', '#ffb35c', 0], ['measure', 'Mesure de la semaine', 'Le matin, avant de manger', 'ruler', '#5fd39a', 1], ['train', 'Séance', '30 minutes avant, avec tes exercices', 'dumb', '#4db3ff', 1], ['photo', 'Photo du soir', 'Si tu suis ton corps en photo', 'cam', '#c08bff', 0], ['recap', 'Récap du dimanche', 'Ta semaine en un coup d’œil', 'cal', '#4db3ff', 1]];
+  // Les 7 prochains jours sont calculés ici, avec tes vraies données ; le téléphone affiche à l'heure dite, sans internet. Recalculé dès que tu notes quelque chose
+  function notifPlan() {
+    const N = S.notif, C0 = compute(); if (!N?.on || !C0.hasTargets) return [];
+    const today = todayKey(), CT = dayC(today, C0), T = mealTimes(CT), M = mealState(CT, T), tm = S.timing, wake = toMin(tm.wake || '07:00'), bed0 = toMin(tm.sleep || '23:00'), bed = bed0 <= wake ? bed0 + 1440 : bed0, out = [], now = Date.now() + 20e3;
+    const push = (i, m, type, title, text, act, more) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + i); d.setMinutes(m); if (d.getTime() > now) out.push({ id: `${type}-${addDays(today, i)}`, t: d.getTime(), title, text, act: act || '', ch: type.split('.')[0], ...more }); };
+    const TITLE = { pdj: 'C’est l’heure du petit-déj', dej: 'C’est l’heure de manger', col: 'Un petit creux ?', din: 'C’est l’heure du dîner' }, KIND = { pdj: 'pdj', dej: 'repas', col: 'collation', din: 'repas' };
+    const idea = (id, k, kcal) => { const L = RECIPES.filter(x => recipeOk(x) && x.meal === KIND[id] && (S.coachLevel === 'tous' || x.level === S.coachLevel)), P = L.length ? L : RECIPES.filter(x => recipeOk(x) && x.meal === KIND[id]), rnd = seeded(hash(k + id)); return P.map(x => [Math.abs(x.kcal - kcal) / kcal + rnd() * .8 - x.prot / x.kcal * 3, x]).sort((a, b) => a[0] - b[0])[0]?.[1].name; };
+    const due = nextMeasureDay(); let measureSet = false;
+    for (let i = 0; i < 7; i++) {
+      const k = addDays(today, i), C = i ? C0 : CT, t = i ? null : totals(today), eatenK = t?.kcal || 0, eatenP = t?.prot || 0, open = SLOTS4.filter(id => i ? !T[id].skip : !M.done(id) && !M.off(id));
+      if (N.meals) for (const id of open) {
+        const L = open.filter(x => T[x].t >= T[id].t), kcal = Math.round(clamp((C.K - eatenK) * SLOT[id][1] / L.reduce((a, x) => a + SLOT[x][1], 0), 80, C.K * (id === 'col' ? .15 : .5)) / 10) * 10, prot = clamp(Math.round((C.P - eatenP) * SLOT[id][2] / L.reduce((a, x) => a + SLOT[x][2], 0) / 5) * 5, 10, id === 'col' ? 30 : 60), n = idea(id, k, kcal);
+        push(i, Math.round((T[id].t - 10) / 5) * 5, 'meals.' + id, TITLE[id], C.K - eatenK < 150 ? 'Tes calories sont presque toutes utilisées : reste léger.' : `Vise ~${fmt(kcal)} kcal et ${fmt(prot)} g de protéines.${n ? ` Idée : ${n}.` : ''}`, 'add');
+      }
+      if (N.goal) {
+        const m = Math.min(Math.max(T.din.t + 75, 1215), bed - 60), z = kcalZone(C.K), need = Math.ceil(C.Pmin - eatenP), left = Math.max(0, C.K - eatenK);
+        if (i || !t.n) push(i, m, 'goal', 'Tu as noté tes repas ?', `Ton objectif du jour : ${fmt(C.K)} kcal et ${fmt(C.Pmin)} g de protéines minimum.`, 'add');
+        else if (need >= 4) { const x = proteinIdeas(C, need, eatenK > z.hi ? 160 : clamp(z.hi - eatenK, 150, 700), true)[0]; push(i, m, 'goal', `Encore ${fmt(need)} g de protéines`, `${eatenK < z.hi ? `Il te reste ${fmt(left)} kcal. ` : ''}${x ? `Idée : ${x.f.name}, ${x.p.lbl} (+${fmt(x.prot)} g).` : 'Skyr, œufs, thon ou shake : au choix.'}`, 'gapsheet'); }
+        else if (eatenK < z.lo) push(i, m, 'goal', `Il te reste ${fmt(left)} kcal`, 'Protéines validées. Une petite collation et tu es dans ta cible.', 'add');
+        else if (eatenK > z.hi) push(i, m, 'goal', 'Un peu au-dessus aujourd’hui', 'Un écart isolé ne change rien : demain, tu reprends normalement.');
+        else push(i, m, 'goal', 'Journée réussie', 'Calories et protéines dans la cible. Continue comme ça.');
+      }
+      const sleep = wake + 1440 - bed;
+      if (N.bed) push(i, bed - 30, 'bed', 'Coucher dans 30 minutes', `Réveil à ${hmShort(tm.wake || '07:00')} : ça te fait ${Math.floor(sleep / 60)} h${sleep % 60 ? ' ' + pad(sleep % 60) : ''} de sommeil. Baisse la lumière et pose le téléphone.`);
+      const isDue = N.measure && S.measures.length && k >= due && !measureSet;
+      if (isDue) { const n = out.length; if (N.wake && (i || toMin(nowHM()) < wake)) measureSet = true; else push(i, wake + (N.wake ? 5 : 15), 'measure', 'Avant de manger, ta mesure', 'À jeun, une minute : poids, et tour de taille si tu veux ton % de gras.', 'measure'); measureSet = measureSet || out.length > n; }
+      if (N.wake) push(i, wake, 'wake', 'Debout !', isDue ? 'C’est le jour de ta mesure : passe sur la balance avant de manger.' : `Bois un verre d’eau. Objectif du jour : ${fmt(C.K)} kcal, ${fmt(C.P)} g de protéines.`, isDue ? 'measure' : '', { alarm: true });
+      if (N.train && tm.train && (i || !(S.activity[today]?.sessions || []).length)) { const ref = nextSession(), ex = ref ? gymOn(ref).slice(0, 3).map(x => liftOf(x.ex).name) : []; push(i, toMin(tm.train) - 30, 'train', 'Séance dans 30 minutes', ex.length ? `Au programme : ${ex.join(', ')}.` : 'Bois un coup et prépare tes charges.', 'gympick'); }
+      const ph = S.photos[k] || {}; if (N.photo && !(ph.front && ph.side)) push(i, Math.min(1260, bed - 75), 'photo', 'Ta photo du soir', 'Face et côté, 30 secondes, même endroit qu’hier.', 'pcap');
+      if (N.recap && parseKey(k).getDay() === 0) push(i, 1110, 'recap', 'Ta semaine est prête', 'Ton récap t’attend : ce qui a marché, et quoi ajuster.', 'recap');
+    }
+    return out.sort((a, b) => a.t - b.t).slice(0, 60);
+  }
+  let notifT = null;
+  function notifSoon() { if (!APP) return; clearTimeout(notifT); notifT = setTimeout(() => { try { APP.post('plan', notifPlan()); } catch (e) { console.error(e); } }, 900); }
+  function openNotif() {
+    if (!APP) return;
+    const first = !S.notif, N = S.notif || { on: false, ...Object.fromEntries(NOTIFS.map(x => [x[0], x[0] === 'photo' ? usesPhotos() : !!x[5]])) }, st = APP.info().notif, plan = S.notif?.on ? notifPlan() : [];
+    const when = id => { const x = plan.find(p => p.ch === id); if (!x) return ''; const d = new Date(x.t), k = dkey(d), hm = `${d.getHours()}h${pad(d.getMinutes())}`; return k === todayKey() ? hm : k === addDays(todayKey(), 1) ? `demain ${hm}` : `${shortDay(k).split(' ')[0]} ${hm}`; };
+    openSheet(`<div id="ntSheet"><h3>Rappels</h3><p class="soft">Au bon moment, avec tes vraies données. Choisis ce que tu veux recevoir.</p></div>
+      ${S.notif?.on && st === 'denied' ? `<div class="advice a-bad"><span class="ico">${ico('bell', 20)}</span><div><b>Ton téléphone bloque les notifications</b><p>Autorise lightBODY dans les réglages, puis reviens ici.</p><button type="button" class="linkbtn" data-act="ntsettings">Ouvrir les réglages</button></div></div>` : ''}
+      <div class="ntl">${NOTIFS.map(([id, l, d, i, c]) => `<label class="nt" style="--tc:${c}"><span class="ni">${ico(i, 20)}</span><span class="info"><b>${l}</b><span>${d}</span></span>${N[id] && when(id) ? `<span class="nw">${when(id)}</span>` : ''}<input type="checkbox" data-nt="${id}" ${N[id] ? 'checked' : ''}></label>`).join('')}</div>
+      ${N.wake ? '<p class="hint">Garde ton réveil habituel les premiers jours, le temps de vérifier qu’il sonne bien sur ton téléphone.</p>' : ''}
+      ${N.on ? `<div class="grid2"><button type="button" class="btn" data-act="nttest">${ico('bell', 18)}Tester</button><button type="button" class="btn" data-act="gorhythm">${ico('clock', 18)}Mes heures</button></div><button type="button" class="linkbtn" data-act="ntoff">Couper tous les rappels</button>` : `<button type="button" class="cta" data-act="nton">${ico('bell', 22)}Activer les rappels</button>`}`);
+    $('#sheetBody').onchange = e => { const id = e.target.dataset?.nt; if (!id) return; if (first || !S.notif) S.notif = { ...N }; S.notif[id] = e.target.checked; save(); if (S.notif.on) { const y = $('#sheet').scrollTop; openNotif(); $('#sheet').scrollTop = y; } };
+  }
+  // Appelés par l'appli du téléphone : bouton retour, rappel touché, réponse à la demande d'autorisation
+  window.lbNotif = st => { if (window.__LB) window.__LB.notif = st; if (st === 'granted') { notifSoon(); toast('Rappels activés'); } if ($('#ntSheet') && $('#sheet').classList.contains('open')) openNotif(); if (view === 'today') render(); };
+  window.lbOpen = a => { closeSheet(); if (day !== todayKey()) day = todayKey(); go('today'); const arg = { measure: todayKey(), pcap: 'front', recap: mondayOf(todayKey()) }[a]; if (a && ACT[a]) setTimeout(() => ACT[a](arg), 250); };
+  window.lbBack = () => { if ($('#sheet').classList.contains('open')) { closeSheet(); return true; } if (view === 'foods' && (foodCat !== 'tous' || foodQuery)) { ACT.foodcat('tous'); return true; } if (view !== 'today') { go('today'); return true; } if (day !== todayKey()) { day = todayKey(); render(); return true; } return false; };
+  const bellCard = () => APP && !S.notif ? `<button class="report bellc" data-act="notif"><span class="fi">${ico('bell', 24)}</span><span class="rx"><b>Activer les rappels</b><span>Repas, coucher, objectifs : au bon moment</span></span><i class="chev">›</i></button>` : '';
 
+  // Une minute passe : seule la carte du haut se met à jour
+  function tickNow() { const el = $('#now'); if (!el || view !== 'today' || document.hidden) return; const C = dayC(day, compute()), h = nowCard(C, totals(day)); if (el.dataset.h !== h) { el.outerHTML = h; $('#now').dataset.h = h; $('#now').classList.add('still'); } }
+
+  let wkOpen = null;
   function renderCalendar(C) {
     const y = calMonth.getFullYear(), mo = calMonth.getMonth();
     const first = new Date(y, mo, 1), start = addDays(dkey(first), -((first.getDay() + 6) % 7));
@@ -1841,33 +1946,31 @@
     const weeks = [];
     for (let k = mondayOf(dkey(new Date(y, mo + 1, 0))); k >= mondayOf(dkey(first)); k = addDays(k, -7)) if (k <= today) weeks.push(weekRecap(k, C));
     $('#view-calendar').innerHTML = `
-      <div class="vhead"><div class="title">Agenda</div>
-        <div class="calhead"><button class="round" data-act="calmonth" data-arg="-1" aria-label="Mois précédent">‹</button>
-          <h3>${first.toLocaleDateString('fr-FR', { month: 'short', year: 'numeric' })}</h3>
-          <button class="round" data-act="calmonth" data-arg="1" aria-label="Mois suivant" ${y === new Date().getFullYear() && mo >= new Date().getMonth() ? 'disabled' : ''}>›</button></div></div>
       <div class="card calcard">
+        <div class="calhead"><button class="round" data-act="calmonth" data-arg="-1" aria-label="Mois précédent">‹</button>
+          <h3>${first.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })}</h3>
+          <button class="round" data-act="calmonth" data-arg="1" aria-label="Mois suivant" ${y === new Date().getFullYear() && mo >= new Date().getMonth() ? 'disabled' : ''}>›</button></div>
         <div class="cal">${['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(x => `<div class="dow">${x}</div>`).join('')}${cells.join('')}</div>
         <details class="legendbox"><summary><span><i style="background:#2fd39a"></i>Cible tenue</span><span><i style="background:#ff9f2e"></i>Un peu à côté</span><span><i style="background:#ff4d6d"></i>Loin</span><span class="more">Légende</span></summary>
           <div class="legend"><b>Vert = calories dans la zone et protéines validées, pas besoin d’être pile sur la cible. Orange = l’un des deux OK, ou les deux un peu à côté. Rouge = aucun des deux OK et au moins un loin. Point = qualité des aliments :</b>${[['q5', 'Excellent'], ['q4', 'Bon'], ['q3', 'Moyen'], ['q2', 'Faible'], ['q1', 'Mauvais']].map(([c, l]) => `<span><i class="vq ${c}"></i>${l}</span>`).join('')}</div></details>
       </div>
       <div class="card">
-        <div class="row"><h3 style="text-transform:capitalize">${esc(longDay(calSel))}</h3>${s ? `<span class="badge ${s}">${STATUS_LABEL[s]}</span>` : `<span class="badge gray">${t.n ? 'En cours' : 'Rien noté'}</span>`}</div>
-        ${(() => { const q = dayQuality(calSel); return q ? `<div class="row"><span class="soft">Qualité des aliments</span><span class="qb ${q[0]}">${q[1]}</span></div>` : ''; })()}
+        <div class="row"><h3 class="cap1">${esc(longDay(calSel))}</h3>${s ? `<span class="badge ${s}">${STATUS_LABEL[s]}</span>` : `<span class="badge gray">${t.n ? 'En cours' : 'Rien noté'}</span>`}</div>
         <div class="grid3">
           <div class="stat"><b>${fmt(t.kcal)}</b><span>/ ${fmt(dayC(calSel, C).K)} kcal</span></div>
           <div class="stat"><b class="green">${fmt(t.prot)} g</b><span>/ ${fmt(C.P)} g prot.</span></div>
           <div class="stat"><b>${m && m.w != null ? fmt(m.w, 1) : '–'}</b><span>${m && m.waist != null ? `kg · ${fmt(m.waist, 1)} cm` : 'kg'}</span></div>
         </div>
-        <div class="comment">${dayComment(calSel, C).map(p => `<p>${p}</p>`).join('')}</div>
-        ${t.n ? `<details class="inbox"><summary><b>Ce que tu as mangé</b><span class="muted">${t.n} aliment${t.n > 1 ? 's' : ''}</span><i class="chev">›</i></summary><div class="journal">${journalHtml(calSel, true)}</div></details>` : ''}
+        ${t.n ? `<details class="inbox"><summary><b>Ce que j’en pense</b><i class="chev">›</i></summary><div class="comment">${dayComment(calSel, C).map(p => `<p>${p}</p>`).join('')}</div></details>
+        <details class="inbox"><summary><b>Ce que tu as mangé</b><span class="muted">${t.n}</span><i class="chev">›</i></summary><div class="journal">${journalHtml(calSel, true)}</div></details>` : ''}
         <div class="grid2">
           <button class="btn sm" data-act="openday" data-arg="${calSel}">${t.n ? 'Ouvrir ce jour' : 'Ajouter des repas'}</button>
           <button class="btn sm" data-act="measure" data-arg="${calSel}">${m ? 'Modifier la mesure' : 'Ajouter une mesure'}</button>
         </div>
       </div>
-      <div class="sec"><h2>Récaps de la semaine</h2></div>
-      ${weeks.map((w, i) => `
-        <details class="card wk" ${i === 0 ? 'open' : ''}><summary>
+      <div class="sec"><h2>Mes semaines</h2></div>
+      ${weeks.map(w => `
+        <details class="card wk" ${w.mon === wkOpen ? 'open' : ''}><summary>
           <span class="info"><b>${spanDays(w.mon, w.sun)}</b><span class="sub">${w.st.logged ? `${fmt(w.st.avgK)} kcal · ${fmt(w.st.avgP)} g / jour` : 'rien noté'}</span></span>
           <span class="badge ${w.done ? w.v[0] : 'gray'}">${w.done ? esc(w.v[1]) : 'En cours'}</span><i class="chev">›</i></summary>
           <div class="wkin"><p class="soft" style="font-size:14px;line-height:1.55">${w.text}</p>
@@ -1878,7 +1981,7 @@
   // ---------- Meilleures heures pour manger ----------
   const toMin = hm => { const [h, m] = hm.split(':').map(Number); return h * 60 + m; };
   const toHM = m => { m = ((Math.round(m / 15) * 15) % 1440 + 1440) % 1440; return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`; };
-  const hmLabel = hm => hm.replace(':', 'h');
+  const hmLabel = hm => hm.replace(':', 'h'), hmShort = hm => hm.replace(/^0/, '').replace(':', 'h').replace(/h00$/, 'h');
   function mealPlan(C) {
     const tm = S.timing;
     let wake = toMin(tm.wake || '07:00'), sleep = toMin(tm.sleep || '23:00');
@@ -1908,51 +2011,22 @@
     const next = out.find(m => m.t >= now - 20);
     return { meals: out, next, now, train: train != null ? toHM(train) : null, trainT: train, end: train != null ? toHM(train + dur) : null };
   }
-  function timingHtml(C) {
-    const tm = S.timing, plan = mealPlan(C);
-    const toM = h => { const [a, b] = String(h || '0:0').split(':').map(Number); return a * 60 + (b || 0); };
-    const sl = ((toM(tm.wake) - toM(tm.sleep)) + 1440) % 1440, slH = sl / 60;
-    const slV = slH < 6 ? ['bad', 'Trop peu de sommeil', 'Moins de 6 h par nuit augmente la faim (ghréline), les envies de sucré et la perte de muscle en sèche. Vise au moins 7 h.']
-      : slH < 7 ? ['warn', 'Un peu court', 'Entre 6 et 7 h, ça passe, mais une heure de plus aide la récupération, la faim et la motivation à l’entraînement.']
-      : slH <= 9.5 ? ['good', 'Bonne durée', 'Entre 7 et 9 h : idéal pour récupérer, garder ton muscle et contrôler la faim.']
-      : ['info', 'Nuit longue', 'Plus de 9 h 30 : ce n’est pas grave, mais si tu es fatigué malgré ça, regarde la qualité de ton sommeil.'];
-    return `
-      <div class="sec"><h2>Sommeil</h2></div>
+  function renderRoutine(C) {
+    const tm = S.timing, plan = mealPlan(dayC(todayKey(), C)), sl = ((toMin(tm.wake || '07:00') - toMin(tm.sleep || '23:00')) + 1440) % 1440, h = sl / 60;
+    const v = h < 6 ? ['red', 'Trop court : vise au moins 7 h, sinon tu as plus faim et tu perds du muscle.'] : h < 7 ? ['orange', 'Un peu court : une heure de plus aide la récupération et la faim.'] : h <= 9.5 ? ['green', 'Idéal pour récupérer et garder ton muscle.'] : ['orange', 'Longue nuit : rien de grave.'];
+    const cIc = { pdj: 'sun', dej: 'flame', col: 'leaf', din: 'moon' }, idOf = n => /^Petit/.test(n) ? 'pdj' : /^Déj/.test(n) ? 'dej' : /^Coll/.test(n) ? 'col' : 'din';
+    $('#view-routine').innerHTML = `
       <div class="card">
-        <div class="grid2">
-          <label class="f">Lever<input type="time" id="tWake" value="${esc(tm.wake)}"></label>
-          <label class="f">Coucher<input type="time" id="tSleep" value="${esc(tm.sleep)}"></label>
-        </div>
-        <div class="daytotal"><span>Durée de sommeil</span><b>${Math.floor(slH)} h ${String(Math.round(sl % 60)).padStart(2, '0')}</b></div>
-        <div class="insight"><span class="ico ${slV[0]}">${ico({ good: 'check', warn: 'warn', bad: 'up', info: 'bulb' }[slV[0]], 18)}</span><div><b>${slV[1]}</b><p>${slV[2]}</p></div></div>
-        <ul class="actions">
-          <li>Garde des heures de lever et de coucher régulières, même le week-end (±1 h).</li>
-          <li>Écrans en luminosité basse et pas de gros repas dans les 2–3 h avant de dormir.</li>
-          <li>Pas de café ni de boisson énergisante après 15 h ; chambre fraîche (18–19 °C) et sombre.</li>
-          <li>Si tu t’entraînes le soir, finis la séance au moins 2 h avant le coucher.</li>
-        </ul>
+        <div class="times"><label class="tcell t-wake">${ico('sun', 22)}<span>Lever</span><input type="time" id="tWake" value="${esc(tm.wake)}"></label><label class="tcell t-sleep">${ico('moon', 22)}<span>Coucher</span><input type="time" id="tSleep" value="${esc(tm.sleep)}"></label><label class="tcell t-train">${ico('dumb', 22)}<span>Séance</span><input type="time" id="tTrain" value="${esc(tm.train || '')}"></label></div>
+        <div class="sleepbar"><b class="${v[0]}">${Math.floor(h)} h${sl % 60 ? ' ' + pad(Math.round(sl % 60)) : ''} de sommeil</b><span class="track"><i class="${{ green: 'inz', orange: 'near', red: 'over' }[v[0]]}" style="width:${clamp(h / 9 * 100, 8, 100).toFixed(0)}%"></i></span><span class="hint">${v[1]}</span></div>
       </div>
-      <div class="sec"><h2>Planning de ta journée</h2></div>
-      <div class="card">
-        <div class="grid2"><label class="f full">Heure de la séance<input type="time" id="tTrain" value="${esc(tm.train || '')}"></label></div>
-        <p class="hint" style="margin-top:-6px">Laisse « Séance » vide les jours sans sport.</p>
-        ${plan.next ? `<div class="daytotal"><span>Prochain repas</span><b>${esc(plan.next.name)} à ${hmLabel(plan.next.hm)}${plan.next.t > plan.now ? ` · dans ${(() => { const d = Math.max(0, Math.round(toMin(plan.next.hm) + (plan.next.t >= 1440 ? 1440 : 0) - plan.now)); return d >= 60 ? `${Math.floor(d / 60)} h${d % 60 ? ' ' + pad(d % 60) : ''}` : `${d} min`; })()}` : ' · maintenant'}</b></div>` : ''}
-        <div class="timeline">
-          ${[...plan.meals, ...(plan.train ? [{ isTrain: true, t: plan.trainT }] : [])].sort((a, b) => a.t - b.t).map(m => m.isTrain
-            ? `<div class="tl train"><span class="tl-t">${hmLabel(plan.train)}</span><div class="tl-b"><b>Séance</b><span class="tl-k">jusqu’à ${hmLabel(plan.end)}</span></div></div>`
-            : `
-            <div class="tl ${m === plan.next ? 'next' : ''}">
-              <span class="tl-t">${hmLabel(m.hm)}</span>
-              <div class="tl-b"><b>${esc(m.name)}${m.post ? ' · après la séance' : ''}</b>
-                <span class="tl-k">~${fmt(m.kcal)} kcal · ${fmt(m.prot)} g prot.</span>
-                <p>${m.post ? 'Repas de récupération : mets-y une bonne dose de protéines et des féculents. ' : ''}${m.why}</p></div>
-            </div>`).join('')}
-        </div>
-        <ul class="actions">
-          <li>L’heure compte moins que le total de la journée : si tu rates un créneau, ce n’est pas grave.</li>
-          <li>Répartis tes protéines sur 3–4 repas espacés de 3 à 5 h, environ 25–40 g à chaque fois.</li>
-        </ul>
-      </div>`;
+      ${APP ? `<button class="report bellc" data-act="notif"><span class="fi">${ico('bell', 24)}</span><span class="rx"><b>${S.notif?.on ? 'Mes rappels' : 'Activer les rappels'}</b><span>Repas, coucher, réveil</span></span><i class="chev">›</i></button>` : ''}
+      <div class="sec"><h2>Quand manger</h2><span>touche pour savoir pourquoi</span></div>
+      <div class="rail">${[...plan.meals, ...(plan.train ? [{ isTrain: true, t: plan.trainT }] : [])].sort((a, b) => a.t - b.t).map(m => m.isTrain
+        ? `<div class="rl train"><span class="rt">${hmLabel(plan.train)}</span><span class="rd">${ico('dumb', 18)}</span><div class="rb2"><b>Séance</b><span>jusqu’à ${hmLabel(plan.end)}</span></div></div>`
+        : `<details class="rl r-${idOf(m.name)} ${m === plan.next ? 'next' : ''}"><summary><span class="rt">${hmLabel(m.hm)}</span><span class="rd">${ico(cIc[idOf(m.name)], 18)}</span><span class="rb2"><b>${esc(m.name)}</b><span>~${fmt(m.kcal)} kcal · ${fmt(m.prot)} g</span></span>${m === plan.next ? '<span class="badge">prochain</span>' : ''}</summary><p>${m.post ? 'Repas de récupération : une bonne dose de protéines et des féculents. ' : ''}${m.why}</p></details>`).join('')}</div>
+      <details class="shopset"><summary><span class="info"><b>Mieux dormir</b></span><i class="chev">›</i></summary><div class="card"><ul class="actions">
+        <li>Couche-toi et lève-toi à heures régulières, même le week-end (±1 h).</li><li>Pas de gros repas dans les 2–3 h avant de dormir, écrans en luminosité basse.</li><li>Pas de café ni de boisson énergisante après 15 h.</li><li>Séance le soir : finis-la au moins 2 h avant le coucher.</li></ul></div></details>`;
   }
 
   // « Mon frigo » : l'utilisateur coche ce qu'il a, on classe les plats selon ce qu'il manque
@@ -2017,37 +2091,17 @@
     };
   }
 
-  let coachTab = 'repas';
   function renderCoach(C) {
-    const tabs = `<div class="seg" role="tablist" aria-label="Conseils">${[['repas', 'Repas & conseils'], ['journee', 'Sommeil & journée']].map(([v, l]) => `<button class="${coachTab === v ? 'on' : ''}" data-act="coachtab" data-arg="${v}">${l}</button>`).join('')}</div>`;
-    if (coachTab === 'journee') {
-      $('#view-coach').innerHTML = `<div><div class="title">Conseils</div><div class="subtitle">Ton sommeil et l’organisation de tes repas</div></div>${tabs}${timingHtml(dayC(todayKey(), C))}`;
-      return;
-    }
-    const sg = suggestions(day === todayKey() ? day : todayKey(), C, S.coachLevel, 3);
-    const tip = activityTip();
-    const ins = insights(C);
-    const icoFor = { good: 'check', warn: 'warn', bad: 'up', info: 'bulb' };
+    const sg = suggestions(todayKey(), C, S.coachLevel, 3), nf = (S.fridge || []).length, ready = nf ? fridgeMatches('tous').filter(x => !x.miss.length).length : 0;
     $('#view-coach').innerHTML = `
-      <div><div class="title">Conseils</div><div class="subtitle">Basés sur tes 7 derniers jours et ton objectif</div></div>
-      ${tabs}
-      <div class="card hero">
-        <div class="row"><h3>${esc(sg.meal.label)}</h3><span class="muted">reste ${fmt(Math.max(sg.R, 0))} kcal · ${sg.okP ? 'protéines ✓' : `${fmt(sg.Pleft)} g prot.`}</span></div>
-        ${sg.light ? '<p class="soft">Tu es dans ta cible du jour. Si tu as vraiment faim, choisis une collation légère et protéinée.</p>' : ''}
-        <div class="seg" role="group" aria-label="Difficulté">${[...LEVELS, ['tous', 'Tous']].map(([v, l]) => `<button class="${S.coachLevel === v ? 'on' : ''}" data-act="level" data-arg="${v}">${l}</button>`).join('')}</div>
-        <div class="list">${sg.list.map(x => `
-          <button class="recipe" data-act="recipe" data-arg="${x.r.id}|${x.f}">
-            <span class="name">${esc(x.r.name)}</span>
-            ${x.like.length ? `<span class="like">Tu manges souvent : ${esc(x.like.join(', '))}</span>` : ''}
-            <span class="meta"><b>${fmt(x.s.kcal)} kcal</b><span class="p">${fmt(x.s.prot)} g prot.</span><span>${x.r.time} min</span>${S.coachLevel === 'tous' || !S.coachLevel ? `<span>${LEVEL_NAME[x.r.level]}</span>` : ''}<span>~${eur(x.s.cost)}</span>${x.f !== 1 ? `<span>${fmt(x.f, 2).replace(/0$/, '')} part</span>` : ''}</span>
-          </button>`).join('')}</div>
-        <button class="btn sm ghost" data-act="moreideas">Autres idées</button>
-      </div>
-      <button class="tip" data-act="fridge"><span class="ico">${ico('box', 20)}</span><span><b>Qu'est-ce que je peux faire avec ce que j'ai ?</b><span>${(S.fridge || []).length ? `${S.fridge.length} ingrédient${S.fridge.length > 1 ? 's' : ''} dans ton frigo · ${(n => n ? `${n} plat${n > 1 ? 's' : ''} prêt${n > 1 ? 's' : ''} à faire` : 'touche pour voir les plats')(fridgeMatches('tous').filter(x => !x.miss.length).length)}` : 'Coche ce que tu as dans ton frigo et tes placards'}</span></span></button>
-      <div class="sec"><h2>Ce que je te conseille</h2></div>
-      <div class="card">${ins.map(([k, t, p]) => `<div class="insight"><span class="ico ${k}">${ico(icoFor[k], 18)}</span><div><b>${t}</b><p>${p}</p></div></div>`).join('')}</div>
-      <div class="sec"><h2>Bouger aujourd'hui</h2></div>
-      <div class="card"><div class="insight"><span class="ico info">${ico('run', 18)}</span><div><b>${tip.t}</b><p>${tip.p}</p></div></div></div>`;
+      <button class="fridge" data-act="fridge"><span class="fi">${ico('box', 26)}</span><span><b>Avec mon frigo</b><span>${nf ? (ready ? `${ready} plat${ready > 1 ? 's' : ''} prêt${ready > 1 ? 's' : ''} à faire` : `${nf} ingrédient${nf > 1 ? 's' : ''} chez toi`) : 'Coche ce que tu as, je trouve le plat'}</span></span><i class="chev">›</i></button>
+      <div class="sec"><h2>${esc(sg.meal.label)}</h2><span>reste ${fmt(Math.max(sg.R, 0))} kcal</span></div>
+      <div class="seg" role="group" aria-label="Difficulté">${[...LEVELS, ['tous', 'Tous']].map(([v, l]) => `<button class="${S.coachLevel === v ? 'on' : ''}" data-act="level" data-arg="${v}">${l}</button>`).join('')}</div>
+      ${sg.light ? '<p class="soft">Tu es dans ta cible du jour. Si tu as vraiment faim : léger et protéiné.</p>' : ''}
+      <div class="list">${sg.list.map((x, i) => `
+        <button class="dishcard dc${i}" data-act="recipe" data-arg="${x.r.id}|${x.f}"><span class="name">${esc(x.r.name)}</span>
+          <span class="meta"><b>${fmt(x.s.kcal)} kcal</b><b class="p">${fmt(x.s.prot)} g prot.</b><span>${ico('clock', 14)}${x.r.time} min</span><span>~${eur(x.s.cost)}</span></span></button>`).join('')}</div>
+      <button class="btn" data-act="moreideas">${ico('flip', 18)}D’autres idées</button>`;
   }
 
   async function shareShopList() {
@@ -2058,6 +2112,7 @@
     let t = `🛒 Courses lightBODY · ${STORES.find(s => s.id === st).name} · ~${eur(cur.total)}\n`;
     for (const [r, name] of Object.entries(D.rayons)) if (by[r]) t += `\n${name}\n` + by[r].map(l => `${got(l.id) ? '☑' : '☐'} ${ingName(l.id)} — ${plan.days.length === 1 ? gramsLabel(l.id, l.g) : l.packs + ' × ' + packLabel(l.id)}`).join('\n') + '\n';
     if ((sh.extra || []).length) t += '\nAutres\n' + sh.extra.map(x => `${x.got ? '☑' : '☐'} ${x.name}${x.qty ? ' (' + x.qty + ')' : ''}`).join('\n');
+    if (APP) return APP.post('share', { title: 'Liste de courses', text: t });
     try { if (navigator.share) await navigator.share({ title: 'Liste de courses', text: t }); else { await navigator.clipboard.writeText(t); toast('Liste copiée'); } }
     catch (e) { if (e?.name !== 'AbortError') { try { await navigator.clipboard.writeText(t); toast('Liste copiée'); } catch { toast('Partage impossible'); } } }
   }
@@ -2073,7 +2128,7 @@
     return renderPlats();
   }
   function wizHead(i, title, sub) {
-    return `<div class="vhead"><div style="display:flex;align-items:center;gap:6px;min-width:0">${i > 0 || S.shop.plan ? `<button class="iconbtn back" data-act="wizback" aria-label="Retour">‹</button>` : ''}<div><div class="title">Courses</div><div class="subtitle">Question ${i + 1} sur 4</div></div></div><button class="sqbtn" data-act="shopsettings" aria-label="Réglages des courses">${ico('gear', 20)}</button></div>
+    return `<div class="vhead"><div style="display:flex;align-items:center;gap:6px;min-width:0">${i > 0 || S.shop.plan ? `<button class="iconbtn back" data-act="wizback" aria-label="Retour">‹</button>` : ''}<b class="step">Question ${i + 1} sur 4</b></div><button class="sqbtn" data-act="shopsettings" aria-label="Réglages des courses">${ico('gear', 20)}</button></div>
       <div class="wizdots">${WIZ.map((_, j) => `<i class="${j < i ? 'done' : j === i ? 'on' : ''}"></i>`).join('')}</div>
       <div class="wizq"><h2>${title}</h2>${sub ? `<p class="soft">${sub}</p>` : ''}</div>`;
   }
@@ -2131,7 +2186,7 @@
     const dishState = r => { if (!b) return null; const miss = Object.keys(r.ing).filter(id => !(S.shop.pantry && PANTRY.includes(id)) && !fridgeSet().has(id) && (!b[id] || b[id] === 'skip')); return miss; };
     const last = (sh.hist || []).slice(-1)[0];
     $('#view-shop').innerHTML = `
-      <div class="vhead"><div><div class="title">Courses</div><div class="subtitle">${plan.days.length} jour${plan.days.length > 1 ? 's' : ''} · ${GOALS[PG()]} · ${esc(stName(st))}</div></div>
+      <div class="vhead"><b class="step">${plan.days.length} jour${plan.days.length > 1 ? 's' : ''} · ${esc(stName(st))}</b>
         <div style="display:flex;gap:8px"><button class="sqbtn" data-act="shopshare" aria-label="Partager">${ico('share', 20)}</button><button class="sqbtn" data-act="shopsettings" aria-label="Réglages des courses">${ico('gear', 20)}</button></div></div>
       <div class="card">
         <div class="kp"><div><b>${eur(costs.perStore[st].total)}</b><span>estimé chez ${esc(stName(st))}</span></div><div><b>${sh.budget ? eur(sh.budget) : '–'}</b><span>budget</span></div><div><b>${fmt(kp.p)} g</b><span>prot./jour · ${fmt(kp.k)} kcal</span></div></div>
@@ -2332,19 +2387,20 @@
     const sorters = { recent: (a, b) => (b.last || 0) - (a.last || 0), az: (a, b) => a.name.localeCompare(b.name), prot: (a, b) => (b.prot * 4 / Math.max(b.kcal, 1)) - (a.prot * 4 / Math.max(a.kcal, 1)), kcal: (a, b) => a.kcal - b.kcal };
     let body = '', head;
     if (home) {
-      head = `<div class="vhead"><div><div class="title">Aliments</div><div class="subtitle">${all.length} enregistré${all.length > 1 ? 's' : ''}</div></div>
-        <div style="display:flex;gap:8px"><button class="btn sm" data-act="homerecipes">${ico('book', 18)}Recettes</button><button class="btn primary sm" data-act="stockmenu">${ico('scan', 18)}Stocker</button></div></div>`;
+      head = '';
       const count = {}; for (const f of all) count[catOf(f)] = (count[catOf(f)] || 0) + 1;
       const cats = [['all', 'Tous les aliments', all.length], ...CATS.filter(([c]) => count[c]).map(([c, l]) => [c, l, count[c]])];
       const favs = all.filter(f => f.fav).length;
       if (favs) cats.splice(1, 0, ['fav', 'Favoris', favs]);
+      const nr = Object.keys(S.homeRecipes || {}).length, recT = ['homerecipes', 'Mes recettes', nr];
       const icoOf = c => c === 'all' ? ['<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>', '#b9a6ff']
         : c === 'fav' ? ['<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z" fill="currentColor" fill-opacity=".2"/>', '#ffd166']
         : [CAT_ICON[c], catColor(c)];
       const svg = (d, s) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
       body = !all.length ? `<div class="empty">Scanne ou ajoute un aliment : il apparaîtra ici.</div>`
-        : grid ? `<div class="catgrid">${cats.map(([c, l, n]) => { const [d, col] = icoOf(c); return `<button class="cattile" data-act="foodcat" data-arg="${c}" style="--cc:${col}"><span class="ci">${svg(d, 26)}</span><span class="cl">${esc(l)}</span><span class="cn">${n} aliment${n > 1 ? 's' : ''}</span></button>`; }).join('')}</div>`
-        : `<div class="fgroup">${cats.map(([c, l, n]) => { const [d, col] = icoOf(c); return `<button class="frow" data-act="foodcat" data-arg="${c}"><span class="thumb ph" style="--ic:${col}">${svg(d, 22)}</span><span class="info"><span class="name">${esc(l)}</span><span class="sub">${n} aliment${n > 1 ? 's' : ''}</span></span><span class="side"><span class="k">›</span></span></button>`; }).join('')}</div>`;
+        : grid ? `<div class="catgrid">${cats.map(([c, l, n]) => { const [d, col] = icoOf(c); return `<button class="cattile" data-act="foodcat" data-arg="${c}" style="--cc:${col}"><span class="ci">${svg(d, 26)}</span><span class="cl">${esc(l)}</span><span class="cn">${n} aliment${n > 1 ? 's' : ''}</span></button>`; }).join('')}<button class="cattile" data-act="homerecipes" style="--cc:#ff9ec4"><span class="ci">${ico('book', 24)}</span><span class="cl">${recT[1]}</span><span class="cn">${nr ? `${nr} recette${nr > 1 ? 's' : ''}` : 'à créer'}</span></button></div>`
+        : `<div class="fgroup">${cats.map(([c, l, n]) => { const [d, col] = icoOf(c); return `<button class="frow" data-act="foodcat" data-arg="${c}"><span class="thumb ph" style="--ic:${col}">${svg(d, 22)}</span><span class="info"><span class="name">${esc(l)}</span><span class="sub">${n} aliment${n > 1 ? 's' : ''}</span></span><span class="side"><span class="k">›</span></span></button>`; }).join('')}<button class="frow" data-act="homerecipes"><span class="thumb ph" style="--ic:#ff9ec4">${ico('book', 22)}</span><span class="info"><span class="name">${recT[1]}</span><span class="sub">${nr ? `${nr} recette${nr > 1 ? 's' : ''}` : 'à créer'}</span></span><span class="side"><span class="k">›</span></span></button></div>`;
+      body += `<button class="btn" data-act="stockmenu">${ico('scan', 18)}Enregistrer un produit sans le manger</button>`;
     } else {
       let list = qw.length ? all.filter(f => foodRel(f, qs) > 0) : all;
       if (!qw.length && foodCat === 'fav') list = list.filter(f => f.fav);
@@ -2640,7 +2696,6 @@
           ${m && m.w != null ? `<div class="sub">${fmt(m.w, 1)} kg${m.waist != null ? ` · taille ${fmt(m.waist, 1)} cm` : ''}</div>` : L.w != null ? `<div class="sub muted">≈ ${fmt(L.w, 1)} kg (dernière pesée)</div>` : ''}</div>
         <span class="chev">›</span></button>`; };
     $('#view-photos').innerHTML = `
-      <div><div class="title">Photos</div><div class="subtitle">Face + côté chaque soir pour voir ton corps changer</div></div>
       <div class="card">
         <div class="row"><h3>${tp.front && tp.side ? 'Photos de ce soir ✓' : 'Ce soir'}</h3><span class="muted">${esc(shortDate(today))}</span></div>
         <div class="grid2">${slot('front')}${slot('side')}</div>
@@ -2652,17 +2707,12 @@
         <button class="btn" data-act="pcompare">Comparer deux dates</button></div>` : ''}
       <div class="list">${days.length ? Object.entries(byMonth).map(([m, ds]) => `<div class="rayon">${m} · ${ds.length} jour${ds.length > 1 ? 's' : ''}</div>` + ds.map(row).join('')).join('')
         : '<div class="empty">Aucune photo pour l’instant. Prends la première ce soir : dans quelques semaines tu verras la différence.</div>'}</div>
-      <p class="hint">Les photos restent uniquement sur ton téléphone (elles ne sont pas dans l’export).</p>`;
+      <p class="hint">Les photos restent uniquement sur ton téléphone.</p>`;
     hydratePhotos($('#view-photos'));
   }
   let pendingDel = null;
   const confirmDel = a => { if (pendingDel === a) { pendingDel = null; return true; } pendingDel = a; setTimeout(() => { if (pendingDel === a) pendingDel = null; }, 4000); toast('Touche encore pour supprimer'); return false; };
   const shortDate = d => { const x = parseKey(d); return x.getDate() + ' ' + ['janv', 'févr', 'mars', 'avr', 'mai', 'juin', 'juil', 'août', 'sept', 'oct', 'nov', 'déc'][x.getMonth()]; };
-  function photoNudge() {
-    const today = todayKey(), h = new Date().getHours(), tp = S.photos[today] || {};
-    if (day !== today || h < 18 || (tp.front && tp.side) || S.photoSkip === today) return '';
-    return `<div class="tiprow"><button class="tip" data-act="pcap" data-arg="${tp.front ? 'side' : 'front'}"><span class="ico">${ico('cam', 20)}</span><span><b>Photo du soir</b><span>${tp.front ? 'il manque le côté' : tp.side ? 'il manque la face' : 'face + côté, 30 secondes'}</span></span></button><button class="skip" data-act="pskip" aria-label="Pas ce soir">${ico('close', 16)}</button></div>`;
-  }
   let pcam = null;
   function stopPcam() { if (pcam) { clearInterval(pcam.tick); pcam.stream?.getTracks().forEach(t => t.stop()); pcam = null; } }
   async function openPhotoCam(kind, d) {
@@ -2747,14 +2797,12 @@
     $('#cA').onchange = $('#cB').onchange = () => openCompare(kind, $('#cA').value, $('#cB').value);
   }
 
-  let progTab = 'charts';
+  let progTab = 'w';
   function renderProgress(C) {
     const p = S.profile, G = C.goal;
     const ringPct = G === 'masse' ? (C.w && C.targetW ? clamp(C.w / C.targetW, 0, 1) : 0) : G === 'maintien' ? (C.w ? 1 : 0) : C.bf != null && p.targetBf ? clamp((p.targetBf / C.bf), 0, 1) : 0;
-    const circ = 2 * Math.PI * 42;
+    const circ = 2 * Math.PI * 42, tabs = [['w', 'Poids'], ['waist', 'Taille'], ...(C.goal === 'seche' || C.bf != null ? [['bf', '% de gras']] : [])], tab = tabs.some(x => x[0] === progTab) ? progTab : 'w';
     $('#view-progress').innerHTML = `
-      <div class="vhead"><div><div class="title">Progrès</div><div class="subtitle">${S.measures.length ? `Dernière mesure : ${esc(dayLabel([...S.measures].sort((a, b) => b.d.localeCompare(a.d))[0].d).toLowerCase())}` : 'Aucune mesure pour l’instant'}</div></div>
-        ${measureDue() ? `<button class="btn primary sm" data-act="measure" data-arg="${todayKey()}">${ico('plus', 18)}${S.measures.length ? 'Mesure' : 'Départ'}</button>` : `<button class="btn sm" data-act="measure" data-arg="${todayKey()}">${ico('clock', 16)}Dans ${daysBetween(todayKey(), nextMeasureDay())} j</button>`}</div>
       <div class="card hero">
         <div class="ringbox">
           <div class="ring"><svg viewBox="0 0 100 100" role="img" aria-label="${C.bf != null ? fmt(C.bf, 1) + ' % de gras' : 'pas encore estimé'}"><circle class="t" cx="50" cy="50" r="42"/><circle class="b" cx="50" cy="50" r="42" stroke-dasharray="${circ}" stroke-dashoffset="${circ * (1 - ringPct)}"/></svg>
@@ -2776,25 +2824,20 @@
           <div class="stat"><b>${latest().waist != null ? (lastMeasure()?.waistEst ? '≈' : '') + fmt(latest().waist, 1) : '–'}</b><span>cm taille${lastMeasure()?.waistEst ? ' (estimé)' : ''}</span></div>
           <div class="stat"><b class="green">${C.targetW ? fmt(C.targetW, 1) : '–'}</b><span>kg cible</span></div>
         </div>
-        ${G !== 'seche' && C.bf != null ? `<p class="hint">% de gras : ${fmt(C.bf, 1)} %. ${G === 'masse' ? 'Surveille-le : s’il monte trop, l’appli te le dira.' : ''}</p>` : ''}
-        ${C.bf != null ? (bfInfo()?.src === 'saisi' ? '<p class="hint">% de gras saisi par toi : garde la même méthode chaque semaine pour comparer.</p>' : '<p class="hint">Estimation US Navy (±3–4 points) : regarde surtout la tendance.</p>') : ''}
       </div>
+      ${measureDue() ? '' : `<button class="btn" data-act="measure" data-arg="${todayKey()}">${ico('clock', 18)}Prochaine mesure dans ${daysBetween(todayKey(), nextMeasureDay())} jour${daysBetween(todayKey(), nextMeasureDay()) > 1 ? 's' : ''}</button>`}
       ${estimateHtml(C)}
+      ${(() => { const L = insights(C).filter(x => !/mesure|force/i.test(x[1])), x = L.find(y => y[0] === 'bad' || y[0] === 'warn') || L[0]; return x ? `<div class="advice a-${x[0]}"><span class="ico">${ico({ good: 'check', warn: 'warn', bad: 'warn', info: 'bulb' }[x[0]], 20)}</span><div><b>${x[1]}</b><p>${x[2]}</p></div></div>` : ''; })()}
+      <div class="card"><div class="seg progseg" role="tablist" aria-label="Courbe">${tabs.map(([v, l]) => `<button type="button" class="${tab === v ? 'on' : ''}" data-act="progtab" data-arg="${v}">${l}</button>`).join('')}</div><div class="chart" id="progChart"></div></div>
       ${bilansHtml()}
-      <div class="seg progseg"><button type="button" class="${progTab === 'charts' ? 'on' : ''}" data-act="progtab" data-arg="charts">Courbes</button><button type="button" class="${progTab === 'list' ? 'on' : ''}" data-act="progtab" data-arg="list">Mesures</button></div>
-      ${progTab === 'charts' ? `
-      <div class="card"><div class="row"><h3>Tour de taille</h3><span class="muted">l'indicateur clé</span></div><div class="chart" id="waistChart"></div></div>
-      <div class="card"><div class="row"><h3>Poids</h3><span class="muted">pointillés : estimation</span></div><div class="chart" id="weightChart"></div></div>
-      ${C.goal === 'seche' ? '<div class="card"><div class="row"><h3>% de gras</h3><span class="muted">pointillés : estimation</span></div><div class="chart" id="bfChart"></div></div>' : ''}` : `
-      <ul class="list mlist">${[...S.measures].sort((a, b) => b.d.localeCompare(a.d)).slice(0, 20).map(x => `
-        <li><button class="item" data-act="measure" data-arg="${x.d}"><div class="info"><div class="name" style="text-transform:capitalize">${esc(shortDay(x.d))}</div>
-          <div class="sub">${[x.bf != null ? `${fmt(x.bf, 1)} % de gras` : '', x.waist != null ? `tour de taille ${x.waistEst ? '≈ ' : ''}${fmt(x.waist, 1)} cm` : '', x.neck != null ? `tour de cou ${fmt(x.neck, 1)} cm` : '', x.hip != null ? `tour de hanches ${fmt(x.hip, 1)} cm` : ''].filter(Boolean).join(' · ') || '—'}</div></div>
-          <span class="val">${x.w != null ? fmt(x.w, 1) + ' kg' : ''}</span></button></li>`).join('') || '<li class="empty">Aucune mesure pour l’instant.</li>'}</ul>`}`;
-    if (progTab !== 'charts') return;
-    drawChart($('#waistChart'), S.measures.filter(x => x.waist != null).map(x => ({ d: x.d, v: x.waist })), 'cm', false);
+      ${S.measures.length ? `<details class="shopset"><summary><span class="info"><b>Toutes mes mesures</b></span><span class="muted">${S.measures.length}</span><i class="chev">›</i></summary><ul class="list mlist">${[...S.measures].sort((a, b) => b.d.localeCompare(a.d)).slice(0, 30).map(x => `
+        <li><button class="item" data-act="measure" data-arg="${x.d}"><div class="info"><div class="name cap1">${esc(shortDay(x.d))}</div>
+          <div class="sub">${[x.bf != null ? `${fmt(x.bf, 1)} % de gras` : '', x.waist != null ? `taille ${x.waistEst ? '≈ ' : ''}${fmt(x.waist, 1)} cm` : '', x.neck != null ? `cou ${fmt(x.neck, 1)} cm` : '', x.hip != null ? `hanches ${fmt(x.hip, 1)} cm` : ''].filter(Boolean).join(' · ') || '—'}</div></div>
+          <span class="val">${x.w != null ? fmt(x.w, 1) + ' kg' : ''}</span></button></li>`).join('')}</ul></details>` : ''}`;
     const E = estimate(C);
-    drawChart($('#weightChart'), S.measures.filter(x => x.w != null).map(x => ({ d: x.d, v: x.w })), 'kg', false, E && E.n ? [{ d: E.L.d, v: E.L.w }, { d: todayKey(), v: E.w }] : null);
-    if ($('#bfChart')) drawChart($('#bfChart'), sortedM().map(x => ({ d: x.d, v: bfAt(x.d) })).filter(x => x.v != null), '%', false, E && E.n && E.bf != null ? [{ d: E.L.d, v: E.bf0 }, { d: todayKey(), v: E.bf }] : null);
+    if (tab === 'waist') drawChart($('#progChart'), S.measures.filter(x => x.waist != null).map(x => ({ d: x.d, v: x.waist })), 'cm', false);
+    else if (tab === 'bf') drawChart($('#progChart'), sortedM().map(x => ({ d: x.d, v: bfAt(x.d) })).filter(x => x.v != null), '%', false, E && E.n && E.bf != null ? [{ d: E.L.d, v: E.bf0 }, { d: todayKey(), v: E.bf }] : null);
+    else drawChart($('#progChart'), S.measures.filter(x => x.w != null).map(x => ({ d: x.d, v: x.w })), 'kg', false, E && E.n ? [{ d: E.L.d, v: E.L.w }, { d: todayKey(), v: E.w }] : null);
   }
 
   function renderProfile(C) {
@@ -2803,15 +2846,15 @@
     const profOk = !!(p.age && p.height && (p._w ?? latest().w));
     const segBtns = (act, cur, opts) => opts.map(([v, l, s]) => `<button type="button" class="${String(cur) === String(v) ? 'on' : ''}" data-act="${act}" data-arg="${v}">${l}${s ? `<small>${s}</small>` : ''}</button>`).join('');
     $('#view-profile').innerHTML = `
-      <div><div class="title">Profil</div><div class="subtitle">Tes cibles se recalculent à chaque mesure</div></div>
+      <div class="title">Profil</div>
       <div class="card hero">
         ${C.kcalAuto ? `<div class="grid2">
           <div><div class="sora acc" style="font-size:30px;font-weight:800">${fmt(C.kcal)}</div><div class="soft">kcal / jour${S.override.kcal ? ' (manuel)' : ''}</div></div>
           <div><div class="sora green" style="font-size:30px;font-weight:800">${fmt(C.prot)} g</div><div class="soft">protéines / jour${S.override.prot ? ' (manuel)' : ''}</div>${C.Pmin < C.P ? `<div class="muted">${fmt(C.Pmin)} g minimum</div>` : ''}</div>
           <div><b style="font-size:17px">${fmt(C.tdee)}</b><div class="soft">maintenance estimée</div></div>
           <div><b style="font-size:17px">${C.deficit > 0 ? '−' + fmt(C.deficit) : C.deficit < 0 ? '+' + fmt(-C.deficit) : '0'}</b><div class="soft">${C.deficit > 0 ? 'déficit' : C.deficit < 0 ? 'surplus' : 'écart'} / jour</div></div></div>
-          ${C.goal === 'seche' && !C.lbm ? '<p class="warnline">En sèche, ton % de gras sert à calculer tes calories et tes protéines. Ajoute tour de taille et tour de cou dans Progrès : en attendant, c’est une estimation selon ton poids.</p>' : ''}
-          <p class="hint">${C.lbm ? 'Calories calculées avec ta masse maigre (% de gras). ' : C.goal !== 'seche' ? 'Calories calculées avec poids, taille et âge (ajoute ton % de gras pour affiner). ' : ''}${p.protLevel === 'modere' ? `Protéines : 1,6 g par kg de poids (modéré), assez pour la plupart des gens qui font de la muscu.${C.goal === 'maintien' ? ' Calories = ta maintenance.' : ''}` : C.goal === 'masse' ? `Protéines : ${C.lbm ? '2,2 g par kg de masse maigre' : '1,8 g par kg'}, pour construire du muscle. Surplus modéré pour limiter le gras.` : C.goal === 'maintien' ? `Protéines : ${C.lbm ? '2 g par kg de masse maigre' : '1,8 g par kg'}. Calories = ta maintenance.` : `Protéines : ${C.lbm ? '2,2 g par kg de masse maigre' : '1,8 g par kg (ajoute tes mensurations pour affiner)'}, pour garder tes muscles pendant la sèche.`}</p>`
+          ${C.goal === 'seche' && !C.lbm ? '<p class="warnline">En sèche, ton % de gras sert à calculer tes calories et tes protéines. Ajoute tour de taille et tour de cou dans Progrès › Mesures : en attendant, c’est une estimation selon ton poids.</p>' : ''}
+          <details class="how"><summary>Comment c’est calculé ?</summary><p class="hint">${C.lbm ? 'Calories calculées avec ta masse maigre (% de gras). ' : C.goal !== 'seche' ? 'Calories calculées avec poids, taille et âge (ajoute ton % de gras pour affiner). ' : ''}${p.protLevel === 'modere' ? `Protéines : 1,6 g par kg de poids (modéré), assez pour la plupart des gens qui font de la muscu.${C.goal === 'maintien' ? ' Calories = ta maintenance.' : ''}` : C.goal === 'masse' ? `Protéines : ${C.lbm ? '2,2 g par kg de masse maigre' : '1,8 g par kg'}, pour construire du muscle. Surplus modéré pour limiter le gras.` : C.goal === 'maintien' ? `Protéines : ${C.lbm ? '2 g par kg de masse maigre' : '1,8 g par kg'}. Calories = ta maintenance.` : `Protéines : ${C.lbm ? '2,2 g par kg de masse maigre' : '1,8 g par kg (ajoute tes mensurations pour affiner)'}, pour garder tes muscles pendant la sèche.`}</p></details>`
         : '<p class="soft">Remplis âge, taille et poids juste en dessous pour voir ton bilan et calculer tes cibles.</p>'}
       </div>
       <div class="card"><h3>Apparence</h3>
@@ -2831,7 +2874,7 @@
           ${(p.goal || 'seche') === 'masse' ? `<label class="f">Poids visé (kg)<input id="pTargetW" type="number" inputmode="decimal" step="any" value="${p.targetW ?? ''}" placeholder="${C.w && p.height ? fmt(Math.max(C.w + 3, 22 * (p.height / 100) ** 2), 0) : 'auto'}"></label>`
             : (p.goal || 'seche') === 'seche' ? `<label class="f">% de gras visé<input id="pTargetBf" type="number" step="any" inputmode="numeric" value="${p.targetBf ?? ''}"></label>` : ''}
         </div>
-        ${(p.goal || 'seche') !== 'seche' ? '<p class="hint">Pas besoin du % de gras pour ton objectif : poids, taille, âge et activité suffisent. Les mensurations (Progrès) restent utiles pour surveiller le gras.</p>' : '<p class="hint">En sèche, ajoute tour de taille et tour de cou dans Progrès : le % de gras affine tes protéines et ton poids cible.</p>'}
+        ${(p.goal || 'seche') !== 'seche' ? '<p class="hint">Pas besoin du % de gras pour ton objectif : poids, taille, âge et activité suffisent. Les mensurations (Progrès) restent utiles pour surveiller le gras.</p>' : '<p class="hint">En sèche, ajoute tour de taille et tour de cou dans Progrès › Mesures : le % de gras affine tes protéines et ton poids cible.</p>'}
         <div class="f"><span class="soft">Activité</span><div class="seg">${segBtns('pact', p.activity, [[1.2, 'Sédent.'], [1.375, 'Léger'], [1.55, 'Modéré'], [1.725, 'Élevé']])}</div></div>
         ${(p.goal || 'seche') === 'seche' ? `<div class="f"><span class="soft">Rythme de perte</span><div class="seg">${segBtns('prate', p.weeksGoal ? '' : p.rate, [[0.0025, 'Doux', '−0,25 %/sem'], [0.005, 'Normal', '−0,5 %/sem'], [0.0075, 'Rapide', '−0,75 %/sem']])}</div></div>
           <label class="f">Ou en un nombre de semaines<input id="pWeeks" type="number" step="any" inputmode="numeric" min="2" max="52" placeholder="ex : 8" value="${p.weeksGoal || ''}"></label>
@@ -2850,10 +2893,12 @@
         <p class="hint">Laisse vide pour le calcul automatique.</p>
       </form></details>
       ${bilanHtml(C, p)}
+      ${APP ? `<button class="report bellc" data-act="notif"><span class="fi">${ico('bell', 24)}</span><span class="rx"><b>Rappels</b><span>${S.notif?.on ? `${NOTIFS.filter(x => S.notif[x[0]]).length} activés` : 'coupés'}</span></span><i class="chev">›</i></button>` : ''}
+      <button class="report sharec" data-act="shareapp"><span class="fi">${ico('share', 24)}</span><span class="rx"><b>Partager l’appli</b><span>Un lien pour Android et iPhone</span></span><i class="chev">›</i></button>
       <div class="card sharecard"><label class="toggle"><input type="checkbox" id="shareToggle" ${S.share !== false ? 'checked' : ''}><span><b>Partager avec la communauté lightBODY</b><br><span class="muted">Les produits à code-barres que tu complètes (valeurs, portions, photo) et leurs prix vont dans la base commune. Jamais ton journal, ton poids ni tes photos de corps.</span></span></label></div>
       <details class="shopset"><summary><span class="info"><b>Sauvegarde</b><span class="sub">sur ce téléphone · version ${APP_VERSION}</span></span><span class="l">Ouvrir</span></summary>
       <div class="card">
-        <p class="hint">Exporte régulièrement une sauvegarde (les photos n’y sont pas).</p>
+        <p class="hint">Exporte de temps en temps : ce fichier te rend tout si tu changes de téléphone ou d’appli.</p>
         <div class="grid2"><button class="btn" data-act="export">Exporter</button><label class="btn">Importer<input type="file" accept="application/json,.json" id="importFile" hidden></label></div>
       </div></details>`;
   }
@@ -2903,26 +2948,42 @@
     save(); const run = () => { applyTheme(); const y = window.scrollY; render(); window.scrollTo(0, y); };
     if (document.startViewTransition && !RM()) document.startViewTransition(run).ready.catch(() => {}); else run();
   }
+  const toData = b => new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(f.result); f.onerror = () => rej(f.error); f.readAsDataURL(b); });
+  async function exportFile(withPhotos) {
+    const data = { ...S };
+    if (withPhotos) { toast('Préparation…'); data.photoFiles = {}; for (const [d, x] of Object.entries(S.photos)) for (const k of ['front', 'side']) if (x[k]) { const b = await ptx('readonly', st => st.get(d + '|' + k)).catch(() => null); if (b) data.photoFiles[d + '|' + k] = await toData(b); } }
+    const name = `lightbody-${todayKey()}.json`, txt = JSON.stringify(data);
+    if (APP) return APP.post('save', { name, text: txt });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'application/json' })); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
   const ACT = {
     scan: () => { stockMode = false; scanHook = null; openScanner(); }, search: () => { stockMode = false; openSearch(); }, manual: () => { stockMode = false; manualForm({}); },
     scanstock: () => { stockMode = true; scanHook = null; openScanner(); }, searchstock: () => { stockMode = true; openSearch(); }, manualstock: () => { stockMode = true; manualForm({}); },
+    notif: () => openNotif(), ntoff: () => { S.notif.on = false; save(); openNotif(); toast('Rappels coupés'); }, ntsettings: () => APP?.post('settings'), gorhythm: () => { closeSheet(); go('routine'); },
+    nton: () => { S.notif = { ...(S.notif || Object.fromEntries(NOTIFS.map(x => [x[0], x[0] === 'photo' ? usesPhotos() : !!x[5]]))), on: true }; save(); APP.post('ask'); openNotif(); if (view === 'today') render(); },
+    nttest: () => { APP.post('ask'); const p = notifPlan().find(x => !x.alarm); APP.post('test', { id: 'test', title: p?.title || 'lightBODY', text: p?.text || 'Les rappels marchent.', act: p?.act || '', ch: 'meals' }); toast('Verrouille ton téléphone : ça arrive dans 5 secondes'); },
+    shareapp: async () => { const d = { title: 'lightBODY', text: 'lightBODY : suivi calories, protéines et muscu, gratuit.', url: INSTALL }; if (APP) return APP.post('share', { title: d.title, text: `${d.text} ${d.url}` }); try { if (navigator.share) await navigator.share(d); else { await navigator.clipboard.writeText(INSTALL); toast('Lien copié'); } } catch (e) { if (e?.name !== 'AbortError') toast(INSTALL); } },
+    add: () => { stockMode = false; if (view !== 'today') day = todayKey(); openSearch(null, false); }, goideas: () => go('coach'), goprofile: () => { closeSheet(); go('profile'); }, gapsheet: () => openGap(), daydetail: () => openDayDetail(), activity: () => openActivity(),
+    nowskip: id => { const k = todayKey(); S.nowSkip = { d: k, ids: [...(S.nowSkip?.d === k ? S.nowSkip.ids : []), id] }; save(); render(); toastUndo('Noté'); },
+    recap: mon => { S.recapSeen = mon; save(); wkOpen = mon; ACT.gocal(addDays(mon, 6) > todayKey() ? todayKey() : addDays(mon, 6)); setTimeout(() => document.querySelector('.wk[open]')?.scrollIntoView({ block: 'center', behavior: RM() ? 'auto' : 'smooth' }), 350); },
     measure: k => openMeasure(k),
     theme: id => { S.theme = id; switchLook(); }, thememode: m => { S.mode = m; switchLook(); },
     bilan: d => { const b = (S.bilans || []).find(x => x.d === d); if (b) openBilan(b); },
-    progtab: v => { progTab = v; render(); },
+    progtab: v => { progTab = v; const y = window.scrollY; render(); window.scrollTo(0, y); },
     foodsort: v => { foodSort = v; render(); },
     foodcat: v => { const back = v === 'tous'; foodCat = v; foodQual = 'tous'; if (back) foodQuery = ''; document.activeElement?.blur?.(); window.scrollTo(0, 0); render(); fixNav(); slideView(back ? 'slide-r' : 'slide-l'); },
     foodview: v => { foodView = v; try { localStorage.setItem('lightbody.foodview', v); } catch {} render(); const v2 = $('#view-foods'); if (!RM()) v2.querySelectorAll('.fgrid, .catgrid, .fgroup').forEach(el => el.animate([{ opacity: 0, transform: 'scale(.97)' }, { opacity: 1, transform: 'none' }], { duration: 360, easing: 'cubic-bezier(.32,.72,0,1)' })); },
     foodqual: v => { foodQual = v; render(); },
     discard: () => { profDraft = null; render(); toast('Modifications annulées'); },
     gofoods: () => go('foods'),
-    actnone: () => { const a = actDay(); a.none = true; save(); render(); toastUndo('Journée repos notée'); },
+    actnone: () => { const a = actDay(); a.none = true; save(); closeSheet(); render(); toastUndo('Journée repos notée'); },
     actsession: () => openSession(),
     gympick: () => openGymPick(), gymlift: a => { const [ex, d] = a.split('|'); openLift(ex, d || todayKey()); }, gymhist: ex => openLiftHist(ex),
     gymact: () => { day = todayKey(); openSession({ type: 'muscu' }); },
     actsteps: () => openSteps(),
-    actdel: i => { const a = actDay(); a.sessions.splice(Number(i), 1); if (!a.sessions.length && a.steps == null) a.none = true; save(); render(); toastUndo('Séance retirée'); },
-    actreset: () => { delete S.activity[day]; save(); render(); toastUndo('Activité effacée'); },
+    actdel: i => { const a = actDay(); a.sessions.splice(Number(i), 1); if (!a.sessions.length && a.steps == null) a.none = true; save(); render(); if ($('#actSheet')) openActivity(); toastUndo('Séance retirée'); },
+    actreset: () => { delete S.activity[day]; save(); render(); if ($('#actSheet')) openActivity(); toastUndo('Activité effacée'); },
     entry: a => { const [k, id] = a.split('|'); openEntry(k, id); },
     del: id => { S.log[day] = entries(day).filter(x => x.id !== id); if (!S.log[day].length) delete S.log[day]; save(); render(); toastUndo('Supprimé du journal'); },
     food: k => S.foods[k] && openFood(S.foods[k]),
@@ -2930,7 +2991,7 @@
     gapadd: i => { const x = gapNow[+i]; if (!x) return; const f = S.foods[x.f.key] = Object.assign(S.foods[x.f.key] || {}, x.f, gapFill(x), { last: Date.now() }), k = x.p.g / 100, cb = carbsOf(f);
       addEntry({ key: f.key, name: f.name, kcal: x.kcal, prot: x.prot, ...(cb ? { carbs: r1(cb.v * k) } : {}), ...(f.nut?.fat != null ? { fat: r1(f.nut.fat * k) } : {}), u: x.p.u, q: x.p.q, pg: x.p.pg, qtyLabel: x.p.lbl }); },
     fridge: () => openFridge(),
-    coachtab: v => { coachTab = v; window.scrollTo(0, 0); render(); fixNav(); slideView(v === 'journee' ? 'slide-l' : 'slide-r'); },
+
     recipe: a => { const [id, f] = a.split('|'); openRecipe(id, num(f) || 1); },
     gocal: k => { calSel = k; calMonth = new Date(parseKey(k).getFullYear(), parseKey(k).getMonth(), 1); go('calendar'); },
     calday: k => { calSel = k; render(); },
@@ -2978,11 +3039,9 @@
     pcompare: () => openCompare(),
     pretake: a => { const [d, k] = a.split('|'); openPhotoCam(k, d); },
     pdel: a => { const [d, k] = a.split('|'); if (!confirmDel(a)) return; photoDelete(d, k).then(() => { render(); S.photos[d] ? openPhotoDay(d) : closeSheet(); toast('Photo supprimée'); }); },
-    export: () => {
-      const blob = new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' });
-      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `lightbody-${todayKey()}.json`;
-      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    }
+    export: () => { const n = Object.values(S.photos).reduce((a, x) => a + (x.front ? 1 : 0) + (x.side ? 1 : 0), 0); if (!n) return exportFile(false);
+      openSheet(`<h3>Exporter tes données</h3><p class="soft">Tu as ${n} photo${n > 1 ? 's' : ''} de suivi. Avec elles, le fichier est plus lourd et contient tes photos de corps : garde-le pour toi.</p><div class="grid2"><button class="btn" id="exNo">Sans photos</button><button class="btn primary" id="exYes">Avec photos</button></div>`);
+      $('#exNo').onclick = () => { closeSheet(); exportFile(false); }; $('#exYes').onclick = () => { closeSheet(); exportFile(true); }; }
   };
   document.addEventListener('click', e => {
     const el = e.target.closest('[data-act]');
@@ -3045,9 +3104,10 @@
     try {
       const data = JSON.parse(await f.text());
       if (!data || typeof data !== 'object' || !data.profile || !data.log) throw 0;
-      openSheet(`<h3>Importer la sauvegarde ?</h3><p class="soft">Tes données actuelles seront remplacées.</p>
+      const files = data.photoFiles && typeof data.photoFiles === 'object' ? data.photoFiles : null; delete data.photoFiles;
+      openSheet(`<h3>Importer la sauvegarde ?</h3><p class="soft">Tes données actuelles seront remplacées.${files ? ` ${Object.keys(files).length} photos seront ajoutées.` : ''}</p>
         <div class="grid2"><button class="btn" data-close>Annuler</button><button class="btn primary" id="confirmImport">Importer</button></div>`);
-      $('#confirmImport').onclick = () => { if (!lostData) try { btx('readwrite', st => st.put(JSON.stringify(S), todayKey() + ' avant import')); } catch {} setTimeout(() => restoreState(data), 150); };
+      $('#confirmImport').onclick = async () => { if (files) { toast('Import des photos…'); for (const [k, u] of Object.entries(files)) if (/^\d{4}-\d\d-\d\d\|(front|side)$/.test(k) && /^data:image\//.test(u)) try { const b = await (await fetch(u)).blob(); await ptx('readwrite', st => st.put(b, k)); } catch {} } if (!lostData) try { btx('readwrite', st => st.put(JSON.stringify(S), todayKey() + ' avant import')); } catch {} setTimeout(() => restoreState(data), 150); };
     } catch { toast('Fichier invalide'); }
     e.target.value = '';
   });
@@ -4183,17 +4243,17 @@
   }
   let lastResults = [];
   // Recherche unique en temps réel : déjà connus (entourés de vert) + aliments de base + Open Food Facts
-  function openSearch(prefill) {
+  function openSearch(prefill, focus = true) {
     let q = prefill || '', ctrl = null, timer = null, offList = [], offState = 'idle', showEmpty = false, showMoreCq = false, offPage = 1, offMore = false, offLoadingMore = false;
     loadCiqual().then(() => { if ($('#searchRes')) draw(); }).catch(() => {});
-    openSheet(`<h3>Rechercher un aliment</h3>
-      <input id="searchInput" type="search" placeholder="ex : œufs, banane, skyr, coca zéro" autocomplete="off" enterkeyhint="search">
+    openSheet(`<h3>${stockMode ? 'Enregistrer un produit' : 'Ajouter'}</h3>
+      <div class="addrow"><label class="searchbox">${ico('search', 18)}<input id="searchInput" type="search" placeholder="œufs, banane, skyr…" autocomplete="off" enterkeyhint="search" aria-label="Chercher un aliment"></label><button type="button" class="sqbtn acc" data-act="${stockMode ? 'scanstock' : 'scan'}" aria-label="Scanner un code-barres">${ico('scan', 24)}</button></div>
+      <div class="tiles3" id="srTiles">${stockMode ? '' : `<button type="button" class="tile3 c1" data-act="manual">${ico('edit', 24)}À la main</button><button type="button" class="tile3 c2" data-act="homerecipes">${ico('book', 24)}Mes recettes</button><button type="button" class="tile3 c3" data-act="activity">${ico('run', 24)}Activité</button>`}</div>
       <div class="chips scrollx" id="srRefine"></div>
-      <p class="hint" id="srHint">Tape un nom : tes aliments passent en premier, entourés de vert.</p>
       <ul class="list" id="searchRes"></ul>`);
     $('#sheet').classList.add('tall');
     const inp = $('#searchInput');
-    if (q) { inp.value = q; setTimeout(() => runOFF(), 0); } else setTimeout(() => inp.focus(), 250);
+    if (q) { inp.value = q; setTimeout(() => runOFF(), 0); } else if (focus) setTimeout(() => inp.focus(), 250);
     const rel = foodRel;
     const matches = (f, words) => rel(f, words) > 0;
     const item = (f, i) => { const a = analyze(f), known = !!S.foods[f.key] && !!q.trim(); return `<li><button class="item ${known ? 'known' : ''}" data-res="${i}">${thumb(f)}
@@ -4214,9 +4274,10 @@
       // 1) déjà connus
       if (fixed) html += `<li class="hint typo">Rien pour « ${esc(q.trim())} » : résultats pour <b>${esc(fixed.join(' '))}</b>.</li>`;
       if (near) html += `<li class="hint typo">Rien d’exact dans les aliments courants : voici les plus proches (« ${esc(near.join(' '))} »).</li>`;
-      const known = (L ? L.kn : Object.values(S.foods)).sort((a, b) => (words.length ? rel(b, words) - rel(a, words) : 0) || (b.last || 0) - (a.last || 0)).slice(0, words.length ? 15 : 8);
+      $('#srTiles').hidden = !!words.length;
+      const known = !words.length && !stockMode ? quickFoods(12) : (L ? L.kn : Object.values(S.foods)).sort((a, b) => (words.length ? rel(b, words) - rel(a, words) : 0) || (b.last || 0) - (a.last || 0)).slice(0, words.length ? 15 : 8);
       known.forEach(f => seen.add(f.key));
-      if (known.length) html += `<li class="rayon">${words.length ? 'Déjà connus' : 'Tes aliments récents'}</li>` + known.map(push).join('');
+      if (known.length) html += `<li class="rayon">${words.length ? 'Déjà connus' : 'Tes habituels'}</li>` + known.map(push).join('');
       if (words.length) {
         // 2) aliments de base (œufs, fruits, légumes…) + table Ciqual (cru, cuit, plats, fruits, boissons…) : toutes les déclinaisons
         const TOP = 6, top = L.all.filter(f => !seen.has(f.key)).slice(0, TOP), pre = L.pre;
@@ -4712,7 +4773,7 @@
     if (day === lastToday) day = todayKey(); if (calSel === lastToday) calSel = todayKey(); lastToday = todayKey();
     if (!document.documentElement.classList.contains('sheet-open')) render();
   };
-  document.addEventListener('visibilitychange', newDay); setInterval(newDay, 60e3);
+  document.addEventListener('visibilitychange', newDay); setInterval(() => { newDay(); tickNow(); }, 30e3); document.addEventListener('visibilitychange', tickNow);
   // Mise à jour automatique : vérifie une nouvelle version à chaque retour dans l'appli, puis recharge
   if ('serviceWorker' in navigator) {
     const hadController = !!navigator.serviceWorker.controller;
@@ -4728,5 +4789,6 @@
       document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
     }).catch(() => {});
   }
-  render();
+  render(); notifSoon();
+  if (APP) { document.documentElement.classList.add('inapp', APP.os); document.addEventListener('visibilitychange', () => { if (!document.hidden) notifSoon(); }); APP.post('ready'); }
 })();
