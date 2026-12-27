@@ -1,0 +1,16 @@
+{
+  "web": "86",
+  "notes": [
+    "Rappels au bon moment dans les applis Android et iPhone",
+    "Tu choisis quand faire les mises à jour",
+    "Un lien pour partager l’appli"
+  ],
+  "android": {
+    "v": 1,
+    "url": "https://kaiokrr.github.io/LightBODY/installer/lightBODY.apk"
+  },
+  "ios": {
+    "v": 1,
+    "url": "https://kaiokrr.github.io/LightBODY/installer/lightBODY.ipa"
+  }
+}

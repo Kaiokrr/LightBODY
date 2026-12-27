@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=85">
+  <link rel="stylesheet" href="style.css?v=86">
 </head>
 <body>
   <header class="top">
@@ -52,7 +52,10 @@
   <div class="toast" id="toast" role="status"></div>
 
   <script src="vendor/barcode-detector.js"></script>
-  <script src="data.js?v=85"></script>
-  <script src="app.js?v=85"></script>
+  <script src="data.js?v=86"></script>
+  <script src="app.js?v=86"></script>
+  <script>/* filet de sécurité : si l'appli n'a pas démarré, on repart d'une copie neuve (les données ne sont pas touchées) */
+    setTimeout(function () { if (window.lbBack || !navigator.onLine || sessionStorage.repare) return; sessionStorage.repare = 1;
+      Promise.all([caches.keys().then(function (k) { return Promise.all(k.filter(function (n) { return n !== 'lightbody-ocr-1'; }).map(function (n) { return caches.delete(n); })); }), navigator.serviceWorker.getRegistrations().then(function (r) { return Promise.all(r.map(function (x) { return x.unregister(); })); })]).finally(function () { location.reload(); }); }, 9000);</script>
 </body>
 </html>

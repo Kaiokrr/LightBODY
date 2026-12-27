@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '85';
+  const APP_VERSION = '86';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -2896,7 +2896,8 @@
       ${APP ? `<button class="report bellc" data-act="notif"><span class="fi">${ico('bell', 24)}</span><span class="rx"><b>Rappels</b><span>${S.notif?.on ? `${NOTIFS.filter(x => S.notif[x[0]]).length} activés` : 'coupés'}</span></span><i class="chev">›</i></button>` : ''}
       <button class="report sharec" data-act="shareapp"><span class="fi">${ico('share', 24)}</span><span class="rx"><b>Partager l’appli</b><span>Un lien pour Android et iPhone</span></span><i class="chev">›</i></button>
       <div class="card sharecard"><label class="toggle"><input type="checkbox" id="shareToggle" ${S.share !== false ? 'checked' : ''}><span><b>Partager avec la communauté lightBODY</b><br><span class="muted">Les produits à code-barres que tu complètes (valeurs, portions, photo) et leurs prix vont dans la base commune. Jamais ton journal, ton poids ni tes photos de corps.</span></span></label></div>
-      <details class="shopset"><summary><span class="info"><b>Sauvegarde</b><span class="sub">sur ce téléphone · version ${APP_VERSION}</span></span><span class="l">Ouvrir</span></summary>
+      <button class="report majc" data-act="checkmaj"><span class="fi">${ico('down', 24)}</span><span class="rx"><b>Rechercher une mise à jour</b><span>Tu as la version ${APP_VERSION}</span></span><i class="chev">›</i></button>
+      <details class="shopset"><summary><span class="info"><b>Sauvegarde</b><span class="sub">sur ce téléphone</span></span><span class="l">Ouvrir</span></summary>
       <div class="card">
         <p class="hint">Exporte de temps en temps : ce fichier te rend tout si tu changes de téléphone ou d’appli.</p>
         <div class="grid2"><button class="btn" data-act="export">Exporter</button><label class="btn">Importer<input type="file" accept="application/json,.json" id="importFile" hidden></label></div>
@@ -2960,7 +2961,7 @@
   const ACT = {
     scan: () => { stockMode = false; scanHook = null; openScanner(); }, search: () => { stockMode = false; openSearch(); }, manual: () => { stockMode = false; manualForm({}); },
     scanstock: () => { stockMode = true; scanHook = null; openScanner(); }, searchstock: () => { stockMode = true; openSearch(); }, manualstock: () => { stockMode = true; manualForm({}); },
-    notif: () => openNotif(), ntoff: () => { S.notif.on = false; save(); openNotif(); toast('Rappels coupés'); }, ntsettings: () => APP?.post('settings'), gorhythm: () => { closeSheet(); go('routine'); },
+    checkmaj: () => { toast('Vérification…'); checkUpdate(true); }, notif: () => openNotif(), ntoff: () => { S.notif.on = false; save(); openNotif(); toast('Rappels coupés'); }, ntsettings: () => APP?.post('settings'), gorhythm: () => { closeSheet(); go('routine'); },
     nton: () => { S.notif = { ...(S.notif || Object.fromEntries(NOTIFS.map(x => [x[0], x[0] === 'photo' ? usesPhotos() : !!x[5]]))), on: true }; save(); APP.post('ask'); openNotif(); if (view === 'today') render(); },
     nttest: () => { APP.post('ask'); const p = notifPlan().find(x => !x.alarm); APP.post('test', { id: 'test', title: p?.title || 'lightBODY', text: p?.text || 'Les rappels marchent.', act: p?.act || '', ch: 'meals' }); toast('Verrouille ton téléphone : ça arrive dans 5 secondes'); },
     shareapp: async () => { const d = { title: 'lightBODY', text: 'lightBODY : suivi calories, protéines et muscu, gratuit.', url: INSTALL }; if (APP) return APP.post('share', { title: d.title, text: `${d.text} ${d.url}` }); try { if (navigator.share) await navigator.share(d); else { await navigator.clipboard.writeText(INSTALL); toast('Lien copié'); } } catch (e) { if (e?.name !== 'AbortError') toast(INSTALL); } },
@@ -4774,21 +4775,41 @@
     if (!document.documentElement.classList.contains('sheet-open')) render();
   };
   document.addEventListener('visibilitychange', newDay); setInterval(() => { newDay(); tickNow(); }, 30e3); document.addEventListener('visibilitychange', tickNow);
-  // Mise à jour automatique : vérifie une nouvelle version à chaque retour dans l'appli, puis recharge
-  if ('serviceWorker' in navigator) {
-    const hadController = !!navigator.serviceWorker.controller;
-    let reloading = false;
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (!hadController || reloading) return; reloading = true;
-      // pas de rechargement au milieu d'une saisie : on attend que le panneau soit fermé et qu'aucun champ ne soit actif
-      const tryIt = () => { if (document.documentElement.classList.contains('sheet-open') || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) return setTimeout(tryIt, 1500); location.reload(); };
-      tryIt();
-    });
-    navigator.serviceWorker.register('sw.js').then(reg => {
-      reg.update().catch(() => {});
-      document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
-    }).catch(() => {});
+  // ---------- Mises à jour : vérifiées sur GitHub à chaque ouverture, installées seulement si tu dis oui ----------
+  const swReg = 'serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js').catch(() => null) : Promise.resolve(null);
+  const askSW = (sw, msg) => new Promise(ok => { const ch = new MessageChannel(), t = setTimeout(() => ok(null), 4000); ch.port1.onmessage = e => { clearTimeout(t); ok(e.data); }; sw.postMessage(msg, [ch.port2]); });
+  let majAt = 0;
+  async function checkUpdate(manual) {
+    if (!manual && Date.now() - majAt < 30 * 60e3) return; majAt = Date.now();
+    let V; try { const r = await fetch('versions.json?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) throw 0; V = await r.json(); } catch { if (manual) toast('Pas de connexion : réessaie plus tard'); return; }
+    const web = Number(V.web) > Number(APP_VERSION), shell = !web && APP && Number(V[APP.os]?.v || 0) > Number(APP.info().v || 0) ? V[APP.os] : null;
+    if (!web && !shell) { if (manual) openSheet(`<div class="maj"><span class="mi ok">${ico('check', 34)}</span><h3>Tu es à jour</h3><p class="soft">Version ${APP_VERSION}, la dernière en date.</p></div><button class="btn primary" data-close>OK</button>`); return; }
+    const show = () => {
+      if (!manual && (document.documentElement.classList.contains('sheet-open') || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || ''))) return setTimeout(show, 4000); // jamais au milieu d'une saisie
+      openSheet(`<div class="maj"><span class="mi">${ico('down', 34)}</span><h3>Mise à jour disponible</h3><p class="soft">${web ? `Version ${esc(V.web)} (tu as la ${APP_VERSION})` : `Nouvelle version de l’appli ${APP.os === 'ios' ? 'iPhone' : 'Android'}`}. Tes données ne bougent pas.</p></div>
+        ${(web ? V.notes : shell.notes)?.length ? `<ul class="actions">${(web ? V.notes : shell.notes).slice(0, 6).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+        <p class="soft" style="text-align:center"><b>Tu veux la faire maintenant ?</b></p><div class="grid2"><button class="btn" data-close>Non, plus tard</button><button class="btn primary" id="majOui">Oui</button></div>`);
+      $('#majOui').onclick = () => {
+        if (!web) { closeSheet(); return APP.post(APP.os === 'android' ? 'update' : 'open', { url: APP.os === 'android' ? shell.url : INSTALL }); }
+        $('#majOui').disabled = true; $('#majOui').textContent = 'Téléchargement…'; applyUpdate(V.web);
+      };
+    };
+    show();
   }
+  async function applyUpdate(v) {
+    const fail = () => { closeSheet(); toast('La nouvelle version arrive : réessaie dans une minute'); };
+    try {
+      const reg = await swReg; if (!reg) { location.reload(); return; }
+      reg.update().catch(() => {});
+      for (let i = 0; i < 45; i++) { // le nouveau service worker télécharge tout avant de se déclarer prêt
+        const sw = reg.active; if (sw && !reg.installing && !reg.waiting && await askSW(sw, 'version') === String(v)) { if (await askSW(sw, 'accepter') === 'ok') return location.reload(); return fail(); }
+        if (i === 15) reg.update().catch(() => {});
+        await new Promise(r => setTimeout(r, 700));
+      }
+      fail();
+    } catch { fail(); }
+  }
+  setTimeout(() => checkUpdate(false), 1500); document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(false); });
   render(); notifSoon();
   if (APP) { document.documentElement.classList.add('inapp', APP.os); document.addEventListener('visibilitychange', () => { if (!document.hidden) notifSoon(); }); APP.post('ready'); }
 })();

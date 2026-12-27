@@ -1,0 +1,4 @@
+<resources>
+  <!-- DayNight : le mode « Auto » de l'appli suit le réglage clair / sombre du téléphone -->
+  <style name="App" parent="android:Theme.DeviceDefault.DayNight"><item name="android:windowActionBar">false</item><item name="android:windowNoTitle">true</item><item name="android:windowBackground">@color/fond</item><item name="android:colorAccent">#b38bff</item></style>
+</resources>
