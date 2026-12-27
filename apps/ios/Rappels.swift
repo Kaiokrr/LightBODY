@@ -8,22 +8,37 @@ import SwiftUI
 
 /// Rappels programmés sur l'iPhone. L'appli web envoie la liste des 7 prochains jours ; iOS les affiche même appli fermée.
 enum Rappels {
-  static func programmer(_ plan: [[String: Any]]) async {
-    let c = UNUserNotificationCenter.current(), maintenant = Date().timeIntervalSince1970
+  @MainActor private static var suite: Task<Void, Never>?
+
+  /// Les plans arrivent parfois coup sur coup : on les traite dans l'ordre.
+  @MainActor static func recevoir(_ plan: [[String: Any]]) {
+    let avant = suite
+    suite = Task { await avant?.value; await programmer(plan) }
+    Task { await reveils(plan) } // à part : la demande d'autorisation du réveil ne doit pas retarder les rappels
+  }
+
+  private static func date(_ x: [String: Any]) -> Date? {
+    guard let t = (x["t"] as? NSNumber)?.doubleValue else { return nil }
+    let d = Date(timeIntervalSince1970: t / 1000)
+    return d.timeIntervalSinceNow > 1 ? d : nil
+  }
+
+  private static func programmer(_ plan: [[String: Any]]) async {
+    let c = UNUserNotificationCenter.current()
     c.removeAllPendingNotificationRequests()
-    let reveils = plan.filter { $0["alarm"] as? Bool == true }.compactMap { x -> (Date, String)? in
-      guard let t = (x["t"] as? NSNumber)?.doubleValue, t / 1000 > maintenant + 1 else { return nil }
-      return (Date(timeIntervalSince1970: t / 1000), x["title"] as? String ?? "Debout !")
-    }
-    let vrai = await Reveil.programmer(reveils)
     for x in plan.prefix(60) {
-      guard let id = x["id"] as? String, let t = (x["t"] as? NSNumber)?.doubleValue else { continue }
-      let quand = Date(timeIntervalSince1970: t / 1000)
-      guard quand.timeIntervalSince1970 > maintenant + 1 else { continue }
-      if vrai && x["alarm"] as? Bool == true { continue } // le vrai réveil s'en charge
+      guard let id = x["id"] as? String, let quand = date(x) else { continue }
+      if x["alarm"] as? Bool == true, UserDefaults.standard.bool(forKey: "vraiReveil") { continue } // le vrai réveil s'en charge
       let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: quand)
       try? await c.add(UNNotificationRequest(identifier: id, content: contenu(x), trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)))
     }
+  }
+
+  private static func reveils(_ plan: [[String: Any]]) async {
+    let l = plan.filter { $0["alarm"] as? Bool == true }
+    let vrai = await Reveil.programmer(l.compactMap { x in date(x).map { ($0, x["title"] as? String ?? "Debout !") } })
+    UserDefaults.standard.set(vrai, forKey: "vraiReveil")
+    if vrai { UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: l.compactMap { $0["id"] as? String }) }
   }
 
   static func essai(_ x: [String: Any]) async {

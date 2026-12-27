@@ -136,7 +136,7 @@ final class EcranWeb: UIViewController, WKUIDelegate, WKNavigationDelegate, WKSc
         _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
         await direEtat(silencieux: false)
       }
-    case "plan": Task { await Rappels.programmer(valeur as? [[String: Any]] ?? []) }
+    case "plan": Rappels.recevoir(valeur as? [[String: Any]] ?? [])
     case "test": Task { await Rappels.essai(d) }
     case "settings": if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
     case "open": if let s = d["url"] as? String, let u = URL(string: s), u.scheme == "https" { UIApplication.shared.open(u) }
@@ -193,6 +193,7 @@ final class EcranWeb: UIViewController, WKUIDelegate, WKNavigationDelegate, WKSc
     #if ESSAI
     // version de test (simulateur) : exécute le script passé dans l'environnement et écrit le résultat
     guard let code = ProcessInfo.processInfo.environment["LBJS"] else { return }
+    UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .provisional]) { _, _ in } // sans fenêtre à valider
     DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
       self.web.callAsyncJavaScript(code, arguments: [:], in: nil, in: .page) { r in
         let f = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("essai.txt")
