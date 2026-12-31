@@ -1,8 +1,8 @@
 {
-  "web": "92",
+  "web": "93",
   "notes": [
-    "Les photos Open Food Facts reviennent, produit par produit",
-    "Profil rangé en onglets : Bilan, Infos, Thème, Appli"
+    "Photos et fiches Open Food Facts : l’appli passe tout de suite par les serveurs qui marchent",
+    "La base lightBODY se remplit de photos pour tout le monde"
   ],
   "android": {
     "v": 2,

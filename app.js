@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '92';
+  const APP_VERSION = '93';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -1281,24 +1281,30 @@
     }
   }
   const photoOk = u => u && !imgKo.has(u) && !(offKo && isOff(u));
-  const photoSrc = f => own(f.img) ? f.img : [f.code && photoOf.get(f.code), f.img, f.code && f.img2].find(photoOk) || null;
-  const thumb = (f, big) => { const i = Math.max(0, PICS.indexOf(foodPic(f))), p = photoSrc(f), g = p || f.code ? null : genPhoto(f), b = f.code && f.img2 && f.img2 !== p && !own(p) && !imgKo.has(f.img2) ? f.img2 : '';
+  // Ordre : ta photo, puis la copie officielle d'Open Food Facts (toujours là), puis leur serveur direct quand il a prouvé qu'il répond ou qu'il est le seul à avoir la photo
+  const photoSrc = f => { if (own(f.img)) return f.img; const l = [f.code && photoOf.get(f.code), f.img, f.code && f.img2].filter(photoOk); return (!offSeen && l.find(u => !isOff(u))) || l[0] || null; };
+  const thumb = (f, big) => { const i = Math.max(0, PICS.indexOf(foodPic(f))), p = photoSrc(f), g = p || f.code ? null : genPhoto(f), b = f.code && !own(p) && [f.img2, f.img].find(u => u && u !== p && !imgKo.has(u)) || '';
     return `<span class="thumb pic${big ? ' big' : ''}" style="--ic:${foodIcon(f)[1]};--px:${i % PIC_COLS / (PIC_COLS - 1) * 100}%;--py:${(i / PIC_COLS | 0) / (PIC_ROWS - 1) * 100}%" ${f.code ? `data-c="${esc(f.code)}"` : `data-g="${esc(genTitle(f))}"`}${b ? ` data-b="${esc(b)}"` : ''} aria-hidden="true"><i></i>${p ? `<img src="${esc(p)}" alt="" loading="lazy">` : g ? `<img class="gen" src="${esc(g)}" alt="" loading="lazy">` : ''}</span>`; };
-  // Passe tout de suite à la même photo dans la copie de secours. Faux s'il n'y en a pas
+  // Passe tout de suite à la même photo sur l'autre serveur (copie officielle ou serveur direct). Faux s'il n'y en a pas
   function secours(box) {
-    const u = box.dataset.b, code = box.dataset.c; if (!u || imgKo.has(u)) return false;
-    delete box.dataset.b; photoOf.set(code, u); garder(); const mine = S.foods['off:' + code]; if (mine && !own(mine.img)) { mine.img = u; saveSoon(); }
+    const u = box.dataset.b, code = box.dataset.c; if (!u || !photoOk(u)) return false;
+    delete box.dataset.b; if (isOff(u)) { box.insertAdjacentHTML('beforeend', `<img src="${esc(u)}" alt="">`); return true; }
+    photoOf.set(code, u); garder(); const mine = S.foods['off:' + code]; if (mine && !own(mine.img)) { mine.img = u; saveSoon(); }
     box.insertAdjacentHTML('beforeend', `<img src="${esc(u)}" alt="">`); return true;
   }
   let saveT = null; const saveSoon = () => { clearTimeout(saveT); saveT = setTimeout(save, 600); };
   // Essaie vraiment de charger une photo (un serveur muet compte comme une panne au bout de 7 s)
   const charge = (u, ms = 7000) => new Promise(ok => { const i = new Image(), t = setTimeout(() => fin(false), ms), fin = r => { clearTimeout(t); i.onload = i.onerror = null; if (isOff(u)) offMark(r); ok(r); }; i.onload = () => fin(i.naturalWidth > 1); i.onerror = () => fin(false); i.src = u; });
   // Copie de secours officielle des photos d'Open Food Facts (dépôt public AWS), rangée par code-barres et numéro de photo
-  const awsUrl = (code, id) => { const c = String(code).padStart(13, '0'); return `https://openfoodfacts-images.s3.eu-west-3.amazonaws.com/data/${c.slice(0, 3)}/${c.slice(3, 6)}/${c.slice(6, 9)}/${c.slice(9)}/${id}.400.jpg`; };
-  function faceId(p) { // numéro de la photo de face, dans l'ancien et le nouveau format d'Open Food Facts
-    const im = p?.images || {}, sel = im.selected?.front || Object.fromEntries(Object.entries(im).filter(([k]) => /^front_/.test(k)).map(([k, v]) => [k.slice(6), v]));
-    for (const l of ['fr', p?.lc, 'en', ...Object.keys(sel)]) if (sel[l]?.imgid) return String(sel[l].imgid);
-    return null;
+  const dossierOff = code => { const c = String(code).padStart(13, '0'); return `${c.slice(0, 3)}/${c.slice(3, 6)}/${c.slice(6, 9)}/${c.slice(9)}`; };
+  const awsUrl = (code, id) => `https://openfoodfacts-images.s3.eu-west-3.amazonaws.com/data/${dossierOff(code)}/${id}.400.jpg`;
+  // Photo de face d'un produit, lue dans la structure actuelle d'Open Food Facts (images.selected.front.LANGUE : numéro de la photo + révision) ou dans l'ancienne (images.front_LANGUE).
+  // Emballage français d'abord. Donne l'adresse sur leur serveur et celle de la même photo dans leur copie publique
+  function photosOff(p) {
+    const im = p?.images || {}, sel = im.selected?.front || Object.fromEntries(Object.entries(im).filter(([k]) => /^front_[a-z]{2,3}$/.test(k)).map(([k, v]) => [k.slice(6), v])), code = p?.code;
+    const l = ['fr', p?.lang, p?.lc, 'en', ...Object.keys(sel)].find(x => x && sel[x]), x = l && sel[l], pret = p?.image_front_small_url || p?.image_front_url || null;
+    if (!x || !code) return { direct: pret, copie: null };
+    return { direct: x.rev != null ? `https://images.openfoodfacts.org/images/products/${dossierOff(code)}/front_${l}.${x.rev}.200.jpg` : pret, copie: x.imgid ? awsUrl(code, x.imgid) : null };
   }
   // Lance plusieurs adresses avec un petit décalage : la première qui s'affiche vraiment gagne
   const course = l => new Promise(ok => { let reste = l.length, fini = false; if (!reste) return ok(null);
@@ -1311,12 +1317,12 @@
     if (!f || !f.code || (photoSrc(f) && !again) || imgTried.has(f.code)) return null;
     imgTried.add(f.code); let url = null, p = null;
     const base = cloud.photo(f.code).catch(() => null);
-    try { p = (await (await fetchT(`${OFF}/api/v2/product/${encodeURIComponent(f.code)}.json?fields=lc,images,image_front_small_url,image_front_url`, 8000)).json()).product || {}; } catch {}
+    try { p = (await (await fetchT(`${OFF}/api/v2/product/${encodeURIComponent(f.code)}.json?fields=code,lang,lc,images,image_front_small_url,image_front_url`, 8000)).json()).product || {}; } catch {}
     url = await base;
     if (!url) {
-      const id = faceId(p), off = p && !offKo && (p.image_front_small_url || p.image_front_url), l = [];
-      if (off) l.push([off, 0]);
-      if (id || f.img2) l.push([f.img2 || awsUrl(f.code, id), off ? 1500 : 0]);
+      const v = p ? photosOff({ ...p, code: f.code }) : {}, off = !offKo && v.direct, cop = f.img2 || v.copie, l = [];
+      if (off) l.push([off, offSeen ? 0 : 1500]);
+      if (cop) l.push([cop, offSeen && off ? 1500 : 0]);
       url = await course(l.filter(([u]) => !imgKo.has(u)));
       if (!url && !p) for (const n of [1, 2, 3, 4]) if (await charge(awsUrl(f.code, n))) { url = awsUrl(f.code, n); break; } // fiche injoignable : la première photo envoyée est presque toujours la face
     }
@@ -1359,11 +1365,11 @@
   }
   async function photosSheet() {
     const mes = () => Object.values(S.foods).filter(f => cloud.okCode(f.code)), bout = () => [...new Set([...mes().map(f => f.code), ...cloud.liste.map(x => x.code)])], a = c => { const f = S.foods['off:' + c]; return !!(f ? photoSrc(f) : photoOf.get(c)); };
-    const L = [['base', 'Base lightBODY', ''], ['off', 'Open Food Facts', OFFTEST], ['aws', 'Open Food Facts, copie', awsUrl('4012359114303', 1)], ['wiki', 'Wikipédia', 'https://en.wikipedia.org/wiki/Banana']];
+    const L = [['base', 'Base lightBODY', ''], ['rech', 'Open Food Facts, recherche', 'https://search.openfoodfacts.org/?q=skyr'], ['fiche', 'Open Food Facts, fiches', OFF], ['aws', 'Open Food Facts, copie des photos', awsUrl('4012359114303', 1)], ['off', 'Open Food Facts, photos en direct', OFFTEST], ['herta', 'Essai : jambon Herta', `${OFF}/product/3154230810131`], ['wiki', 'Wikipédia', 'https://en.wikipedia.org/wiki/Banana']];
     openSheet(`<h3>Photos des aliments</h3><p class="soft" id="phMsg">Je vérifie…</p>
       <button class="btn primary" id="phGo">${ico('image', 18)}Chercher les photos manquantes</button>
       <div class="phl">${L.map(([k, l, u]) => u ? `<a class="phr" id="ph-${k}" href="${u}" target="_blank" rel="noopener"><b>${l}</b><span>…</span></a>` : `<div class="phr" id="ph-${k}"><b>${l}</b><span>…</span></div>`).join('')}</div>
-      <p class="hint">Touche une ligne rouge pour ouvrir le site : s’il ne s’ouvre pas non plus, ça vient du réseau.</p>
+      <p class="hint">Les photos en direct peuvent être en rouge : la copie prend le relais.</p>
       <button class="btn ghost" data-act="photocredits">Crédits photos</button>`);
     const box = $('#phGo'), vivant = () => box.isConnected, dit = (k, ok, t) => { const e = $('#ph-' + k); if (e) { e.classList.add(ok ? 'ok' : 'ko'); e.querySelector('span').textContent = t; } };
     const compte = () => { if (!vivant()) return; const l = bout(), n = l.filter(a).length; $('#phMsg').textContent = l.length ? `${n} produit${n > 1 ? 's' : ''} sur ${l.length} avec leur photo.` : 'Aucun produit à code-barres pour l’instant.'; };
@@ -1371,9 +1377,12 @@
       box.disabled = true; imgTried.clear(); imgKo.clear(); imgNb = -200; genKo = 0; for (const [k, v] of Object.entries(gen)) if (!v.u) delete gen[k];
       await offProbe(); await cloud.loadIndex(); const t0 = Date.now(); mes().filter(f => !photoSrc(f)).forEach(f => chercher(f)); sansPhotoBase().forEach(f => chercher(f));
       while ((imgOn || imgFile.length) && vivant() && Date.now() - t0 < 240e3) { $('#phMsg').textContent = `Recherche… encore ${imgFile.length + imgOn}`; await new Promise(ok => setTimeout(ok, 400)); }
-      if (vivant()) { box.disabled = false; compte(); } render();
+      if (vivant()) { box.disabled = false; compte(); if (cloud.ajouts) $('#phMsg').textContent += ` ${cloud.ajouts} ajoutée${cloud.ajouts > 1 ? 's' : ''} à la base pour tout le monde.`; } render();
     };
     const test = (k, p) => p.then(([ok, t]) => dit(k, ok, t), () => dit(k, false, 'ne répond pas'));
+    const HERTA = '3154230810131', essai = async p => { const v = photosOff({ ...p, code: HERTA }), u = await course([v.copie && [v.copie, 0], v.direct && [v.direct, 300]].filter(Boolean)), e = $('#ph-herta'); if (e) { e.classList.add(u ? 'ok' : 'ko'); e.querySelector('span').innerHTML = u ? `<img src="${esc(u)}" alt="Jambon Herta">` : 'pas de photo'; } };
+    const donnees = (u, ok) => fetchT(u, 12000).then(async x => { const j = await x.json().catch(() => null); return [x.ok && ok(j), !x.ok ? `refuse (${x.status})` : ok(j) ? 'répond' : 'vide']; }, e => [false, e?.name === 'AbortError' ? 'muet' : 'bloqué']);
+    test('rech', donnees(`https://search.openfoodfacts.org/search?q=skyr&page_size=5&langs=fr&fields=${FIELDS}`, j => !!j?.hits?.length)); test('fiche', donnees(`${OFF}/api/v2/product/${HERTA}.json?fields=code,lang,lc,images,image_front_small_url`, j => { if (j?.product) essai(j.product); return !!j?.product; }));
     test('off', sonde(OFFTEST)); test('aws', sonde(awsUrl('4012359114303', 1)));
     test('wiki', (async () => { if (!gen.Banana?.u) { genKo = 0; genWant.add('Banana'); await genLoad(); } return gen.Banana?.u ? sonde(gen.Banana.u) : sonde('https://en.wikipedia.org/static/images/icons/wikipedia.png').then(([, t]) => [false, t === 'répond' ? 'fiche refusée' : t]); })());
     test('base', (async () => {
@@ -1389,7 +1398,7 @@
       <div class="phl">${l.map(x => `<a class="phr" target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:${encodeURIComponent(x.n)}"><b>${esc(x.n.replace(/_/g, ' ').replace(/\.\w+$/, ''))}</b><span>›</span></a>`).join('') || '<p class="hint">Aucune pour l’instant.</p>'}</div>`);
   }
   // Photos manquantes cherchées en fond : résultats de recherche, puis tes aliments, les plus récents d'abord
-  async function fillResults(list) { await offProbe(); for (const f of list.filter(f => f && f.code && !photoSrc(f)).slice(0, 14)) chercher(f); }
+  async function fillResults(list) { for (const f of list.filter(f => f && f.code && !photoSrc(f)).slice(0, 14)) chercher(f); }
   async function fillPhotos() {
     if (!navigator.onLine) return; await offProbe();
     for (const f of Object.values(S.foods).filter(f => cloud.okCode(f.code) && !photoSrc(f)).sort((a, b) => (b.last || 0) - (a.last || 0)).slice(0, 40)) chercher(f);
@@ -2819,7 +2828,7 @@
   }
   async function fetchProduct(code) {
     if (S.foods['off:' + code]) return S.foods['off:' + code];
-    code = cleanCode(code); const [j, c] = await Promise.all([fetchT(`${OFF}/api/v2/product/${encodeURIComponent(code)}.json?fields=${FIELDS}`).then(r => r.json()).catch(() => ({})), cloud.product(code).catch(() => null)]);
+    code = cleanCode(code); const [j, c] = await Promise.all([fetchT(`${OFF}/api/v2/product/${encodeURIComponent(code)}.json?fields=${FIELDS}`).then(r => r.json()).catch(() => offParRecherche(code)).then(x => x || {}, () => ({})), cloud.product(code).catch(() => null)]);
     let f = j.status === 1 ? fromOff(j.product) : null;
     if (c && !c.photoOnly) { const cf = fromCloud(code, c); if (!f || f.kcal == null) f = { ...cf, name: cf.name || f?.name, brand: cf.brand || f?.brand || '' }; }
     return f;
@@ -4129,7 +4138,7 @@
     window.addEventListener('online', () => flush().catch(() => {}));
     document.addEventListener('visibilitychange', () => { if (!document.hidden) flush().catch(() => {}); });
     setTimeout(() => flush().catch(() => {}), 4000);
-    let offertes = 0; const on = () => S.share !== false;
+    let offertes = 0, ajouts = 0; const on = () => S.share !== false;
     return {
       on, okCode,
       // Envoie la version de ce téléphone d'un produit (n'écrase jamais celle des autres)
@@ -4204,16 +4213,17 @@
         const p = await req('GET', `products/${code}`).catch(() => null);
         return Object.values(p?.v || {}).filter(v => typeof v?.img === 'string' && v.img.startsWith('data:image/')).sort((a, b) => (b.t || 0) - (a.t || 0))[0]?.img || null;
       },
-      // Un produit de la base n'a pas de photo et ce téléphone l'a trouvée : une copie réduite est ajoutée pour tout le monde (12 par ouverture)
+      // Un produit de la base n'a pas de photo et ce téléphone l'a trouvée : une copie réduite est ajoutée pour tout le monde (60 par ouverture)
       async offrirPhoto(code, url) {
-        const x = idx.list?.find(y => y.code === String(code)); if (!on() || !x || offertes >= 12) return; offertes++;
+        const x = idx.list?.find(y => y.code === String(code)); if (!on() || !x || offertes >= 60) return; offertes++;
         try {
           const img = await miniPhoto(url); if (img.length >= 60000) return;
           const p = await req('GET', `products/${code}`), vs = p?.v || {}; if (Object.values(vs).some(v => own(v?.img))) return;
           const moi = vs[(await token()).uid]; // déjà une fiche à moi : je garde ses valeurs et j'ajoute la photo
-          push({ path: `products/${code}/v/{uid}`, body: { ...(moi || { name: String(x.n).slice(0, 120), kcal: n(x.k), prot: n(x.p) ?? 0, base: x.g === 'portion' ? 'portion' : 'g', liquid: !!x.l, cat: 'photo' }), img, t: { '.sv': 'timestamp' } } });
+          push({ path: `products/${code}/v/{uid}`, body: { ...(moi || { name: String(x.n).slice(0, 120), kcal: n(x.k), prot: n(x.p) ?? 0, base: x.g === 'portion' ? 'portion' : 'g', liquid: !!x.l, cat: 'photo' }), img, t: { '.sv': 'timestamp' } } }); ajouts++;
         } catch {}
       },
+      get ajouts() { return ajouts; },
       // Index de recherche de toute la base (gardé 10 min en mémoire et sur le téléphone)
       async loadIndex(force) {
         const now = Date.now();
@@ -4288,7 +4298,7 @@
   }
   const U = f => f.liquid ? 'ml' : 'g'; // unité d'un aliment : ml pour les boissons
   const per = f => f.base === 'g' ? `100 ${U(f)}` : 'portion';
-  const FIELDS = 'code,product_name,product_name_fr,generic_name_fr,brands,nutriments,serving_quantity,image_front_small_url,image_front_url,categories_tags,product_quantity_unit,product_quantity,quantity,serving_size,nutriscore_grade,nova_group,image_nutrition_url,lc,images'; // « images » donne le numéro de la photo dans la copie de secours
+  const FIELDS = 'code,product_name,product_name_fr,generic_name_fr,brands,nutriments,serving_quantity,image_front_small_url,image_front_url,categories_tags,product_quantity_unit,product_quantity,quantity,serving_size,nutriscore_grade,nova_group,image_nutrition_url,lang,lc,images,categories';
   function isDrink(p) {
     const u = (p.product_quantity_unit || '').toLowerCase();
     if (u === 'ml') return true;
@@ -4339,6 +4349,7 @@
   }
   const NOTES = { kj: 'Les calories de la fiche étaient dans la mauvaise unité (kJ / kcal) : je les ai converties.', calc: 'Calories absentes ou fausses sur la fiche : je les ai calculées avec les protéines, glucides et lipides.', estime: 'Cette fiche n’a pas les vraies valeurs de l’étiquette : Open Food Facts les a estimées d’après les ingrédients. Prends le tableau en photo pour avoir les bonnes.', doute: 'Les calories et les macros de cette fiche ne collent pas : compare avec l’étiquette.' };
   function fromOff(p) {
+    if (!p.categories_tags && Array.isArray(p.categories)) p = { ...p, categories_tags: p.categories }; // leur nouveau moteur de recherche a renommé ce champ
     const n = p.nutriments || {};
     // Structure récente d'Open Food Facts : chaque valeur dit d'où elle vient. « estimate » = calculée d'après les ingrédients, pas lue sur le paquet : on l'écarte
     const ag = p.nutrition?.aggregated_set, A = ag && /^100/.test(ag.per || '') && ag.preparation !== 'prepared' && ag.nutrients && Object.keys(ag.nutrients).length ? ag.nutrients : null, guess = k => A?.[k]?.source === 'estimate';
@@ -4351,9 +4362,9 @@
     const { kcal, note } = saneKcal(g100('energy-kcal'), g100('energy'), mc, (num(n.alcohol_100g) || 0) * 5.5, /edulc|sans sucre|sugar.?free|zero|polyol|maltitol|xylitol|chewing/i.test([p.product_name, p.product_name_fr].map(txt).join(' ') + (p.categories_tags || []).join(' ')));
     const name = txt(p.product_name_fr) || txt(p.product_name) || txt(p.generic_name_fr);
     if (!name) return null;
-    const lab = typeof p.image_nutrition_url === 'string' && /^https:\/\//.test(p.image_nutrition_url) ? p.image_nutrition_url : null;
+    const ph = photosOff(p), lab = typeof p.image_nutrition_url === 'string' && /^https:\/\//.test(p.image_nutrition_url) ? p.image_nutrition_url : null;
     return { key: 'off:' + p.code, code: p.code, name: name.trim(), brand: txt(p.brands).split(',')[0].trim(), base: 'g',
-      kcal: kcal != null ? r0(kcal) : null, prot: mc.prot != null ? r1(mc.prot) : null, ...(estim ? { note: 'estime' } : note ? { note } : {}), ...(lab ? { lab } : {}), serving: sq > 0 && sq < 3000 ? sq : null, ...(faceId(p) ? { img2: awsUrl(p.code, faceId(p)) } : {}), img: p.image_front_small_url || p.image_front_url || null, liquid: isDrink(p), tsp: tspFromOff(p), slice: pieceFromServing(p, RE_SLICE, 5, 120) || sliceFromPackage(p), pkg: num(p.product_quantity) || null, pkgSlices: slicesInPackage(p), servingText: (p.serving_size || '').trim() || null,
+      kcal: kcal != null ? r0(kcal) : null, prot: mc.prot != null ? r1(mc.prot) : null, ...(estim ? { note: 'estime' } : note ? { note } : {}), ...(lab ? { lab } : {}), serving: sq > 0 && sq < 3000 ? sq : null, ...(ph.copie ? { img2: ph.copie } : {}), img: ph.direct, liquid: isDrink(p), tsp: tspFromOff(p), slice: pieceFromServing(p, RE_SLICE, 5, 120) || sliceFromPackage(p), pkg: num(p.product_quantity) || null, pkgSlices: slicesInPackage(p), servingText: (p.serving_size || '').trim() || null,
       nut: { carbs: mc.carbs, sugar: mc.sugar, fat: mc.fat, sat: mc.sat, fiber: mc.fiber, salt: mc.salt },
       ns: /^[a-e]$/.test(p.nutriscore_grade || '') ? p.nutriscore_grade : null, nova: num(p.nova_group), cat: catFromTags(p.categories_tags) };
   }
@@ -4362,10 +4373,16 @@
   const differ = (a, b) => Math.abs((a.kcal || 0) - (b.kcal || 0)) > Math.max(6, (b.kcal || 0) * .04) || Math.abs((a.prot || 0) - (b.prot || 0)) > Math.max(.35, (b.prot || 0) * .05);
   // Fiche complète d'un produit : v2 pour l'essentiel, v3 en plus pour savoir quelles valeurs viennent vraiment de l'étiquette
   async function offProduct(code) {
-    const u = encodeURIComponent(code), [j, x] = await Promise.all([fetchT(`${OFF}/api/v2/product/${u}.json?fields=${FIELDS}`, 10000).then(r => r.json()),
+    const u = encodeURIComponent(code), [j, x] = await Promise.all([fetchT(`${OFF}/api/v2/product/${u}.json?fields=${FIELDS}`, 10000).then(r => { if (!r.ok && r.status !== 404) throw new Error('fiche ' + r.status); return r.json(); }).catch(e => offParRecherche(code).then(k => { if (k) return k; throw e; })),
       fetchT(`${OFF}/api/v3.5/product/${u}.json?fields=nutrition`, 7000).then(r => r.json()).catch(() => null)]);
     if (j.product && x?.product?.nutrition) j.product.nutrition = x.product.nutrition;
     return j;
+  }
+  // Fiche injoignable : le moteur de recherche d'Open Food Facts, sur un autre serveur, connaît les mêmes produits
+  async function offParRecherche(code) {
+    if (!/^\d{6,14}$/.test(code)) return null;
+    const h = (await (await fetchT(`https://search.openfoodfacts.org/search?q=${encodeURIComponent(`code:"${code}"`)}&page_size=1&langs=fr,en&fields=${FIELDS}`, 9000)).json().catch(() => ({}))).hits || [];
+    return h[0] && String(h[0].code).replace(/^0+/, '') === String(code).replace(/^0+/, '') ? { status: 1, product: { ...h[0], code } } : null;
   }
   const isChecked = f => !!f.checked || f.note === null; // vérifié avec le paquet, ou saisi à la main
   async function lookup(code) {
@@ -4913,6 +4930,7 @@
         // 2) aliments de base (œufs, fruits, légumes…) + table Ciqual (cru, cuit, plats, fruits, boissons…) : toutes les déclinaisons
         const TOP = 6, top = L.all.filter(f => !seen.has(f.key)).slice(0, TOP), pre = L.pre;
         const preFirst = pre.length && tk(pre[0].name).s[0] === stem(words[0]) && !(top[0] && !top[0].key.startsWith('cq:') && tk(top[0].name).s[0] === stem(words[0]));
+        const debut = html; html = '';
         const preHtml = () => pre.length ? '<li class="rayon">Recettes maison · à ajuster</li>' + pre.map(push).join('') : '';
         if (preFirst) html += preHtml();
         top.forEach(f => seen.add(f.key));
@@ -4929,6 +4947,9 @@
             if (!showMoreCq && cqAll.length > LIM) html += `<li><button class="btn sm" id="srMoreCq" style="width:100%">Voir les ${cqAll.length - LIM} autres déclinaisons</button></li>`;
           }
         } else html += '<li class="empty">Chargement de la table Ciqual…</li>';
+        // une marque dans la recherche (« jambon herta ») : les vrais produits passent avant les aliments génériques
+        const generiques = html, mots = toks(q).filter(w => w.length > 2), noms = [...top, ...bases].map(f => norm(f.name)).join(' ');
+        const marque = mots.some(w => !noms.includes(w) && offList.some(f => toks(f.brand || '').includes(w))); html = '';
         // 2 bis) base lightBODY (produits complétés par les utilisateurs)
         const lb = cloud.search(words).filter(f => !seen.has(f.key)).sort((a, b) => rel(b, words) - rel(a, words) || b.cloud.n - a.cloud.n).slice(0, 30);
         lb.forEach(f => seen.add(f.key));
@@ -4950,6 +4971,7 @@
           if (offState === 'done' && !showEmpty && empty.length) html += `<li><button class="btn sm ghost" id="srEmpty" style="width:100%">Voir aussi ${empty.length} produit${empty.length > 1 ? 's' : ''} sans valeurs (à compléter)</button></li>`;
           if (offState === 'done') html += `<li class="hint" style="text-align:center">${full.length} produit${full.length > 1 ? 's' : ''} Open Food Facts affiché${full.length > 1 ? 's' : ''}</li>`;
         }
+        html = debut + (marque ? html + generiques : generiques + html);
       } else if (!known.length) html = '<li class="empty">Tape le nom d’un aliment : œufs, banane, poulet, pain de mie, coca…</li>';
       el.innerHTML = html;
       // pastilles pour affiner : les mots qui reviennent souvent avec ce que tu as tapé (blanc, filet, cuisse…)
