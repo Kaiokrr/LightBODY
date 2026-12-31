@@ -1,9 +1,9 @@
 {
-  "web": "94",
+  "web": "95",
   "notes": [
-    "Photos Open Food Facts : lecture refaite sur leur nouveau système",
-    "Les mises à jour ne se bloquent plus",
-    "Recherche par marque : les vrais produits d’abord"
+    "Beaucoup plus de photos : elles sont demandées par lots",
+    "La liste des produits sans photo, avec la raison",
+    "Photos Wikipédia pour les aliments sans marque"
   ],
   "android": {
     "v": 2,
