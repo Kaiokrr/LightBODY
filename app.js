@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '95';
+  const APP_VERSION = '96';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -1257,20 +1257,20 @@
       }
       genKo = 0; try { localStorage.setItem(GEN_LS, JSON.stringify({ at: Date.now(), v: gen })); } catch {}
       for (const box of document.querySelectorAll('.thumb.pic[data-g]')) if (!box.querySelector('img')) poserGen(box);
-    } catch (e) {
-      genErr = e?.name === 'AbortError' ? 'muet' : e?.message || 'bloqué'; ++genKo;
+    } catch {
+      ++genKo;
       if (!genUn) { genUn = true; for (const t of l.slice(0, 24)) await genSeul(t); genUn = false; if (genKo <= 2) l.slice(24).forEach(t => genWant.add(t)); } // la demande groupée est refusée : un aliment à la fois, par l'autre entrée de Wikipédia
     }
     if (genWant.size) { clearTimeout(genT); genT = setTimeout(genLoad, genKo ? 4000 : 250); }
   }
-  let genErr = '', genUn = false;
+  let genUn = false;
   const wikiOk = u => /^https:\/\/[a-z.]*wikimedia\.org\//.test(u || '') && !/\.svg/i.test(u);
   async function genSeul(t) {
     try {
-      const r = await fetchT('https://en.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(t.replace(/ /g, '_')) + '?redirect=true', 8000); if (r.status === 404) { gen[t] = { u: null }; return; } if (!r.ok) { genErr = 'refus ' + r.status; return; }
+      const r = await fetchT('https://en.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(t.replace(/ /g, '_')) + '?redirect=true', 8000); if (r.status === 404) { gen[t] = { u: null }; return; } if (!r.ok) return;
       const j = await r.json(), u = j.thumbnail?.source; gen[t] = wikiOk(u) ? { u: u.split('?')[0], n: decodeURIComponent((j.originalimage?.source || u).split('?')[0].split('/').pop()) } : { u: null };
       if (gen[t].u) { genKo = 0; try { localStorage.setItem(GEN_LS, JSON.stringify({ at: Date.now(), v: gen })); } catch {} for (const box of document.querySelectorAll('.thumb.pic[data-g]')) if (!box.querySelector('img')) poserGen(box); }
-    } catch (e) { genErr = e?.name === 'AbortError' ? 'muet' : 'bloqué'; }
+    } catch {}
   }
   function poserGen(box) {
     for (const t of (box.dataset.g || '').split('|')) { const u = gen[t]?.u; if (t && !gen[t]) genAsk(t); if (u && !imgKo.has(u)) { box.insertAdjacentHTML('beforeend', `<img class="gen" src="${esc(u)}" alt="">`); return; } }
@@ -1388,23 +1388,13 @@
   const offProbe = () => offTest = offTest || (async () => { if (navigator.onLine && !offSeen && !offKo) { if (!await charge(OFFTEST + '?' + Date.now(), 4000) && !offSeen) { offFails = 1; offMark(false); } } else if (offKo) charge(OFFTEST + '?' + Date.now(), 8000); })(); // en panne la dernière fois : on revérifie en fond
   setTimeout(offProbe, 300); window.addEventListener('online', () => { offTest = null; offProbe(); });
   // Profil › Photos des aliments : d'où viennent les photos, ce qui répond depuis ce téléphone, et nouvelle recherche
-  // Teste une adresse et dit pourquoi elle échoue
-  async function sonde(u) {
-    if (await charge(u, 9000)) return [true, 'répond'];
-    const t0 = Date.now(), c = new AbortController(), t = setTimeout(() => c.abort(), 9000);
-    try { const x = await fetch(u + '?' + t0, { mode: 'cors', cache: 'no-store', credentials: 'omit', signal: c.signal }); if (!x.ok) return [false, `refuse (${x.status})`]; const b = await x.blob(), s = ((Date.now() - t0) / 1000).toFixed(1).replace('.', ','); return [false, /^image\//.test(b.type) && b.size > 500 ? `trop lent (${s} s)` : `pas une image (${b.type || '?'}, ${Math.round(b.size / 1024)} Ko)`]; }
-    catch { const d = Date.now() - t0; return [false, c.signal.aborted ? 'muet' : d < 1500 ? 'bloqué' : 'coupé']; } finally { clearTimeout(t); }
-  }
   async function photosSheet() {
     const mes = () => Object.values(S.foods).filter(f => cloud.okCode(f.code)), bout = () => [...new Set([...mes().map(f => f.code), ...cloud.liste.map(x => x.code)])], a = c => { const f = S.foods['off:' + c]; return !!(f ? photoSrc(f) : photoOf.get(c)); };
-    const L = [['base', 'Base lightBODY', ''], ['rech', 'Open Food Facts, recherche', 'https://search.openfoodfacts.org/?q=skyr'], ['fiche', 'Open Food Facts, fiches', OFF], ['aws', 'Open Food Facts, copie des photos', awsUrl('4012359114303', 1)], ['off', 'Open Food Facts, photos en direct', OFFTEST], ['herta', 'Essai : jambon Herta', `${OFF}/product/3154230810131`], ['wiki', 'Wikipédia', 'https://en.wikipedia.org/wiki/Banana']];
     openSheet(`<h3>Photos des aliments</h3><p class="soft" id="phMsg">Je vérifie…</p>
       <button class="btn primary" id="phGo">${ico('image', 18)}Chercher les photos manquantes</button>
-      <div class="phl">${L.map(([k, l, u]) => u ? `<a class="phr" id="ph-${k}" href="${u}" target="_blank" rel="noopener"><b>${l}</b><span>…</span></a>` : `<div class="phr" id="ph-${k}"><b>${l}</b><span>…</span></div>`).join('')}</div>
-      <p class="hint">Les photos en direct peuvent être en rouge : la copie prend le relais.</p>
       <div id="phSans"></div>
       <button class="btn ghost" data-act="photocredits">Crédits photos</button>`);
-    const box = $('#phGo'), vivant = () => box.isConnected, dit = (k, ok, t) => { const e = $('#ph-' + k); if (e) { e.classList.add(ok ? 'ok' : 'ko'); e.querySelector('span').textContent = t; } };
+    const box = $('#phGo'), vivant = () => box.isConnected;
     const compte = () => { if (!vivant()) return; const l = bout(), n = l.filter(a).length; $('#phMsg').textContent = l.length ? `${n} produit${n > 1 ? 's' : ''} sur ${l.length} avec leur photo.` : 'Aucun produit à code-barres pour l’instant.'; };
     // ce qui manque encore, avec la raison : toucher un produit ouvre sa fiche pour le prendre en photo
     const sans = () => { const z = $('#phSans'), l = bout().filter(c => !a(c)); if (!z) return; z.innerHTML = l.length ? `<div class="rayon">Encore sans photo · ${l.length}</div><div class="phl">${l.map(c => `<button class="phr" data-act="photoprod" data-arg="${esc(c)}"><b>${esc(S.foods['off:' + c]?.name || cloud.liste.find(x => x.code === c)?.n || c)}</b><span>${esc(pourquoi.get(c) || 'à chercher')}</span></button>`).join('')}</div><p class="hint">Touche un produit, puis son image, pour prendre la photo toi-même : elle sera partagée avec tout le monde.</p>` : ''; };
@@ -1419,17 +1409,10 @@
       } while (vivant());
       if (vivant()) { box.disabled = false; compte(); sans(); if (cloud.ajouts) $('#phMsg').textContent += ` ${cloud.ajouts} ajoutée${cloud.ajouts > 1 ? 's' : ''} à la base pour tout le monde.`; } render();
     };
-    const test = (k, p) => p.then(([ok, t]) => dit(k, ok, t), () => dit(k, false, 'ne répond pas'));
-    const HERTA = '3154230810131', essai = async p => { const v = photosOff({ ...p, code: HERTA }), u = await course([v.copie && [v.copie, 0], v.direct && [v.direct, 300]].filter(Boolean)), e = $('#ph-herta'); if (e) { e.classList.add(u ? 'ok' : 'ko'); e.querySelector('span').innerHTML = u ? `<img src="${esc(u)}" alt="Jambon Herta">` : 'pas de photo'; } };
-    const donnees = (u, ok) => fetchT(u, 12000).then(async x => { const j = await x.json().catch(() => null); return [x.ok && ok(j), !x.ok ? `refuse (${x.status})` : ok(j) ? 'répond' : 'vide']; }, e => [false, e?.name === 'AbortError' ? 'muet' : 'bloqué']);
-    test('rech', donnees(`https://search.openfoodfacts.org/search?q=skyr&page_size=5&langs=fr&fields=${FIELDS}`, j => !!j?.hits?.length)); test('fiche', donnees(`${OFF}/api/v2/product/${HERTA}.json?fields=code,lang,lc,images,image_front_small_url`, j => { if (j?.product) essai(j.product); return !!j?.product; }));
-    test('off', sonde(OFFTEST)); test('aws', sonde(awsUrl('4012359114303', 1)));
-    test('wiki', (async () => { if (!gen.Banana?.u) { genKo = 0; genWant.add('Banana'); await genLoad(); if (!gen.Banana?.u) await genSeul('Banana'); } return gen.Banana?.u ? sonde(gen.Banana.u) : sonde('https://en.wikipedia.org/static/images/icons/wikipedia.png').then(([, t]) => [false, t === 'répond' ? genErr || 'sans photo' : t]); })());
-    test('base', (async () => {
-      const l = await cloud.loadIndex(true); compte(); if (!l.length) return [false, 'ne répond pas'];
-      const ech = l.slice(0, 60); let n = 0, k = 0; await Promise.all([0, 1, 2, 3].map(async () => { while (k < ech.length) { const c = ech[k++].code, u = await cloud.photo(c); if (u) { n++; if (!S.foods['off:' + c]) photoOf.set(c, u); } } })); compte();
-      return [true, `${l.length} produits, ${n} photo${n > 1 ? 's' : ''}`];
-    })());
+    // photos déjà dans la base, puis ce qui manque encore
+    await cloud.loadIndex(true); const l = cloud.liste.filter(x => !S.foods['off:' + x.code] && !photoOf.has(x.code)); let k = 0;
+    await Promise.all([0, 1, 2, 3].map(async () => { while (k < l.length) { const c = l[k++].code, u = await cloud.photo(c); if (u) photoOf.set(c, u); } }));
+    if (!box.disabled) { compte(); sans(); }
   }
   // Ouvre un produit de la base en l'enregistrant, pour pouvoir toucher son image et le prendre en photo
   async function ouvrirPourPhoto(code) {

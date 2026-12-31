@@ -1,9 +1,7 @@
 {
-  "web": "95",
+  "web": "96",
   "notes": [
-    "Beaucoup plus de photos : elles sont demandées par lots",
-    "La liste des produits sans photo, avec la raison",
-    "Photos Wikipédia pour les aliments sans marque"
+    "Écran Photos simplifié"
   ],
   "android": {
     "v": 2,

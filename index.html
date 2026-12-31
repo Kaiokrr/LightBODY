@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=95">
+  <link rel="stylesheet" href="style.css?v=96">
 </head>
 <body>
   <div id="boot" aria-hidden="true"><svg viewBox="120 84 272 344"><defs><linearGradient id="bta" gradientUnits="userSpaceOnUse" x1="0" y1="96" x2="0" y2="392"><stop class="l0"/><stop class="l1" offset=".35"/><stop class="l2" offset=".86"/></linearGradient><linearGradient id="btb" gradientUnits="userSpaceOnUse" x1="0" y1="392" x2="0" y2="196"><stop class="l2" offset=".12"/><stop class="l3" offset="1"/></linearGradient><mask id="btm" maskUnits="userSpaceOnUse" x="100" y="70" width="320" height="380"><path class="bs" pathLength="1" d="M164 120V300A92 92 0 1 0 256 208" fill="none" stroke="#fff" stroke-width="58" stroke-linecap="round"/></mask></defs><g mask="url(#btm)" fill="none" stroke-width="56" stroke-linecap="round"><path d="M256 392A92 92 0 0 0 256 208" stroke="url(#btb)"/><path d="M164 120V300A92 92 0 0 0 256 392" stroke="url(#bta)"/></g></svg></div>
@@ -55,8 +55,8 @@
   <div class="toast" id="toast" role="status"></div>
 
   <script src="vendor/barcode-detector.js"></script>
-  <script src="data.js?v=95"></script>
-  <script src="app.js?v=95"></script>
+  <script src="data.js?v=96"></script>
+  <script src="app.js?v=96"></script>
   <script>/* filet de sécurité : si l'appli n'a pas démarré, on repart d'une copie neuve (les données ne sont pas touchées) */
     setTimeout(function () { if (window.lbBack || !navigator.onLine || sessionStorage.repare) return; sessionStorage.repare = 1;
       Promise.all([caches.keys().then(function (k) { return Promise.all(k.filter(function (n) { return n !== 'lightbody-ocr-1'; }).map(function (n) { return caches.delete(n); })); }), navigator.serviceWorker.getRegistrations().then(function (r) { return Promise.all(r.map(function (x) { return x.unregister(); })); })]).finally(function () { location.reload(); }); }, 9000);</script>
