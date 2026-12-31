@@ -1,9 +1,9 @@
 {
-  "web": "90",
+  "web": "91",
   "notes": [
-    "Chaque aliment a maintenant une image",
-    "Les photos des produits restent sur ton téléphone",
-    "La base lightBODY garde aussi les photos"
+    "Les vraies photos des produits et des aliments",
+    "Si Open Food Facts ne répond pas, une copie de secours prend le relais",
+    "Les photos que tu prends sont partagées avec tout le monde"
   ],
   "android": {
     "v": 2,

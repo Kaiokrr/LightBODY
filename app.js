@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '90';
+  const APP_VERSION = '91';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -1007,43 +1007,361 @@
     if (cat === 'boissons' && ['pomme', 'pommeverte', 'orange', 'citron', 'fraise', 'myrtille', 'raisin', 'mangue', 'ananas', 'peche', 'poire'].includes(id)) id = 'jus';
     id = id || PIC_CAT[cat] || 'autre'; if (picCache.size > 3000) picCache.clear(); picCache.set(k, id); return id;
   }
-  // La photo du produit se pose par-dessus l'image 3D : si elle ne charge pas (serveur en panne, hors ligne), il reste toujours une image
-  const thumb = (f, big) => { const i = Math.max(0, PICS.indexOf(foodPic(f)));
-    return `<span class="thumb pic${big ? ' big' : ''}" style="--ic:${foodIcon(f)[1]};--px:${i % PIC_COLS / (PIC_COLS - 1) * 100}%;--py:${(i / PIC_COLS | 0) / (PIC_ROWS - 1) * 100}%" ${f.code ? `data-c="${esc(f.code)}"` : ''} aria-hidden="true"><i></i>${f.img ? `<img src="${esc(f.img)}" alt="" loading="lazy">` : ''}</span>`; };
-  // Photo d'un produit : la base lightBODY d'abord, puis Open Food Facts (une fois par produit et par ouverture)
-  const imgTried = new Set(), photoOf = new Map(); // code → photo trouvée pendant cette ouverture
+  // ---------- Vraies photos ----------
+  // 1) ta photo, 2) la photo du produit (base lightBODY, Open Food Facts, puis sa copie de secours), 3) une vraie photo de l'aliment (Wikipédia), 4) l'image 3D seulement s'il n'y a rien d'autre
+  // Le mot qui arrive le plus tôt dans le nom gagne ; à égalité, l'expression la plus longue (« pain au chocolat » avant « pain »)
+  const GEN = [[/ (?:skyr)(?![a-z])/, 'Skyr'],
+    [/ (?:petits? suisses?)(?![a-z])/, 'Petit-suisse|Petit suisse'],
+    [/ (?:fromages? blancs?\b|faisselle|quark\b)(?![a-z])/, 'Fromage blanc|Quark (dairy product)'],
+    [/ (?:cottage)(?![a-z])/, 'Cottage cheese'],
+    [/ (?:yaourts?|yogh?ourts?|yogh?urts?|yoplait|danone|activia)(?![a-z])/, 'Yogurt|Yoghurt'],
+    [/ (?:kefir)(?![a-z])/, 'Kefir'],
+    [/ (?:(lait|creme) de coco)(?![a-z])/, 'Coconut milk'], [/ (?:boeuf bourguignon)(?![a-z])/, 'Beef bourguignon'], [/ (?:pates? (brisee|feuilletee|sablee)|feuilletes?)(?![a-z])/, 'Puff pastry'], [/ (?:cidre)(?![a-z])/, 'Cider'], [/ (?:viandes?|gibier|chevreuil|sanglier|cerf|cheval)(?![a-z])/, 'Meat'], [/ (?:rhubarbe)(?![a-z])/, 'Rhubarb'], [/ (?:chataignes?|marrons?)(?![a-z])/, 'Chestnut'], [/ (?:salade de thon)(?![a-z])/, 'Tuna salad'], [/ (?:pois casses?)(?![a-z])/, 'Split pea'],
+    [/ (?:(lait|boisson|drink)s? (?:d |a l |aux? |vegetale? )*(amandes?|avoine|soja|coco|noisettes?|riz))(?![a-z])/, 'Plant milk|Almond milk'],
+    [/ (?:creme (fraiche|epaisse|liquide|legere|entiere))(?![a-z])/, 'Crème fraîche'],
+    [/ (?:chantilly)(?![a-z])/, 'Whipped cream'],
+    [/ (?:creme (dessert|brulee|caramel|anglaise|patissiere)|flan|danette|liegeois|mousse au chocolat)(?![a-z])/, 'Chocolate pudding|Custard'],
+    [/ (?:riz au lait)(?![a-z])/, 'Rice pudding'],
+    [/ (?:laits?\b|milk)(?![a-z])/, 'Milk'],
+    [/ (?:emmental|gruyere|fromage rape)(?![a-z])/, 'Emmental cheese'],
+    [/ (?:comte|beaufort|abondance)(?![a-z])/, 'Comté cheese|Comté'],
+    [/ (?:mozza(rella)?|burrata)(?![a-z])/, 'Mozzarella'],
+    [/ (?:feta)(?![a-z])/, 'Feta'],
+    [/ (?:cheddar)(?![a-z])/, 'Cheddar cheese'],
+    [/ (?:camembert|coulommiers)(?![a-z])/, 'Camembert'],
+    [/ (?:brie\b)(?![a-z])/, 'Brie'],
+    [/ (?:chevre)(?![a-z])/, 'Goat cheese'],
+    [/ (?:parmesan|grana|pecorino|parmigiano)(?![a-z])/, 'Parmesan'],
+    [/ (?:raclette)(?![a-z])/, 'Raclette'],
+    [/ (?:bleu\b|roquefort|fourme|gorgonzola)(?![a-z])/, 'Roquefort|Blue cheese'],
+    [/ (?:ricotta|mascarpone)(?![a-z])/, 'Ricotta'],
+    [/ (?:gouda|edam|mimolette)(?![a-z])/, 'Gouda cheese'],
+    [/ (?:reblochon|tomme|saint nectaire|morbier|cantal|munster|maroilles)(?![a-z])/, 'Reblochon'],
+    [/ (?:halloumi)(?![a-z])/, 'Halloumi'],
+    [/ (?:fromages? frais|philadelphia|saint moret|boursin|kiri|vache qui rit|babybel)(?![a-z])/, 'Cream cheese'],
+    [/ (?:fromages?)(?![a-z])/, 'Cheese'],
+    [/ (?:beurre\b(?! de)|margarine)(?![a-z])/, 'Butter'],
+    [/ (?:(beurre|puree|creme) (de |d )?(cacahuetes?|amandes?|cajou|noisettes?)|peanut butter)(?![a-z])/, 'Peanut butter'],
+    [/ (?:oeufs? durs?)(?![a-z])/, 'Boiled egg'],
+    [/ (?:oeufs? (au |sur le )plat)(?![a-z])/, 'Fried egg'],
+    [/ (?:oeufs? brouilles?)(?![a-z])/, 'Scrambled eggs'],
+    [/ (?:omelette|tortilla de patatas)(?![a-z])/, 'Omelette'],
+    [/ (?:blancs? d (oeufs?))(?![a-z])/, 'Egg white'],
+    [/ (?:oeufs?)(?![a-z])/, 'Chicken egg|Egg carton|Eggs as food'],
+    [/ (?:(blancs?|filets?|escalopes?|aiguillettes?|emince) (de |d )?(poulet|volaille)|poulet (blanc|filet|escalope|poitrine))(?![a-z])/, 'Chicken breast|Chicken as food'],
+    [/ (?:nuggets?|cordons? bleus?|poulet pane|tenders)(?![a-z])/, 'Chicken nugget'],
+    [/ (?:(cuisses?|pilons?|hauts? de cuisse) (de |d )?poulet|poulet,? (cuisse|pilon|haut de cuisse))(?![a-z])/, 'Chicken leg|Fried chicken'],
+    [/ (?:ailes? (de |d )?poulet|poulet,? aile|wings)(?![a-z])/, 'Buffalo wing'],
+    [/ (?:poulet|volaille|chicken|chapon|pintade|coquelet)(?![a-z])/, 'Roast chicken|Chicken as food'],
+    [/ (?:((blancs?|filets?|escalopes?|aiguillettes?|emince) (de |d )?)?dinde)(?![a-z])/, 'Turkey as food|Turkey meat'],
+    [/ (?:canard|magret)(?![a-z])/, 'Duck as food|Magret'],
+    [/ (?:steaks? haches?|viande hachee|boeuf hache|hache de boeuf|bifteck hache)(?![a-z])/, 'Ground beef'],
+    [/ (?:steaks?|bifteck|entrecote|bavette|rumsteck|faux filet|onglet|tournedos)(?![a-z])/, 'Steak'],
+    [/ (?:boeuf|roti de boeuf|rosbif|carpaccio)(?![a-z])/, 'Beef'],
+    [/ (?:veau)(?![a-z])/, 'Veal'],
+    [/ (?:agneau|gigot|mouton)(?![a-z])/, 'Lamb and mutton'],
+    [/ (?:porc\b|filet mignon|echine|travers)(?![a-z])/, 'Pork chop|Pork'],
+    [/ (?:jambon (cru|sec|de bayonne|serrano|de parme)|prosciutto|coppa|bresaola|viande des grisons)(?![a-z])/, 'Prosciutto'],
+    [/ (?:jambons?|jambonneau)(?![a-z])/, 'Ham'],
+    [/ (?:bacon|lardons?|poitrine fumee|pancetta)(?![a-z])/, 'Bacon'],
+    [/ (?:saucisson|salami|chorizo|rosette|fuet)(?![a-z])/, 'Saucisson'],
+    [/ (?:saucisses?|knacks?|merguez|chipolatas?|boudin|andouillette)(?![a-z])/, 'Sausage'],
+    [/ (?:pate (de campagne|en croute|de foie)|rillettes?|terrine|foie gras|mousse de foie)(?![a-z])/, 'Pâté'],
+    [/ (?:foie\b|rognons?|abats)(?![a-z])/, 'Liver (food)'],
+    [/ (?:lapin)(?![a-z])/, 'Rabbit as food'],
+    [/ (?:kebab|doner|gyros)(?![a-z])/, 'Doner kebab'],
+    [/ (?:saumon fume|truite fumee)(?![a-z])/, 'Smoked salmon'],
+    [/ (?:saumon|truite)(?![a-z])/, 'Salmon as food'],
+    [/ (?:thon\b)(?![a-z])/, 'Canned tuna|Tuna as food|Canned fish'],
+    [/ (?:cabillaud|morue|colin|merlu|lieu\b|eglefin|merlan|poisson blanc)(?![a-z])/, 'Cod as food'],
+    [/ (?:sardines?|anchois)(?![a-z])/, 'Sardines as food'],
+    [/ (?:maquereaux?|hareng)(?![a-z])/, 'Mackerel as food'],
+    [/ (?:poissons? pane|batonnets? (de )?poisson|fish)(?![a-z])/, 'Fish finger|Fish fingers'],
+    [/ (?:poissons?|dorade|bar\b|sole\b|fletan|tilapia|panga|raie|lotte|truites?|perche|turbot)(?![a-z])/, 'Fish as food'],
+    [/ (?:(noix de )?(st|saint) jacques|crevettes?|gambas|langoustines?)(?![a-z])/, 'Shrimp and prawn as food'],
+    [/ (?:moules?\b)(?![a-z])/, 'Mussel'],
+    [/ (?:huitres?|palourdes?|coquillages?|bulots?|fruits de mer)(?![a-z])/, 'Oyster'],
+    [/ (?:calamars?|encornets?|poulpe|seiche)(?![a-z])/, 'Squid as food|Fried calamari'],
+    [/ (?:crabe|surimi|tourteau|homard|langouste)(?![a-z])/, 'Crab stick'],
+    [/ (?:sushis?|maki|sashimi|california)(?![a-z])/, 'Sushi'],
+    [/ (?:whey|proteines? (en poudre|isolate?|de lactoserum|vegetale)|isolate?|caseine|gainer|shaker)(?![a-z])/, 'Whey protein|Bodybuilding supplement'],
+    [/ (?:barres? (proteinees?|energetiques?|de cereales|cerealieres?)|protein bar)(?![a-z])/, 'Protein bar|Energy bar'],
+    [/ (?:creatine|bcaa)(?![a-z])/, 'Bodybuilding supplement'],
+    [/ (?:vitamines?|omega|magnesium|zinc\b|gelules?|comprimes?|collagene|complement)(?![a-z])/, 'Dietary supplement'],
+    [/ (?:avoine|porridge|muesli|overnight oats)(?![a-z])/, 'Rolled oats|Oatmeal'],
+    [/ (?:cereales?|corn flakes|granola)(?![a-z])/, 'Breakfast cereal'],
+    [/ (?:riz (complet|brun|rouge|sauvage))(?![a-z])/, 'Brown rice'],
+    [/ (?:riz\b|risotto)(?![a-z])/, 'Cooked rice|White rice'],
+    [/ (?:quinoa)(?![a-z])/, 'Quinoa'],
+    [/ (?:semoule|couscous|boulgour)(?![a-z])/, 'Couscous'],
+    [/ (?:lentilles?|dahl|dal\b)(?![a-z])/, 'Lentil'],
+    [/ (?:pois chiches?|houmous|falafels?)(?![a-z])/, 'Chickpea'],
+    [/ (?:haricots? (rouges?|blancs?|noirs?)|chili|flageolets?|feves?|cassoulet)(?![a-z])/, 'Kidney bean'],
+    [/ (?:soja|tofu|tempeh|edamame|seitan)(?![a-z])/, 'Tofu'],
+    [/ (?:pates\b|penne|fusilli|macaronis?|coquillettes?|farfalle|torsades?|nouilles|ramen)(?![a-z])/, 'Pasta|Penne'],
+    [/ (?:spaghettis?|tagliatelles?|linguines?|vermicelles?)(?![a-z])/, 'Spaghetti'],
+    [/ (?:bolognaise|bolognese|carbonara)(?![a-z])/, 'Spaghetti alla bolognese|Bolognese sauce'],
+    [/ (?:lasagnes?|cannellonis?|moussaka)(?![a-z])/, 'Lasagna'],
+    [/ (?:raviolis?|tortellinis?|gnocchis?)(?![a-z])/, 'Ravioli'],
+    [/ (?:baguette)(?![a-z])/, 'Baguette'],
+    [/ (?:pains? (complet|aux cereales|integral|de seigle|noir|proteine)|wasa)(?![a-z])/, 'Whole wheat bread|Brown bread'],
+    [/ (?:pains? de mie|toasts?|pain burger|buns?|brioches? burger)(?![a-z])/, 'Sliced bread|White bread'],
+    [/ (?:biscottes?|cracottes?|pains? grilles?|craquants?)(?![a-z])/, 'Rusk'],
+    [/ (?:wraps?|tortillas?|galettes? de (ble|mais)|naan|pita)(?![a-z])/, 'Flour tortilla|Tortilla'],
+    [/ (?:galettes? (de )?riz|galettes? souffl\w*)(?![a-z])/, 'Puffed rice cakes|Puffed rice cake|Puffed grain'],
+    [/ (?:pains?\b|tartines?)(?![a-z])/, 'Bread'],
+    [/ (?:farine|maizena|levure|chapelure|fecule)(?![a-z])/, 'Flour'],
+    [/ (?:croissants?|viennoiserie)(?![a-z])/, 'Croissant'],
+    [/ (?:pains? au chocolat|chocolatine|pains? aux raisins)(?![a-z])/, 'Pain au chocolat'],
+    [/ (?:brioches?|pains? au lait)(?![a-z])/, 'Brioche'],
+    [/ (?:pancakes?|blinis?)(?![a-z])/, 'Pancake'],
+    [/ (?:crepes?|galettes? (de )?sarrasin)(?![a-z])/, 'Crêpe'],
+    [/ (?:gaufres?)(?![a-z])/, 'Waffle'],
+    [/ (?:patates? douces?)(?![a-z])/, 'Sweet potato'],
+    [/ (?:frites?|potatoes)(?![a-z])/, 'French fries'],
+    [/ (?:chips|tortilla chips|doritos|pringles)(?![a-z])/, 'Potato chip'],
+    [/ (?:puree (de )?pommes? de terre|puree\b(?! de (cacah|amand|cajou|nois)))(?![a-z])/, 'Mashed potato'],
+    [/ (?:pommes? de terre|patates?|rosti|gratin dauphinois)(?![a-z])/, 'Potato'],
+    [/ (?:bananes?)(?![a-z])/, 'Banana'],
+    [/ (?:pommes?\b(?! de terre))(?![a-z])/, 'Apple'],
+    [/ (?:compotes?)(?![a-z])/, 'Apple sauce'],
+    [/ (?:poires?\b)(?![a-z])/, 'Pear'],
+    [/ (?:oranges?\b)(?![a-z])/, 'Orange (fruit)'],
+    [/ (?:clementines?|mandarines?)(?![a-z])/, 'Clementine'],
+    [/ (?:citrons?|limes?\b)(?![a-z])/, 'Lemon'],
+    [/ (?:pamplemousses?|pomelos?)(?![a-z])/, 'Grapefruit'],
+    [/ (?:fraises?)(?![a-z])/, 'Strawberry'],
+    [/ (?:framboises?)(?![a-z])/, 'Raspberry'],
+    [/ (?:myrtilles?|cassis|mures?\b|fruits rouges)(?![a-z])/, 'Blueberry'],
+    [/ (?:cerises?)(?![a-z])/, 'Cherry'],
+    [/ (?:raisins?\b)(?![a-z])/, 'Grape'],
+    [/ (?:raisins? secs?|abricots? secs?|fruits secs|dattes?|pruneaux?|figues? seches?|cranberr\w*)(?![a-z])/, 'Raisin'],
+    [/ (?:peches?\b|nectarines?|brugnons?)(?![a-z])/, 'Peach'],
+    [/ (?:abricots?)(?![a-z])/, 'Apricot'],
+    [/ (?:prunes?\b|mirabelles?|quetsches?)(?![a-z])/, 'Plum'],
+    [/ (?:figues?)(?![a-z])/, 'Fig'],
+    [/ (?:kiwis?)(?![a-z])/, 'Kiwifruit'],
+    [/ (?:mangues?|papayes?)(?![a-z])/, 'Mango'],
+    [/ (?:ananas)(?![a-z])/, 'Pineapple'],
+    [/ (?:melons?)(?![a-z])/, 'Cantaloupe'],
+    [/ (?:pasteques?)(?![a-z])/, 'Watermelon'],
+    [/ (?:noix de coco|coco\b)(?![a-z])/, 'Coconut'],
+    [/ (?:grenades?)(?![a-z])/, 'Pomegranate'],
+    [/ (?:salades? de fruits|fruits?\b)(?![a-z])/, 'Fruit salad'],
+    [/ (?:avocats?|guacamole)(?![a-z])/, 'Avocado'],
+    [/ (?:tomates? cerises?)(?![a-z])/, 'Cherry tomato'],
+    [/ (?:tomates?\b)(?![a-z])/, 'Tomato'],
+    [/ (?:concombres?|cornichons?)(?![a-z])/, 'Cucumber'],
+    [/ (?:courgettes?)(?![a-z])/, 'Zucchini'],
+    [/ (?:aubergines?)(?![a-z])/, 'Eggplant'],
+    [/ (?:poivrons?|piments?)(?![a-z])/, 'Bell pepper'],
+    [/ (?:ratatouille|poelee)(?![a-z])/, 'Ratatouille'],
+    [/ (?:carottes?)(?![a-z])/, 'Carrot'],
+    [/ (?:betteraves?|navets?|panais|radis)(?![a-z])/, 'Beetroot'],
+    [/ (?:brocolis?)(?![a-z])/, 'Broccoli'],
+    [/ (?:choux? fleurs?)(?![a-z])/, 'Cauliflower'],
+    [/ (?:choux?\b|choucroute|kale)(?![a-z])/, 'Cabbage'],
+    [/ (?:haricots? (verts?|plats?|beurre))(?![a-z])/, 'Green bean'],
+    [/ (?:petits? pois|pois gourmands?)(?![a-z])/, 'Pea'],
+    [/ (?:epinards?|blettes?|oseille)(?![a-z])/, 'Spinach'],
+    [/ (?:salades?\b|laitues?|roquette|mache|mesclun|endives?|crudites)(?![a-z])/, 'Lettuce'],
+    [/ (?:champignons?|cepes?|girolles?)(?![a-z])/, 'Edible mushroom|Agaricus bisporus'],
+    [/ (?:oignons?|echalotes?|ail\b)(?![a-z])/, 'Onion'],
+    [/ (?:poireaux?|fenouil|celeri)(?![a-z])/, 'Leek'],
+    [/ (?:asperges?)(?![a-z])/, 'Asparagus'],
+    [/ (?:artichauts?)(?![a-z])/, 'Artichoke'],
+    [/ (?:mais\b|pop ?corn|polenta)(?![a-z])/, 'Corn on the cob|Sweet corn'],
+    [/ (?:courges?|potirons?|potimarrons?|butternut|citrouilles?)(?![a-z])/, 'Butternut squash'],
+    [/ (?:soupes?|potages?|veloutes?|bouillons?|gaspacho)(?![a-z])/, 'Soup'],
+    [/ (?:legumes?|macedoine|jardiniere)(?![a-z])/, 'Vegetable'],
+    [/ (?:amandes?)(?![a-z])/, 'Almond'],
+    [/ (?:noix( de (pecan|macadamia|grenoble))?)(?![a-z])/, 'Walnut'],
+    [/ (?:(noix de )?cajou|noisettes?|pistaches?)(?![a-z])/, 'Cashew'],
+    [/ (?:cacahuetes?|arachides?)(?![a-z])/, 'Peanut'],
+    [/ (?:graines?|chia|lin\b|sesame|tournesol)(?![a-z])/, 'Chia seed'],
+    [/ (?:huiles?)(?![a-z])/, 'Olive oil'],
+    [/ (?:olives?|tapenade)(?![a-z])/, 'Olive'],
+    [/ (?:mayonnaise|aioli|sauce (blanche|burger|samourai|algerienne|tartare|cesar))(?![a-z])/, 'Mayonnaise'],
+    [/ (?:ketchup|sauce (barbecue|bbq))(?![a-z])/, 'Ketchup'],
+    [/ (?:moutardes?|vinaigrettes?|vinaigres?)(?![a-z])/, 'Mustard (condiment)'],
+    [/ (?:sauces? tomates?|coulis|passata|concentre|pulpe de tomate)(?![a-z])/, 'Tomato sauce'],
+    [/ (?:pesto)(?![a-z])/, 'Pesto'],
+    [/ (?:sauces?|harissa|tzatziki)(?![a-z])/, 'Sauce'],
+    [/ (?:sel\b|poivre|epices?|curry|paprika|cannelle|herbes|basilic|persil)(?![a-z])/, 'Spice'],
+    [/ (?:sucre\b|edulcorant|stevia|cassonade)(?![a-z])/, 'Sugar'],
+    [/ (?:miel\b|sirop d (agave|erable))(?![a-z])/, 'Honey'],
+    [/ (?:confitures?|gelee|marmelade)(?![a-z])/, 'Fruit preserves|Jam'],
+    [/ (?:pates? a tartiner|nutella)(?![a-z])/, 'Chocolate spread|Nutella'],
+    [/ (?:chocolat noir|cacao)(?![a-z])/, 'Dark chocolate'],
+    [/ (?:chocolats?|kinder|twix|snickers|mars\b|kitkat)(?![a-z])/, 'Chocolate bar|Chocolate'],
+    [/ (?:bonbons?|haribo|guimauves?|caramels?|nougat)(?![a-z])/, 'Gummy candy|Candy'],
+    [/ (?:biscuits?|petits? beurres?|sables?|gateaux? secs|oreo|speculoos)(?![a-z])/, 'Biscuit'],
+    [/ (?:cookies?)(?![a-z])/, 'Chocolate chip cookie'],
+    [/ (?:madeleines?|quatre quarts|cakes?\b)(?![a-z])/, 'Madeleine (cake)'],
+    [/ (?:muffins?|cupcakes?)(?![a-z])/, 'Muffin'],
+    [/ (?:brownies?|fondant|moelleux)(?![a-z])/, 'Chocolate brownie'],
+    [/ (?:gateaux?|patisserie|eclairs?)(?![a-z])/, 'Chocolate cake|Cake'],
+    [/ (?:tartes?)(?![a-z])/, 'Apple pie|Tart'],
+    [/ (?:glaces?|sorbets?|magnum|esquimau)(?![a-z])/, 'Ice cream'],
+    [/ (?:beignets?|donuts?|churros)(?![a-z])/, 'Doughnut'],
+    [/ (?:pizzas?)(?![a-z])/, 'Pizza'],
+    [/ (?:(ham|cheese)?burgers?|big mac)(?![a-z])/, 'Cheeseburger|Hamburger'],
+    [/ (?:sandwich(s|es)?|panini|croque|club|bagel|jambon beurre)(?![a-z])/, 'Sandwich'],
+    [/ (?:tacos?|burritos?|fajitas?|quesadilla)(?![a-z])/, 'Taco'],
+    [/ (?:quiches?)(?![a-z])/, 'Quiche'],
+    [/ (?:salades? (composee|nicoise|cesar|piemontaise|de riz|de pates|grecque)|taboule)(?![a-z])/, 'Salade niçoise|Salad'],
+    [/ (?:nems?|rouleaux? de printemps|samoussas?|raviolis? vapeur|gyozas?)(?![a-z])/, 'Spring roll'],
+    [/ (?:paella)(?![a-z])/, 'Paella'],
+    [/ (?:plats?|gratin|hachis|parmentier|blanquette|bourguignon)(?![a-z])/, 'Hachis parmentier|Shepherd\'s pie'],
+    [/ (?:eaux?\b)(?![a-z])/, 'Bottled water|Drinking water'],
+    [/ (?:cafes?\b|expresso|cappuccino|latte)(?![a-z])/, 'Coffee'],
+    [/ (?:thes?\b|infusion|tisane|matcha)(?![a-z])/, 'Tea'],
+    [/ (?:chocolat chaud|chocolat en poudre|nesquik)(?![a-z])/, 'Hot chocolate'],
+    [/ (?:jus|smoothies?|nectar)(?![a-z])/, 'Orange juice'],
+    [/ (?:cola\b|coca|pepsi)(?![a-z])/, 'Cola'],
+    [/ (?:sodas?|limonade|orangina|oasis|schweppes|fanta|sprite|ice tea|the glace|sirop( de (menthe|grenadine|fraise|citron|peche))?)(?![a-z])/, 'Soft drink'],
+    [/ (?:energy|red ?bull|monster|boisson energisante)(?![a-z])/, 'Energy drink'],
+    [/ (?:vins?\b|champagne)(?![a-z])/, 'Wine'],
+    [/ (?:bieres?)(?![a-z])/, 'Beer'],
+    [/ (?:rhum|vodka|whisky|gin\b|cocktail|pastis|liqueur)(?![a-z])/, 'Cocktail']];
+  const genCache = new Map();
+  function genTitle(f) {
+    const cat = catOf(f), k = (f.name || '') + '|' + cat; if (genCache.has(k)) return genCache.get(k);
+    const n = ' ' + norm(f.name || '').replace(/[^a-z0-9%]+/g, ' ').trim() + ' ';
+    let t = '', at = 1e9, len = 0;
+    for (const [re, x] of GEN) { const m = re.exec(n); if (m && (m.index < at || (m.index === at && m[0].length > len))) { at = m.index; len = m[0].length; t = x; } }
+    if (cat === 'complements' && !/protein|supplement|bar$/i.test(t)) t = /whey|prote|isolat|casein|gainer/.test(n) ? 'Whey protein|Bodybuilding supplement' : /creatin|bcaa/.test(n) ? 'Bodybuilding supplement' : 'Dietary supplement';
+    if (cat === 'boissons' && /^(Apple|Orange|Lemon|Strawberry|Grape|Mango|Pineapple|Peach|Pear|Blueberry|Raspberry|Pomegranate|Grapefruit|Clementine)\b/.test(t) && !/juice/i.test(t)) t = 'Orange juice';
+    if (genCache.size > 3000) genCache.clear(); genCache.set(k, t); return t;
+  }
+  // Photos libres trouvées par titre d'article ; gardées 60 jours pour ne pas redemander
+  const GEN_LS = 'lightbody.photosgen';
+  let gen = {}; try { const g = JSON.parse(localStorage.getItem(GEN_LS) || 'null'); if (g && Date.now() - g.at < 60 * 864e5) gen = g.v; } catch {}
+  const genWant = new Set(); let genT = null, genKo = 0;
+  function genPhoto(f) {
+    const ts = genTitle(f); if (!ts) return null;
+    for (const t of ts.split('|')) { const g = gen[t]; if (g?.u && !imgKo.has(g.u)) return g.u; if (!g) genAsk(t); }
+    return null;
+  }
+  function genAsk(t) { if (genKo > 2 || !navigator.onLine) return; genWant.add(t); clearTimeout(genT); genT = setTimeout(genLoad, 250); }
+  async function genLoad() {
+    const l = [...genWant].slice(0, 50); if (!l.length) return; l.forEach(t => genWant.delete(t));
+    try {
+      const r = await fetchT('https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&redirects=1&prop=pageimages&piprop=thumbnail%7Cname&pithumbsize=250&pilimit=50&pilicense=free&titles=' + encodeURIComponent(l.join('|')), 9000);
+      if (!r.ok) throw new Error('wiki ' + r.status);
+      const q = (await r.json()).query || {}, vers = new Map([...(q.normalized || []), ...(q.redirects || [])].map(x => [x.from, x.to])), pages = new Map((q.pages || []).map(p => [p.title, p]));
+      for (const t of l) {
+        let x = t; for (let i = 0; i < 4 && vers.has(x); i++) x = vers.get(x);
+        const p = pages.get(x), u = p?.thumbnail?.source;
+        gen[t] = u && /^https:\/\/upload\.wikimedia\.org\//.test(u) && !/\.svg/i.test(u) ? { u, n: p.pageimage } : { u: null };
+      }
+      genKo = 0; try { localStorage.setItem(GEN_LS, JSON.stringify({ at: Date.now(), v: gen })); } catch {}
+      for (const box of document.querySelectorAll('.thumb.pic[data-g]')) if (!box.querySelector('img')) poserGen(box);
+    } catch { if (++genKo <= 2) l.forEach(t => genWant.add(t)); }
+    if (genWant.size) { clearTimeout(genT); genT = setTimeout(genLoad, genKo ? 4000 : 250); }
+  }
+  function poserGen(box) {
+    for (const t of (box.dataset.g || '').split('|')) { const u = gen[t]?.u; if (t && !gen[t]) genAsk(t); if (u && !imgKo.has(u)) { box.insertAdjacentHTML('beforeend', `<img class="gen" src="${esc(u)}" alt="">`); return; } }
+  }
+
+  const imgKo = new Set(), imgTried = new Set(), photoOf = new Map(); // adresses en panne, produits déjà cherchés, photos trouvées (pendant cette ouverture)
+  const isOff = u => /^https:\/\/images\.openfoodfacts\./.test(u || ''), own = u => /^data:image\//.test(u || '');
+  // Serveur d'images d'Open Food Facts injoignable depuis ce téléphone : on le retient 6 h et on passe directement par la copie de secours
+  const OFFKO_LS = 'lightbody.offko'; let offKo = false, offSeen = false, offFails = 0;
+  try { offKo = Date.now() - Number(localStorage.getItem(OFFKO_LS) || 0) < 6 * 36e5; } catch {}
+  const offMark = ok => { if (ok) { offSeen = true; offFails = 0; if (offKo) { offKo = false; try { localStorage.removeItem(OFFKO_LS); } catch {} } } else if (!offSeen && ++offFails >= 2 && navigator.onLine && !offKo) { offKo = true; try { localStorage.setItem(OFFKO_LS, Date.now()); } catch {} } };
+  const photoSrc = f => { const u = own(f.img) ? f.img : (f.code && photoOf.get(f.code)) || f.img; return u && !imgKo.has(u) && !(offKo && isOff(u)) ? u : null; };
+  const thumb = (f, big) => { const i = Math.max(0, PICS.indexOf(foodPic(f))), p = photoSrc(f), g = p ? null : genPhoto(f);
+    return `<span class="thumb pic${big ? ' big' : ''}" style="--ic:${foodIcon(f)[1]};--px:${i % PIC_COLS / (PIC_COLS - 1) * 100}%;--py:${(i / PIC_COLS | 0) / (PIC_ROWS - 1) * 100}%" ${f.code ? `data-c="${esc(f.code)}"` : ''} data-g="${esc(genTitle(f))}" aria-hidden="true"><i></i>${p ? `<img src="${esc(p)}" alt="" loading="lazy">` : g ? `<img class="gen" src="${esc(g)}" alt="" loading="lazy">` : ''}</span>`; };
+  // Essaie vraiment de charger une photo (un serveur muet compte comme une panne au bout de 7 s)
+  const charge = (u, ms = 7000) => new Promise(ok => { const i = new Image(), t = setTimeout(() => fin(false), ms), fin = r => { clearTimeout(t); i.onload = i.onerror = null; if (isOff(u)) offMark(r); ok(r); }; i.onload = () => fin(i.naturalWidth > 1); i.onerror = () => fin(false); i.src = u; });
+  // Copie de secours officielle des photos d'Open Food Facts (dépôt public AWS), rangée par code-barres et numéro de photo
+  const awsUrl = (code, id) => { const c = String(code).padStart(13, '0'); return `https://openfoodfacts-images.s3.eu-west-3.amazonaws.com/data/${c.slice(0, 3)}/${c.slice(3, 6)}/${c.slice(6, 9)}/${c.slice(9)}/${id}.400.jpg`; };
+  function faceId(p) { // numéro de la photo de face, dans l'ancien et le nouveau format d'Open Food Facts
+    const im = p?.images || {}, sel = im.selected?.front || Object.fromEntries(Object.entries(im).filter(([k]) => /^front_/.test(k)).map(([k, v]) => [k.slice(6), v]));
+    for (const l of ['fr', p?.lc, 'en', ...Object.keys(sel)]) if (sel[l]?.imgid) return String(sel[l].imgid);
+    return null;
+  }
+  // Cherche la photo d'un produit, une source après l'autre, et ne garde que celle qui s'affiche vraiment
   async function fetchPhoto(f, again) {
-    if (!f || !f.code || (f.img && !again) || imgTried.has(f.code)) return null;
-    imgTried.add(f.code); let url = null;
+    if (!f || !f.code || (photoSrc(f) && !again) || imgTried.has(f.code)) return null;
+    imgTried.add(f.code); let url = null, p = null;
     try { url = await cloud.photo(f.code); } catch {}
-    if (!url) try {
-      const r = await fetchT(`${OFF}/api/v2/product/${encodeURIComponent(f.code)}.json?fields=image_front_small_url,image_front_url,image_small_url,image_url`);
-      const p = (await r.json()).product || {};
-      url = p.image_front_small_url || p.image_small_url || p.image_front_url || p.image_url || null;
-    } catch {}
-    if (!url || url === f.img) return null;
-    f.img = url; photoOf.set(f.code, url); const mine = S.foods[f.key]; if (mine) { mine.img = url; if (url.length < 20000) save(); }
+    if (!url) {
+      try { p = (await (await fetchT(`${OFF}/api/v2/product/${encodeURIComponent(f.code)}.json?fields=lc,images,image_front_small_url,image_front_url`)).json()).product || {}; } catch {}
+      const id = faceId(p), l = [];
+      if (p && !offKo) l.push(p.image_front_small_url, p.image_front_url);
+      if (id || !p) l.push(awsUrl(f.code, id || 1)); // fiche injoignable : la première photo envoyée est presque toujours la face
+      for (const u of new Set(l)) if (u && !imgKo.has(u) && !(offKo && isOff(u))) { if (await charge(u)) { url = u; break; } imgKo.add(u); }
+    }
+    if (!url) return null;
+    photoOf.set(f.code, url); const mine = S.foods[f.key];
+    if (mine && !own(mine.img)) { if (!own(url) || lastSaved.length < 25e5) { mine.img = f.img = url; save(); } } else if (!mine) f.img = url; // base lourde : la photo reste en mémoire vive, pas dans la sauvegarde
     poserPhoto(f.code, url); return url;
   }
   // Pose une photo trouvée après coup sur l'aliment déjà affiché, sans redessiner la liste
   function poserPhoto(code, url) {
-    for (const box of document.querySelectorAll('.thumb.pic')) if (box.dataset.c === code && !box.querySelector('img')) box.insertAdjacentHTML('beforeend', `<img src="${esc(url)}" alt="">`);
+    for (const box of document.querySelectorAll('.thumb.pic')) if (box.dataset.c === code) { const i = box.querySelector('img'); if (i && !i.classList.contains('gen') && i.getAttribute('src') !== url && own(i.getAttribute('src'))) continue; i?.remove(); box.insertAdjacentHTML('beforeend', `<img src="${esc(url)}" alt="">`); }
   }
-  // Une photo n'a pas chargé : on l'enlève (l'image 3D apparaît) et on cherche si elle a changé d'adresse, pour quelques produits à la fois
-  let imgRescue = 0;
+  // Cherche plusieurs photos sans se bousculer (2 à la fois, 60 par ouverture)
+  const imgFile = []; let imgOn = 0, imgNb = 0;
+  function chercher(f, again) {
+    if (!f?.code || !navigator.onLine || imgNb >= 60 || imgTried.has(f.code) || imgFile.some(x => x[0].code === f.code)) return; imgNb++;
+    imgFile.push([f, again]); while (imgOn < 2 && imgFile.length) { imgOn++; (async () => { while (imgFile.length) await fetchPhoto(...imgFile.shift()).catch(() => {}); imgOn--; })(); }
+  }
+  // Une photo n'a pas chargé : une vraie photo de l'aliment prend la place pendant qu'on cherche celle du produit ailleurs
   document.addEventListener('error', e => {
     const im = e.target, box = im?.tagName === 'IMG' && im.closest('.thumb.pic'); if (!box) return;
-    const code = box.dataset.c, src = im.getAttribute('src'); im.remove();
-    if (!code || !navigator.onLine || imgRescue >= 8 || imgTried.has(code)) return; imgRescue++;
-    fetchPhoto(Object.values(S.foods).find(x => x.code === code) || { code, key: 'off:' + code, img: src }, true);
+    const code = box.dataset.c, src = im.getAttribute('src'), g = im.classList.contains('gen'); im.remove(); if (!navigator.onLine) return;
+    imgKo.add(src); if (isOff(src)) offMark(false);
+    poserGen(box); if (g || !code) return;
+    chercher(Object.values(S.foods).find(x => x.code === code) || { code, key: 'off:' + code, img: src }, true);
   }, true);
-  // Photos manquantes cherchées en fond : résultats venus de la base lightBODY, puis tes aliments (8 par ouverture)
-  async function fillResults(list) { for (const f of list.filter(f => f && f.viaCloud && !f.img && !imgTried.has(f.code)).slice(0, 6)) await fetchPhoto(f); }
-  let imgFill = 0;
+  document.addEventListener('load', e => { const im = e.target; if (im?.tagName === 'IMG' && isOff(im.getAttribute('src')) && im.naturalWidth > 1) offMark(true); }, true);
+  // Au premier affichage de photos : le serveur d'Open Food Facts répond-il depuis ce téléphone ?
+  let offTest = null;
+  const offProbe = () => offTest = offTest || (async () => {
+    const l = Object.values(S.foods).filter(f => isOff(f.img)).sort((a, b) => (b.last || 0) - (a.last || 0)).slice(0, 2);
+    if (!offSeen && !offKo) await Promise.all(l.map(async f => { if (!await charge(f.img, 5000)) imgKo.add(f.img); }));
+    if (offKo) for (const im of document.querySelectorAll('.thumb.pic img')) if (isOff(im.getAttribute('src')) && !(im.complete && im.naturalWidth)) { const box = im.closest('.thumb'); im.remove(); poserGen(box); }
+  })();
+  // Profil › Photos des aliments : d'où viennent les photos, ce qui répond depuis ce téléphone, et nouvelle recherche
+  async function photosSheet() {
+    const L = Object.values(S.foods), codes = L.filter(f => cloud.okCode(f.code)), nb = () => codes.filter(photoSrc).length;
+    openSheet(`<h3>Photos des aliments</h3><p class="soft" id="phMsg">Je vérifie…</p>
+      <div class="phl">${[['base', 'Base lightBODY'], ['off', 'Open Food Facts'], ['aws', 'Copie de secours'], ['wiki', 'Photos d’aliments (Wikipédia)']].map(([k, l]) => `<div class="phr" id="ph-${k}"><b>${l}</b><span>…</span></div>`).join('')}</div>
+      <button class="btn primary" id="phGo">${ico('image', 18)}Chercher les photos manquantes</button><button class="btn ghost" data-act="photocredits">Crédits photos</button>`);
+    const box = $('#phGo'), vivant = () => box.isConnected, dit = (k, ok, t) => { const e = $('#ph-' + k); if (e) { e.classList.add(ok ? 'ok' : 'ko'); e.querySelector('span').textContent = t; } };
+    const compte = () => { if (vivant()) $('#phMsg').textContent = codes.length ? `${nb()} produit${nb() > 1 ? 's' : ''} sur ${codes.length} avec leur photo.` : 'Aucun produit à code-barres pour l’instant.'; };
+    compte();
+    box.onclick = async () => {
+      box.disabled = true; imgTried.clear(); imgKo.clear(); imgNb = 0; genKo = 0; offKo = false; offSeen = false; offFails = 0; offTest = null; try { localStorage.removeItem(OFFKO_LS); } catch {}
+      for (const [k, v] of Object.entries(gen)) if (!v.u) delete gen[k];
+      await offProbe(); const t0 = Date.now(); codes.filter(f => !photoSrc(f)).forEach(f => chercher(f));
+      while ((imgOn || imgFile.length) && vivant() && Date.now() - t0 < 180e3) { $('#phMsg').textContent = `Recherche… encore ${imgFile.length + imgOn}`; await new Promise(ok => setTimeout(ok, 500)); }
+      if (vivant()) { box.disabled = false; compte(); } render();
+    };
+    const test = (k, p) => p.then(([ok, t]) => dit(k, ok, t), () => dit(k, false, 'ne répond pas'));
+    test('off', charge('https://images.openfoodfacts.org/images/products/326/385/988/3713/front_fr.19.100.jpg?' + Date.now()).then(ok => [ok, ok ? 'répond' : 'ne répond pas']));
+    test('aws', charge(awsUrl('4012359114303', 1) + '?' + Date.now()).then(ok => [ok, ok ? 'répond' : 'ne répond pas']));
+    test('wiki', (async () => { if (!gen.Banana?.u) { genKo = 0; genWant.add('Banana'); await genLoad(); } const ok = !!gen.Banana?.u && await charge(gen.Banana.u); return [ok, ok ? 'répond' : 'ne répond pas']; })());
+    test('base', (async () => {
+      const l = await cloud.loadIndex(true); if (!l.length) return [false, 'ne répond pas'];
+      const ech = l.slice(0, 40); let n = 0, k = 0; await Promise.all([0, 1, 2, 3].map(async () => { while (k < ech.length) if (await cloud.photo(ech[k++].code)) n++; }));
+      return [true, `${l.length} produits, ${n} photo${n > 1 ? 's' : ''}${ech.length < l.length ? ` sur les ${ech.length} vérifiés` : ''}`];
+    })());
+  }
+  function photoCredits() {
+    const l = [...new Map(Object.values(gen).filter(x => x.u && x.n).map(x => [x.n, x])).values()].sort((a, b) => a.n.localeCompare(b.n));
+    openSheet(`<h3>Crédits photos</h3><p class="soft">Produits : Open Food Facts et ses contributeurs (CC BY-SA 3.0), et les photos des utilisateurs lightBODY. Images 3D : Fluent Emoji de Microsoft (MIT).</p>
+      <p class="soft">Aliments sans code-barres : photos libres de Wikimedia Commons. Auteur et licence de chacune :</p>
+      <div class="phl">${l.map(x => `<a class="phr" target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:${encodeURIComponent(x.n)}"><b>${esc(x.n.replace(/_/g, ' ').replace(/\.\w+$/, ''))}</b><span>›</span></a>`).join('') || '<p class="hint">Aucune pour l’instant.</p>'}</div>`);
+  }
+  // Photos manquantes cherchées en fond : résultats de recherche, puis tes aliments, les plus récents d'abord
+  async function fillResults(list) { await offProbe(); for (const f of list.filter(f => f && f.code && !photoSrc(f)).slice(0, 14)) chercher(f); }
   async function fillPhotos() {
-    const need = Object.values(S.foods).filter(f => !f.img && cloud.okCode(f.code) && !imgTried.has(f.code)).sort((a, b) => (b.last || 0) - (a.last || 0)).slice(0, Math.max(0, 8 - imgFill));
-    imgFill += need.length;
-    for (const f of need) await fetchPhoto(f);
+    if (!navigator.onLine) return; await offProbe();
+    for (const f of Object.values(S.foods).filter(f => cloud.okCode(f.code) && !photoSrc(f)).sort((a, b) => (b.last || 0) - (a.last || 0)).slice(0, 40)) chercher(f);
   }
   // depuis les catégories Open Food Facts (ordre = priorité)
   const CAT_TAGS = [
@@ -2470,7 +2788,7 @@
     if (S.foods['off:' + code]) return S.foods['off:' + code];
     code = cleanCode(code); const [j, c] = await Promise.all([fetchT(`${OFF}/api/v2/product/${encodeURIComponent(code)}.json?fields=${FIELDS}`).then(r => r.json()).catch(() => ({})), cloud.product(code).catch(() => null)]);
     let f = j.status === 1 ? fromOff(j.product) : null;
-    if (c) { const cf = fromCloud(code, c); if (!f || f.kcal == null) f = { ...cf, name: cf.name || f?.name, brand: cf.brand || f?.brand || '' }; }
+    if (c && !c.photoOnly) { const cf = fromCloud(code, c); if (!f || f.kcal == null) f = { ...cf, name: cf.name || f?.name, brand: cf.brand || f?.brand || '' }; }
     return f;
   }
   function replacements(id) {
@@ -3116,6 +3434,7 @@
       ${ANDROID_WEB ? `<button class="report applic" data-act="appli"><span class="fi">${ico('phone', 24)}</span><span class="rx"><b>Installer l’appli Android</b><span>Rappels, réveil et pas automatiques</span></span><i class="chev">›</i></button>` : ''}
       <button class="report sharec" data-act="shareapp"><span class="fi">${ico('share', 24)}</span><span class="rx"><b>Partager l’appli</b><span>Un lien pour Android et iPhone</span></span><i class="chev">›</i></button>
       <div class="card sharecard"><label class="toggle"><input type="checkbox" id="shareToggle" ${S.share !== false ? 'checked' : ''}><span><b>Partager avec la communauté lightBODY</b><br><span class="muted">Les produits à code-barres que tu complètes (valeurs, portions, photo) et leurs prix vont dans la base commune. Jamais ton journal, ton poids ni tes photos de corps.</span></span></label></div>
+      <button class="report" data-act="photos"><span class="fi">${ico('image', 24)}</span><span class="rx"><b>Photos des aliments</b><span>Vérifier et chercher celles qui manquent</span></span><i class="chev">›</i></button>
       <button class="report majc" data-act="checkmaj"><span class="fi">${ico('down', 24)}</span><span class="rx"><b>Rechercher une mise à jour</b><span>Tu as la version ${APP_VERSION}</span></span><i class="chev">›</i></button>
       <details class="shopset"><summary><span class="info"><b>Sauvegarde</b><span class="sub">sur ce téléphone</span></span><span class="l">Ouvrir</span></summary>
       <div class="card">
@@ -3197,6 +3516,7 @@
     nowskip: id => { const k = todayKey(); S.nowSkip = { d: k, ids: [...(S.nowSkip?.d === k ? S.nowSkip.ids : []), id] }; save(); render(); toastUndo('Noté'); },
     recap: mon => { S.recapSeen = mon; save(); wkOpen = mon; ACT.gocal(addDays(mon, 6) > todayKey() ? todayKey() : addDays(mon, 6)); setTimeout(() => document.querySelector('.wk[open]')?.scrollIntoView({ block: 'center', behavior: RM() ? 'auto' : 'smooth' }), 350); },
     measure: k => openMeasure(k),
+    photos: () => photosSheet(), photocredits: () => photoCredits(),
     theme: id => { S.theme = id; switchLook(); }, thememode: m => { S.mode = m; switchLook(); },
     bilan: d => { const b = (S.bilans || []).find(x => x.d === d); if (b) openBilan(b); },
     progtab: v => { progTab = v; const y = window.scrollY; render(); window.scrollTo(0, y); },
@@ -3751,7 +4071,7 @@
           again = false;
           const q = queue(); if (!q.length) break;
           const failed = [];
-          for (const op of q) { try { const u = (await token()).uid; await send({ ...op, path: op.path.replace('{uid}', u) }); } catch (e) { if (!/db 4/.test(e.message)) failed.push(op); } }
+          for (const op of q) { try { const u = (await token()).uid; await send({ ...op, path: op.path.replace('{uid}', u) }); } catch (e) { if (/db 401/.test(e.message) && sess) { sess.exp = 0; failed.push(op); } else if (!/db 4/.test(e.message)) failed.push(op); } }
           // garde ce qui a échoué + ce qui a été ajouté pendant l'envoi
           const sentPaths = new Set(q.filter(o => !failed.includes(o)).map(o => o.path + JSON.stringify(o.body)));
           setQueue(queue().filter(o => !sentPaths.has(o.path + JSON.stringify(o.body))));
@@ -3769,7 +4089,8 @@
       on, okCode,
       // Envoie la version de ce téléphone d'un produit (n'écrase jamais celle des autres)
       async shareProduct(f) {
-        if (!on() || !f || !okCode(f.code) || f.kcal == null || !f.name || !isChecked(f)) return; // on ne diffuse que des valeurs vérifiées avec le paquet ou saisies à la main
+        if (!on() || !f || !okCode(f.code) || f.kcal == null || !f.name) return;
+        const sur = isChecked(f); if (!sur && !own(f.img)) return; // on ne diffuse que des valeurs vérifiées avec le paquet ou saisies à la main, et les photos prises avec le téléphone
         const body = this.payload(f), sig = hashStr(JSON.stringify(body));
         // photo venue d'Open Food Facts : une copie réduite part avec le produit, pour que la base ait sa propre image
         let sansPhoto = false;
@@ -3777,20 +4098,19 @@
         if (sansPhoto && S.cloudSync?.[f.key] === 'v3-') return; // déjà envoyé, il ne manque que la photo
         push({ path: `products/${f.code}/v/{uid}`, body: { ...body, t: { '.sv': 'timestamp' } } });
         // entrée légère de l'index de recherche (nom, marque, kcal, protéines)
-        const ix = { n: body.name, k: body.kcal, p: body.prot, g: body.base, l: body.liquid };
-        if (body.brand) ix.b = body.brand;
-        push({ path: `index/${f.code}/{uid}`, body: ix });
+        if (sur) { const ix = { n: body.name, k: body.kcal, p: body.prot, g: body.base, l: body.liquid }; if (body.brand) ix.b = body.brand; push({ path: `index/${f.code}/{uid}`, body: ix }); }
         (S.cloudSync = S.cloudSync || {})[f.key] = sansPhoto ? 'v3-' : 'v3' + sig; save(); // « v3- » : photo à renvoyer à la prochaine ouverture
       },
       payload(f) {
-        const nut = {}; for (const k of ['sugar', 'fat', 'sat', 'fiber', 'salt']) if (n(f.nut?.[k]) != null) nut[k] = n(f.nut[k]);
+        const nut = {}; for (const k of ['sugar', 'fat', 'sat', 'fiber', 'salt']) { const v = n(f.nut?.[k]); if (v != null && v >= 0 && v <= 100) nut[k] = v; }
         const body = { name: String(f.name).slice(0, 120), kcal: n(f.kcal), prot: n(f.prot) ?? 0, base: f.base === 'portion' ? 'portion' : 'g', liquid: !!f.liquid };
         if (f.brand) body.brand = String(f.brand).slice(0, 80);
         if (Object.keys(nut).length) body.nut = nut;
         if (f.ns && /^[a-e]$/.test(f.ns)) body.ns = f.ns;
         if ([1, 2, 3, 4].includes(f.nova)) body.nova = f.nova;
         if (f.cat) body.cat = String(f.cat).slice(0, 20);
-        for (const k of ['serving', 'pieceW', 'slice', 'tsp', 'pkg', 'pkgSlices', 'pkgPieces']) if (n(f[k]) != null && f[k] > 0) body[k] = n(f[k]);
+        if (!isChecked(f)) body.cat = 'photo'; // photo partagée sans avoir vérifié les valeurs : seule l'image compte pour les autres
+        for (const k of ['serving', 'pieceW', 'slice', 'tsp', 'pkg', 'pkgSlices', 'pkgPieces']) { const v = n(f[k]); if (v > 0 && v <= ({ serving: 5000, pieceW: 5000, slice: 1000, tsp: 100, pkg: 20000 }[k] || 500)) body[k] = v; }
         if (typeof f.img === 'string' && f.img.startsWith('data:image/') && f.img.length < 60000) body.img = f.img;
         return body;
       },
@@ -3802,7 +4122,7 @@
           if (sent >= 20) break;
           if (!okCode(f.code) || f.kcal == null || !f.name || f.kcal > 3000 || (f.prot || 0) > 300) continue;
           const h = 'v3' + hashStr(JSON.stringify(this.payload(f)));
-          if (done[f.key] !== h && isChecked(f)) { suite = suite.then(() => this.shareProduct(f)).catch(() => {}); sent++; }
+          if (done[f.key] !== h && (isChecked(f) || own(f.img))) { suite = suite.then(() => this.shareProduct(f)).catch(() => {}); sent++; }
           for (const pr of f.prices || []) {
             const pk = f.key + '|' + norm(pr.store), ph = hashStr(pr.price + '|' + pr.d);
             if (done[pk] !== ph) { this.sharePrice(f.code, pr.store, pr.price, pr.d); done[pk] = ph; }
@@ -3820,8 +4140,8 @@
       async product(code) {
         if (!okCode(code) || !navigator.onLine) return null;
         const [p, rep] = await Promise.all([req('GET', `products/${code}`).catch(() => null), req('GET', `reports/${code}`).catch(() => null)]);
-        const vs = Object.values(p?.v || {}).filter(v => v && v.kcal != null && v.name);
-        if (!vs.length) return null;
+        const tous = Object.values(p?.v || {}).filter(v => v && v.kcal != null && v.name), vs = tous.filter(v => v.cat !== 'photo'), pic = tous.filter(v => own(v.img)).sort((a, b) => (b.t || 0) - (a.t || 0))[0]?.img || null;
+        if (!vs.length) return pic ? { photoOnly: true, img: pic } : null;
         const groups = new Map();
         for (const v of vs) { const k = Math.round(v.kcal) + '|' + Math.round(v.prot || 0); const g = groups.get(k) || []; g.push(v); groups.set(k, g); }
         const best = [...groups.values()].sort((a, b) => b.length - a.length || Math.max(...b.map(x => x.t || 0)) - Math.max(...a.map(x => x.t || 0)))[0];
@@ -3830,6 +4150,7 @@
         if (reports >= 3 && reports > best.length) return null;
         const merged = { ...v };
         for (const x of vs) for (const k of ['img', 'pieceW', 'slice', 'tsp', 'pkg', 'pkgSlices', 'pkgPieces', 'serving', 'nut', 'ns', 'nova', 'cat']) if (merged[k] == null && x[k] != null) merged[k] = x[k];
+        if (!merged.img && pic) merged.img = pic;
         return { ...merged, confirmations: best.length, contributors: vs.length };
       },
       // Photo d'un produit dans la base (la plus récente)
@@ -4003,7 +4324,8 @@
     c = cc;
     if (!tag.isConnected || !$('#sheet').classList.contains('open')) return;
     try { f = j.status === 1 ? fromOff(j.product) : null; if (f) f.rv = Date.now(); } catch {}
-    if (c) {
+    if (c?.photoOnly) { if (f && (!f.img || offKo)) f.img = c.img; }
+    else if (c) {
       const cf = fromCloud(code, c), trust = !f || f.kcal == null || ['doute', 'calc', 'estime'].includes(f.note) || differ(cf, f); // une valeur différente dans notre base = quelqu'un l'a corrigée avec le paquet
       if (trust) f = { ...cf, name: cf.name || f?.name, brand: cf.brand || f?.brand || '', img: cf.img || f?.img || null, ...(f?.lab ? { lab: f.lab } : {}) };
       else for (const k of ['img', 'pieceW', 'slice', 'tsp', 'pkg', 'pkgSlices', 'pkgPieces', 'serving', 'cat']) if (f[k] == null && cf[k] != null) f[k] = cf[k];
@@ -4607,10 +4929,7 @@
         } catch (e) { if (e?.name === 'AbortError') return; offState = offList.length ? 'done' : 'error'; }
         if ($('#searchRes')) draw();
         // photos manquantes des premiers résultats, en arrière-plan
-        const need = offList.filter(f => !f.img && f.code && f.kcal != null).slice(0, 8);
-        let k = 0;
-        const worker = async () => { while (k < need.length) { const f = need[k++]; await fetchPhoto(f); } };
-        worker(); worker(); worker();
+        fillResults(offList.filter(f => f.kcal != null).map(f => S.foods[f.key] || f));
       }, 350);
     };
     inp.addEventListener('input', () => { q = inp.value; showEmpty = false; showMoreCq = false; offMore = false; runOFF(); });

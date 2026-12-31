@@ -1,9 +1,9 @@
 // L'appli s'ouvre toujours depuis le téléphone (instantané, même hors ligne).
 // Une nouvelle version est téléchargée en fond, mais n'est utilisée qu'après « Oui, mettre à jour » dans l'appli.
-const V = '90', CACHE = 'lightbody-v' + V;
+const V = '91', CACHE = 'lightbody-v' + V;
 const OCR = 'lightbody-ocr-1'; // lecteur d'étiquettes (≈ 20 Mo) : gardé d'une version à l'autre, à renommer seulement si les modèles changent
 const META = 'lightbody-meta'; // retient la version choisie
-const PHOTOS = 'lightbody-photos-1', PHOTOS_MAX = 500; // photos des produits déjà vues : gardées sur le téléphone, même si Open Food Facts tombe en panne
+const PHOTOS = 'lightbody-photos-1', PHOTOS_MAX = 600; // photos des produits déjà vues : gardées sur le téléphone, même si Open Food Facts tombe en panne
 const BASE = ['index.html', 'style.css?v=' + V, 'app.js?v=' + V, 'data.js?v=' + V];
 const FILES = ['ciqual.js?v=' + V, 'etiquette.js?v=' + V, 'ocr-worker.js?v=' + V, 'vendor/barcode-detector.js', 'vendor/zxing_reader.wasm', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-180.png', 'vendor/fluent-emoji/aliments.webp'];
 
@@ -30,15 +30,19 @@ self.addEventListener('message', e => {
   if (e.data === 'accepter') e.waitUntil(choisir(CACHE).then(() => dire('ok'), () => dire('non')));
 });
 
-async function photo(u) {
-  const c = await caches.open(PHOTOS), r = await c.match(u); if (r) return r;
-  const n = await fetch(u, { mode: 'cors', credentials: 'omit' }).catch(() => null); if (!n) return Response.error();
+const sansCors = new Set(); // serveurs qui n'autorisent pas la copie : la photo s'affiche quand même, sans être gardée
+async function photo(req) {
+  const u = req.url, h = new URL(u).hostname, c = await caches.open(PHOTOS), r = await c.match(u); if (r) return r;
+  let n = null;
+  if (!sansCors.has(h)) { n = await fetch(u, { mode: 'cors', credentials: 'omit' }).catch(() => null); if (!n && self.navigator.onLine) sansCors.add(h); }
+  if (!n) return fetch(req);
   if (n.ok) try { await c.put(u, n.clone()); const ks = await c.keys(); if (ks.length > PHOTOS_MAX) await Promise.all(ks.slice(0, 80).map(k => c.delete(k))); } catch {}
   return n;
 }
+const estPhoto = u => (u.hostname === 'images.openfoodfacts.org' && /\/front[^/]*\.(100|200|400)\.jpg$/.test(u.pathname)) || u.hostname === 'openfoodfacts-images.s3.eu-west-3.amazonaws.com' || u.hostname === 'upload.wikimedia.org';
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url), chemin = url.pathname.slice(new URL(self.registration.scope).pathname.length);
-  if (e.request.method === 'GET' && url.hostname === 'images.openfoodfacts.org' && /\/front[^/]*\.(100|200|400)\.jpg$/.test(url.pathname)) return e.respondWith(photo(url.href));
+  if (e.request.method === 'GET' && e.request.destination === 'image' && !url.search && estPhoto(url)) return e.respondWith(photo(e.request).catch(() => Response.error()));
   if (url.origin !== location.origin || e.request.method !== 'GET') return; // réseau direct pour l'API
   if (chemin === 'versions.json' || /^(installer|apps|docs)\//.test(chemin)) return;
   if (chemin.startsWith('vendor/ocr/')) { // une fois téléchargé, plus jamais redemandé
