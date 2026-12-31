@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '91';
+  const APP_VERSION = '92';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -1266,13 +1266,31 @@
 
   const imgKo = new Set(), imgTried = new Set(), photoOf = new Map(); // adresses en panne, produits déjà cherchés, photos trouvées (pendant cette ouverture)
   const isOff = u => /^https:\/\/images\.openfoodfacts\./.test(u || ''), own = u => /^data:image\//.test(u || '');
-  // Serveur d'images d'Open Food Facts injoignable depuis ce téléphone : on le retient 6 h et on passe directement par la copie de secours
-  const OFFKO_LS = 'lightbody.offko'; let offKo = false, offSeen = false, offFails = 0;
+  // Serveur d'images d'Open Food Facts injoignable depuis ce téléphone (souvent muet, sans erreur) : on le teste à l'ouverture, on le retient 6 h et tout passe par la copie de secours
+  const OFFKO_LS = 'lightbody.offko', OFFTEST = 'https://images.openfoodfacts.org/images/products/326/385/988/3713/front_fr.19.100.jpg'; let offKo = false, offSeen = false, offFails = 0;
   try { offKo = Date.now() - Number(localStorage.getItem(OFFKO_LS) || 0) < 6 * 36e5; } catch {}
-  const offMark = ok => { if (ok) { offSeen = true; offFails = 0; if (offKo) { offKo = false; try { localStorage.removeItem(OFFKO_LS); } catch {} } } else if (!offSeen && ++offFails >= 2 && navigator.onLine && !offKo) { offKo = true; try { localStorage.setItem(OFFKO_LS, Date.now()); } catch {} } };
-  const photoSrc = f => { const u = own(f.img) ? f.img : (f.code && photoOf.get(f.code)) || f.img; return u && !imgKo.has(u) && !(offKo && isOff(u)) ? u : null; };
-  const thumb = (f, big) => { const i = Math.max(0, PICS.indexOf(foodPic(f))), p = photoSrc(f), g = p ? null : genPhoto(f);
-    return `<span class="thumb pic${big ? ' big' : ''}" style="--ic:${foodIcon(f)[1]};--px:${i % PIC_COLS / (PIC_COLS - 1) * 100}%;--py:${(i / PIC_COLS | 0) / (PIC_ROWS - 1) * 100}%" ${f.code ? `data-c="${esc(f.code)}"` : ''} data-g="${esc(genTitle(f))}" aria-hidden="true"><i></i>${p ? `<img src="${esc(p)}" alt="" loading="lazy">` : g ? `<img class="gen" src="${esc(g)}" alt="" loading="lazy">` : ''}</span>`; };
+  function offMark(ok) {
+    if (ok) { offSeen = true; offFails = 0; if (offKo) { offKo = false; try { localStorage.removeItem(OFFKO_LS); } catch {} } }
+    else if (!offSeen && navigator.onLine && ++offFails >= 2 && !offKo) { offKo = true; try { localStorage.setItem(OFFKO_LS, Date.now()); } catch {} offBascule(); }
+  }
+  // Les photos déjà à l'écran qui attendent un serveur muet passent tout de suite par la copie de secours
+  function offBascule() {
+    for (const im of document.querySelectorAll('.thumb.pic img')) if (isOff(im.getAttribute('src')) && !(im.complete && im.naturalWidth > 1)) {
+      const box = im.closest('.thumb'), code = box.dataset.c; im.remove();
+      if (!secours(box) && code) chercher(Object.values(S.foods).find(x => x.code === code) || { code, key: 'off:' + code }, true);
+    }
+  }
+  const photoOk = u => u && !imgKo.has(u) && !(offKo && isOff(u));
+  const photoSrc = f => own(f.img) ? f.img : [f.code && photoOf.get(f.code), f.img, f.code && f.img2].find(photoOk) || null;
+  const thumb = (f, big) => { const i = Math.max(0, PICS.indexOf(foodPic(f))), p = photoSrc(f), g = p || f.code ? null : genPhoto(f), b = f.code && f.img2 && f.img2 !== p && !own(p) && !imgKo.has(f.img2) ? f.img2 : '';
+    return `<span class="thumb pic${big ? ' big' : ''}" style="--ic:${foodIcon(f)[1]};--px:${i % PIC_COLS / (PIC_COLS - 1) * 100}%;--py:${(i / PIC_COLS | 0) / (PIC_ROWS - 1) * 100}%" ${f.code ? `data-c="${esc(f.code)}"` : `data-g="${esc(genTitle(f))}"`}${b ? ` data-b="${esc(b)}"` : ''} aria-hidden="true"><i></i>${p ? `<img src="${esc(p)}" alt="" loading="lazy">` : g ? `<img class="gen" src="${esc(g)}" alt="" loading="lazy">` : ''}</span>`; };
+  // Passe tout de suite à la même photo dans la copie de secours. Faux s'il n'y en a pas
+  function secours(box) {
+    const u = box.dataset.b, code = box.dataset.c; if (!u || imgKo.has(u)) return false;
+    delete box.dataset.b; photoOf.set(code, u); garder(); const mine = S.foods['off:' + code]; if (mine && !own(mine.img)) { mine.img = u; saveSoon(); }
+    box.insertAdjacentHTML('beforeend', `<img src="${esc(u)}" alt="">`); return true;
+  }
+  let saveT = null; const saveSoon = () => { clearTimeout(saveT); saveT = setTimeout(save, 600); };
   // Essaie vraiment de charger une photo (un serveur muet compte comme une panne au bout de 7 s)
   const charge = (u, ms = 7000) => new Promise(ok => { const i = new Image(), t = setTimeout(() => fin(false), ms), fin = r => { clearTimeout(t); i.onload = i.onerror = null; if (isOff(u)) offMark(r); ok(r); }; i.onload = () => fin(i.naturalWidth > 1); i.onerror = () => fin(false); i.src = u; });
   // Copie de secours officielle des photos d'Open Food Facts (dépôt public AWS), rangée par code-barres et numéro de photo
@@ -1282,22 +1300,30 @@
     for (const l of ['fr', p?.lc, 'en', ...Object.keys(sel)]) if (sel[l]?.imgid) return String(sel[l].imgid);
     return null;
   }
-  // Cherche la photo d'un produit, une source après l'autre, et ne garde que celle qui s'affiche vraiment
+  // Lance plusieurs adresses avec un petit décalage : la première qui s'affiche vraiment gagne
+  const course = l => new Promise(ok => { let reste = l.length, fini = false; if (!reste) return ok(null);
+    for (const [u, d] of l) setTimeout(async () => { const bon = !fini && await charge(u, 9000); if (!fini && bon) { fini = true; ok(u); } else if (!fini && !bon) imgKo.add(u); if (!--reste && !fini) ok(null); }, d); });
+  const GARDE_LS = 'lightbody.photos'; // photos trouvées pour des produits que tu n'as pas enregistrés (adresses seulement)
+  try { for (const [c, u] of Object.entries(JSON.parse(localStorage.getItem(GARDE_LS) || '{}'))) photoOf.set(c, u); } catch {}
+  const garder = () => { try { localStorage.setItem(GARDE_LS, JSON.stringify(Object.fromEntries([...photoOf].filter(([, u]) => !own(u)).slice(-400)))); } catch {} };
+  // Cherche la photo d'un produit et ne garde que celle qui s'affiche vraiment
   async function fetchPhoto(f, again) {
     if (!f || !f.code || (photoSrc(f) && !again) || imgTried.has(f.code)) return null;
     imgTried.add(f.code); let url = null, p = null;
-    try { url = await cloud.photo(f.code); } catch {}
+    const base = cloud.photo(f.code).catch(() => null);
+    try { p = (await (await fetchT(`${OFF}/api/v2/product/${encodeURIComponent(f.code)}.json?fields=lc,images,image_front_small_url,image_front_url`, 8000)).json()).product || {}; } catch {}
+    url = await base;
     if (!url) {
-      try { p = (await (await fetchT(`${OFF}/api/v2/product/${encodeURIComponent(f.code)}.json?fields=lc,images,image_front_small_url,image_front_url`)).json()).product || {}; } catch {}
-      const id = faceId(p), l = [];
-      if (p && !offKo) l.push(p.image_front_small_url, p.image_front_url);
-      if (id || !p) l.push(awsUrl(f.code, id || 1)); // fiche injoignable : la première photo envoyée est presque toujours la face
-      for (const u of new Set(l)) if (u && !imgKo.has(u) && !(offKo && isOff(u))) { if (await charge(u)) { url = u; break; } imgKo.add(u); }
+      const id = faceId(p), off = p && !offKo && (p.image_front_small_url || p.image_front_url), l = [];
+      if (off) l.push([off, 0]);
+      if (id || f.img2) l.push([f.img2 || awsUrl(f.code, id), off ? 1500 : 0]);
+      url = await course(l.filter(([u]) => !imgKo.has(u)));
+      if (!url && !p) for (const n of [1, 2, 3, 4]) if (await charge(awsUrl(f.code, n))) { url = awsUrl(f.code, n); break; } // fiche injoignable : la première photo envoyée est presque toujours la face
     }
     if (!url) return null;
     photoOf.set(f.code, url); const mine = S.foods[f.key];
-    if (mine && !own(mine.img)) { if (!own(url) || lastSaved.length < 25e5) { mine.img = f.img = url; save(); } } else if (!mine) f.img = url; // base lourde : la photo reste en mémoire vive, pas dans la sauvegarde
-    poserPhoto(f.code, url); return url;
+    if (mine && !own(mine.img)) { if (!own(url) || lastSaved.length < 25e5) { mine.img = f.img = url; save(); } } else if (!mine) { f.img = url; garder(); } // base lourde : la photo reste en mémoire vive, pas dans la sauvegarde
+    poserPhoto(f.code, url); if (!own(url)) cloud.offrirPhoto(f.code, url); return url;
   }
   // Pose une photo trouvée après coup sur l'aliment déjà affiché, sans redessiner la liste
   function poserPhoto(code, url) {
@@ -1309,46 +1335,51 @@
     if (!f?.code || !navigator.onLine || imgNb >= 60 || imgTried.has(f.code) || imgFile.some(x => x[0].code === f.code)) return; imgNb++;
     imgFile.push([f, again]); while (imgOn < 2 && imgFile.length) { imgOn++; (async () => { while (imgFile.length) await fetchPhoto(...imgFile.shift()).catch(() => {}); imgOn--; })(); }
   }
-  // Une photo n'a pas chargé : une vraie photo de l'aliment prend la place pendant qu'on cherche celle du produit ailleurs
+  // Une photo n'a pas chargé : la copie de secours prend la place, sinon on cherche le produit ailleurs
   document.addEventListener('error', e => {
     const im = e.target, box = im?.tagName === 'IMG' && im.closest('.thumb.pic'); if (!box) return;
     const code = box.dataset.c, src = im.getAttribute('src'), g = im.classList.contains('gen'); im.remove(); if (!navigator.onLine) return;
     imgKo.add(src); if (isOff(src)) offMark(false);
-    poserGen(box); if (g || !code) return;
+    if (g || !code) return poserGen(box);
+    if (secours(box)) return;
     chercher(Object.values(S.foods).find(x => x.code === code) || { code, key: 'off:' + code, img: src }, true);
   }, true);
   document.addEventListener('load', e => { const im = e.target; if (im?.tagName === 'IMG' && isOff(im.getAttribute('src')) && im.naturalWidth > 1) offMark(true); }, true);
-  // Au premier affichage de photos : le serveur d'Open Food Facts répond-il depuis ce téléphone ?
+  // Dès l'ouverture : le serveur d'images d'Open Food Facts répond-il depuis ce téléphone ? Réponse en 4 s au plus
   let offTest = null;
-  const offProbe = () => offTest = offTest || (async () => {
-    const l = Object.values(S.foods).filter(f => isOff(f.img)).sort((a, b) => (b.last || 0) - (a.last || 0)).slice(0, 2);
-    if (!offSeen && !offKo) await Promise.all(l.map(async f => { if (!await charge(f.img, 5000)) imgKo.add(f.img); }));
-    if (offKo) for (const im of document.querySelectorAll('.thumb.pic img')) if (isOff(im.getAttribute('src')) && !(im.complete && im.naturalWidth)) { const box = im.closest('.thumb'); im.remove(); poserGen(box); }
-  })();
+  const offProbe = () => offTest = offTest || (async () => { if (navigator.onLine && !offSeen && !offKo) { if (!await charge(OFFTEST, 4000) && !offSeen) { offFails = 1; offMark(false); } } else if (offKo) charge(OFFTEST, 8000); })(); // en panne la dernière fois : on revérifie en fond
+  setTimeout(offProbe, 300); window.addEventListener('online', () => { offTest = null; offProbe(); });
   // Profil › Photos des aliments : d'où viennent les photos, ce qui répond depuis ce téléphone, et nouvelle recherche
+  // Teste une adresse et dit pourquoi elle échoue
+  async function sonde(u) {
+    if (await charge(u, 9000)) return [true, 'répond'];
+    const t0 = Date.now(), c = new AbortController(), t = setTimeout(() => c.abort(), 9000);
+    try { const x = await fetch(u + '?' + t0, { mode: 'cors', cache: 'no-store', credentials: 'omit', signal: c.signal }); return [false, x.ok ? 'répond mal' : `refuse (${x.status})`]; }
+    catch { const d = Date.now() - t0; return [false, c.signal.aborted ? 'muet' : d < 1500 ? 'bloqué' : 'coupé']; } finally { clearTimeout(t); }
+  }
   async function photosSheet() {
-    const L = Object.values(S.foods), codes = L.filter(f => cloud.okCode(f.code)), nb = () => codes.filter(photoSrc).length;
+    const mes = () => Object.values(S.foods).filter(f => cloud.okCode(f.code)), bout = () => [...new Set([...mes().map(f => f.code), ...cloud.liste.map(x => x.code)])], a = c => { const f = S.foods['off:' + c]; return !!(f ? photoSrc(f) : photoOf.get(c)); };
+    const L = [['base', 'Base lightBODY', ''], ['off', 'Open Food Facts', OFFTEST], ['aws', 'Open Food Facts, copie', awsUrl('4012359114303', 1)], ['wiki', 'Wikipédia', 'https://en.wikipedia.org/wiki/Banana']];
     openSheet(`<h3>Photos des aliments</h3><p class="soft" id="phMsg">Je vérifie…</p>
-      <div class="phl">${[['base', 'Base lightBODY'], ['off', 'Open Food Facts'], ['aws', 'Copie de secours'], ['wiki', 'Photos d’aliments (Wikipédia)']].map(([k, l]) => `<div class="phr" id="ph-${k}"><b>${l}</b><span>…</span></div>`).join('')}</div>
-      <button class="btn primary" id="phGo">${ico('image', 18)}Chercher les photos manquantes</button><button class="btn ghost" data-act="photocredits">Crédits photos</button>`);
+      <button class="btn primary" id="phGo">${ico('image', 18)}Chercher les photos manquantes</button>
+      <div class="phl">${L.map(([k, l, u]) => u ? `<a class="phr" id="ph-${k}" href="${u}" target="_blank" rel="noopener"><b>${l}</b><span>…</span></a>` : `<div class="phr" id="ph-${k}"><b>${l}</b><span>…</span></div>`).join('')}</div>
+      <p class="hint">Touche une ligne rouge pour ouvrir le site : s’il ne s’ouvre pas non plus, ça vient du réseau.</p>
+      <button class="btn ghost" data-act="photocredits">Crédits photos</button>`);
     const box = $('#phGo'), vivant = () => box.isConnected, dit = (k, ok, t) => { const e = $('#ph-' + k); if (e) { e.classList.add(ok ? 'ok' : 'ko'); e.querySelector('span').textContent = t; } };
-    const compte = () => { if (vivant()) $('#phMsg').textContent = codes.length ? `${nb()} produit${nb() > 1 ? 's' : ''} sur ${codes.length} avec leur photo.` : 'Aucun produit à code-barres pour l’instant.'; };
-    compte();
+    const compte = () => { if (!vivant()) return; const l = bout(), n = l.filter(a).length; $('#phMsg').textContent = l.length ? `${n} produit${n > 1 ? 's' : ''} sur ${l.length} avec leur photo.` : 'Aucun produit à code-barres pour l’instant.'; };
     box.onclick = async () => {
-      box.disabled = true; imgTried.clear(); imgKo.clear(); imgNb = 0; genKo = 0; offKo = false; offSeen = false; offFails = 0; offTest = null; try { localStorage.removeItem(OFFKO_LS); } catch {}
-      for (const [k, v] of Object.entries(gen)) if (!v.u) delete gen[k];
-      await offProbe(); const t0 = Date.now(); codes.filter(f => !photoSrc(f)).forEach(f => chercher(f));
-      while ((imgOn || imgFile.length) && vivant() && Date.now() - t0 < 180e3) { $('#phMsg').textContent = `Recherche… encore ${imgFile.length + imgOn}`; await new Promise(ok => setTimeout(ok, 500)); }
+      box.disabled = true; imgTried.clear(); imgKo.clear(); imgNb = -200; genKo = 0; for (const [k, v] of Object.entries(gen)) if (!v.u) delete gen[k];
+      await offProbe(); await cloud.loadIndex(); const t0 = Date.now(); mes().filter(f => !photoSrc(f)).forEach(f => chercher(f)); sansPhotoBase().forEach(f => chercher(f));
+      while ((imgOn || imgFile.length) && vivant() && Date.now() - t0 < 240e3) { $('#phMsg').textContent = `Recherche… encore ${imgFile.length + imgOn}`; await new Promise(ok => setTimeout(ok, 400)); }
       if (vivant()) { box.disabled = false; compte(); } render();
     };
     const test = (k, p) => p.then(([ok, t]) => dit(k, ok, t), () => dit(k, false, 'ne répond pas'));
-    test('off', charge('https://images.openfoodfacts.org/images/products/326/385/988/3713/front_fr.19.100.jpg?' + Date.now()).then(ok => [ok, ok ? 'répond' : 'ne répond pas']));
-    test('aws', charge(awsUrl('4012359114303', 1) + '?' + Date.now()).then(ok => [ok, ok ? 'répond' : 'ne répond pas']));
-    test('wiki', (async () => { if (!gen.Banana?.u) { genKo = 0; genWant.add('Banana'); await genLoad(); } const ok = !!gen.Banana?.u && await charge(gen.Banana.u); return [ok, ok ? 'répond' : 'ne répond pas']; })());
+    test('off', sonde(OFFTEST)); test('aws', sonde(awsUrl('4012359114303', 1)));
+    test('wiki', (async () => { if (!gen.Banana?.u) { genKo = 0; genWant.add('Banana'); await genLoad(); } return gen.Banana?.u ? sonde(gen.Banana.u) : sonde('https://en.wikipedia.org/static/images/icons/wikipedia.png').then(([, t]) => [false, t === 'répond' ? 'fiche refusée' : t]); })());
     test('base', (async () => {
-      const l = await cloud.loadIndex(true); if (!l.length) return [false, 'ne répond pas'];
-      const ech = l.slice(0, 40); let n = 0, k = 0; await Promise.all([0, 1, 2, 3].map(async () => { while (k < ech.length) if (await cloud.photo(ech[k++].code)) n++; }));
-      return [true, `${l.length} produits, ${n} photo${n > 1 ? 's' : ''}${ech.length < l.length ? ` sur les ${ech.length} vérifiés` : ''}`];
+      const l = await cloud.loadIndex(true); compte(); if (!l.length) return [false, 'ne répond pas'];
+      const ech = l.slice(0, 60); let n = 0, k = 0; await Promise.all([0, 1, 2, 3].map(async () => { while (k < ech.length) { const c = ech[k++].code, u = await cloud.photo(c); if (u) { n++; if (!S.foods['off:' + c]) photoOf.set(c, u); } } })); compte();
+      return [true, `${l.length} produits, ${n} photo${n > 1 ? 's' : ''}`];
     })());
   }
   function photoCredits() {
@@ -1362,7 +1393,9 @@
   async function fillPhotos() {
     if (!navigator.onLine) return; await offProbe();
     for (const f of Object.values(S.foods).filter(f => cloud.okCode(f.code) && !photoSrc(f)).sort((a, b) => (b.last || 0) - (a.last || 0)).slice(0, 40)) chercher(f);
+    await cloud.loadIndex(); sansPhotoBase().slice(0, 12).forEach(f => chercher(f));
   }
+  const sansPhotoBase = () => cloud.liste.filter(x => !photoOf.has(x.code) && !S.foods['off:' + x.code]).map(x => ({ code: x.code, key: 'off:' + x.code }));
   // depuis les catégories Open Food Facts (ordre = priorité)
   const CAT_TAGS = [
     ['complements', ['en:dietary-supplements', 'en:protein-powders', 'en:bodybuilding-supplements', 'en:sports-nutrition', 'en:whey-proteins']],
@@ -1811,7 +1844,7 @@
     const wasDeep = same && ((v === 'foods' && (foodCat !== 'tous' || foodQuery)));
     if (same) { foodCat = 'tous'; foodQuery = ''; foodQual = 'tous'; document.activeElement?.blur?.(); }
     const flat = NAV.flatMap(n => n.items ? n.items.map(x => x[0]) : [n[0]]), dir = flat.indexOf(v) < flat.indexOf(view) ? 'slide-r' : 'slide-l', sib = !same && NAV.some(n => n.items?.some(x => x[0] === v) && n.items.some(x => x[0] === view));
-    view = v; profDraft = null; drawNav(); drawSub(); if (!same) enterFill = true;
+    view = v; profDraft = null; if (v === 'profile' && !same) profTab = null; drawNav(); drawSub(); if (!same) enterFill = true;
     document.querySelectorAll('.view').forEach(x => x.classList.toggle('active', x.id === 'view-' + v));
     render(); window.scrollTo({ top: 0, behavior: same ? 'smooth' : 'instant' }); fixNav();
     if (quiet) ; else if (sib) slideView(dir); else if (!same) stagger($('#view-' + v), 'enter');
@@ -3383,10 +3416,10 @@
         <div class="seg modes" role="group" aria-label="Mode d’affichage">${[['night', 'Nuit', 'moon'], ['day', 'Jour', 'sun'], ['auto', 'Auto', 'phone']].map(([m, l, i]) => `<button type="button" class="${(S.mode || 'night') === m ? 'on' : ''}" data-act="thememode" data-arg="${m}" aria-pressed="${(S.mode || 'night') === m}">${ico(i, 17)}${l}</button>`).join('')}</div>
         ${S.mode === 'auto' ? '<p class="hint">Auto suit le réglage clair ou sombre de ton téléphone.</p>' : ''}
         <div class="themes" role="group" aria-label="Couleur de l’appli">${THEMES.map(([id, l]) => `<button type="button" class="${(S.theme || 'violet') === id ? 'on' : ''}" data-act="theme" data-arg="${id}" aria-pressed="${(S.theme || 'violet') === id}"><span class="tprev" data-theme="${id}" data-mode="${modeNow()}" aria-hidden="true"><i class="a"></i><span class="b"><i></i></span><span class="c"><i class="on"></i><i></i><i class="plus"></i><i></i><i></i></span></span>${l}</button>`).join('')}</div></div>`;
-    $('#view-profile').innerHTML = `
-      <div class="title">Profil</div>
-      ${APP && !profOk && !S.measures.length ? `<button class="report applic" data-act="importvite"><span class="fi">${ico('down', 24)}</span><span class="rx"><b>Tu utilisais déjà lightBODY ?</b><span>Importe ta sauvegarde</span></span><i class="chev">›</i></button>` : ''}
-      <div class="card hero">
+    // Onglets : profil à remplir = directement « Infos »
+    if (!profTab || (!profOk && profTab === 'bilan')) profTab = profOk ? 'bilan' : 'infos'; if (profDraft) profTab = 'infos';
+    const T = [['bilan', 'Bilan'], ['infos', 'Infos'], ['theme', 'Thème'], ['appli', 'Appli']], pan = {
+      bilan: () => `<div class="card hero">
         ${C.kcalAuto ? `<div class="grid2">
           <div><div class="sora acc" style="font-size:30px;font-weight:800">${fmt(C.kcal)}</div><div class="soft">kcal / jour${S.override.kcal ? ' (manuel)' : ''}</div></div>
           <div><div class="sora green" style="font-size:30px;font-weight:800">${fmt(C.prot)} g</div><div class="soft">protéines / jour${S.override.prot ? ' (manuel)' : ''}</div>${C.Pmin < C.P ? `<div class="muted">${fmt(C.Pmin)} g minimum</div>` : ''}</div>
@@ -3396,9 +3429,8 @@
           <details class="how"><summary>Comment c’est calculé ?</summary><p class="hint">${C.lbm ? 'Calories calculées avec ta masse maigre (% de gras). ' : C.goal !== 'seche' ? 'Calories calculées avec poids, taille et âge (ajoute ton % de gras pour affiner). ' : ''}${p.protLevel === 'modere' ? `Protéines : 1,6 g par kg de poids (modéré), assez pour la plupart des gens qui font de la muscu.${C.goal === 'maintien' ? ' Calories = ta maintenance.' : ''}` : C.goal === 'masse' ? `Protéines : ${C.lbm ? '2,2 g par kg de masse maigre' : '1,8 g par kg'}, pour construire du muscle. Surplus modéré pour limiter le gras.` : C.goal === 'maintien' ? `Protéines : ${C.lbm ? '2 g par kg de masse maigre' : '1,8 g par kg'}. Calories = ta maintenance.` : `Protéines : ${C.lbm ? '2,2 g par kg de masse maigre' : '1,8 g par kg (ajoute tes mensurations pour affiner)'}, pour garder tes muscles pendant la sèche.`}</p></details>`
         : '<p class="soft">Remplis âge, taille et poids juste en dessous pour voir ton bilan et calculer tes cibles.</p>'}
       </div>
-      ${profOk ? looks : ''}
-      <details class="shopset" id="profBox" ${profDraft || !profOk ? 'open data-quiet="1"' : ''}><summary><span class="info"><b>Mes infos et mon objectif</b><span class="sub">${profOk ? `${p.sex === 'f' ? 'Femme' : 'Homme'} · ${fmt(p.age)} ans · ${fmt(p.height)} cm · ${{ seche: 'sèche', maintien: 'maintien', masse: 'prise de masse' }[p.goal || 'seche']}` : 'à remplir pour calculer tes cibles'}</span></span><span class="l">Modifier</span></summary>
-      <form class="card" id="profileForm">
+      ${bilanHtml(C, p)}`,
+      infos: () => `<form class="card" id="profileForm">
         <div class="f"><span class="soft">Sexe</span><div class="seg">${segBtns('psex', p.sex, [['m', 'Homme'], ['f', 'Femme']])}</div></div>
         <div class="grid3">
           <label class="f">Âge<input id="pAge" type="number" step="any" inputmode="numeric" value="${p.age ?? ''}"></label>
@@ -3418,8 +3450,7 @@
           : (p.goal || 'seche') === 'masse' ? `<div class="f"><span class="soft">Rythme de prise</span><div class="seg">${segBtns('pgrate', p.gainRate || 0.0025, [[0.0025, 'Lent', '+0,25 %/sem · peu de gras'], [0.005, 'Normal', '+0,5 %/sem']])}</div></div>` : ''}
         <div class="f"><span class="soft">Protéines</span><div class="seg">${segBtns('pprot', p.protLevel || 'standard', [['standard', 'Standard', C.lbm ? '2,2 g/kg maigre' : '1,8 g/kg'], ['modere', 'Modéré', '1,6 g/kg de poids']])}</div></div>
         <div class="grid2"><button class="btn ghost" type="button" data-act="discard">Annuler</button><button class="btn primary" type="submit">Enregistrer</button></div>
-      </form></details>
-      ${profOk ? '' : looks}
+      </form>
       <details class="shopset" ${S.override.kcal || S.override.prot ? 'open' : ''}><summary><span class="info"><b>Objectifs manuels</b><span class="sub">${S.override.kcal || S.override.prot ? `fixés : ${[S.override.kcal ? fmt(S.override.kcal) + ' kcal' : '', S.override.prot ? fmt(S.override.prot) + ' g' : ''].filter(Boolean).join(' · ')}` : 'calcul automatique'}</span></span><span class="l">Modifier</span></summary>
       <form class="card" id="overrideForm">
         <div class="grid2">
@@ -3428,20 +3459,33 @@
         </div>
         <div class="grid2"><button class="btn ghost" type="button" data-act="discard">Annuler</button><button class="btn" type="submit">Appliquer</button></div>
         <p class="hint">Laisse vide pour le calcul automatique.</p>
-      </form></details>
-      ${bilanHtml(C, p)}
-      ${APP ? `<button class="report bellc" data-act="notif"><span class="fi">${ico('bell', 24)}</span><span class="rx"><b>Rappels</b><span>${S.notif?.on ? `${NOTIFS.filter(x => S.notif[x[0]]).length} activés` : 'coupés'}</span></span><i class="chev">›</i></button>` : ''}
+      </form></details>`,
+      theme: () => looks,
+      appli: () => `${APP ? `<button class="report bellc" data-act="notif"><span class="fi">${ico('bell', 24)}</span><span class="rx"><b>Rappels</b><span>${S.notif?.on ? `${NOTIFS.filter(x => S.notif[x[0]]).length} activés` : 'coupés'}</span></span><i class="chev">›</i></button>` : ''}
       ${ANDROID_WEB ? `<button class="report applic" data-act="appli"><span class="fi">${ico('phone', 24)}</span><span class="rx"><b>Installer l’appli Android</b><span>Rappels, réveil et pas automatiques</span></span><i class="chev">›</i></button>` : ''}
       <button class="report sharec" data-act="shareapp"><span class="fi">${ico('share', 24)}</span><span class="rx"><b>Partager l’appli</b><span>Un lien pour Android et iPhone</span></span><i class="chev">›</i></button>
-      <div class="card sharecard"><label class="toggle"><input type="checkbox" id="shareToggle" ${S.share !== false ? 'checked' : ''}><span><b>Partager avec la communauté lightBODY</b><br><span class="muted">Les produits à code-barres que tu complètes (valeurs, portions, photo) et leurs prix vont dans la base commune. Jamais ton journal, ton poids ni tes photos de corps.</span></span></label></div>
       <button class="report" data-act="photos"><span class="fi">${ico('image', 24)}</span><span class="rx"><b>Photos des aliments</b><span>Vérifier et chercher celles qui manquent</span></span><i class="chev">›</i></button>
       <button class="report majc" data-act="checkmaj"><span class="fi">${ico('down', 24)}</span><span class="rx"><b>Rechercher une mise à jour</b><span>Tu as la version ${APP_VERSION}</span></span><i class="chev">›</i></button>
+      <div class="card sharecard"><label class="toggle"><input type="checkbox" id="shareToggle" ${S.share !== false ? 'checked' : ''}><span><b>Partager avec la communauté lightBODY</b><br><span class="muted">Les produits à code-barres que tu complètes (valeurs, portions, photo) et leurs prix vont dans la base commune. Jamais ton journal, ton poids ni tes photos de corps.</span></span></label></div>
       <details class="shopset"><summary><span class="info"><b>Sauvegarde</b><span class="sub">sur ce téléphone</span></span><span class="l">Ouvrir</span></summary>
       <div class="card">
         <p class="hint">Exporte de temps en temps : ce fichier te rend tout si tu changes de téléphone ou d’appli.</p>
         <div class="grid2"><button class="btn" data-act="export">Exporter</button><label class="btn">Importer<input type="file" accept="application/json,.json" id="importFile" hidden></label></div>
-      </div></details>`;
+      </div></details>` };
+    const avant = $('#view-profile .proftabs')?.dataset.t;
+    $('#view-profile').innerHTML = `<div class="subnav proftabs" role="tablist" aria-label="Profil" data-t="${profTab}">${T.map(([k, l]) => `<button type="button" role="tab" data-act="proftab" data-arg="${k}" class="${k === profTab ? 'on' : ''}" aria-selected="${k === profTab}">${l}</button>`).join('')}<i class="subline" aria-hidden="true"></i></div>
+      ${APP && !profOk && !S.measures.length ? `<button class="report applic" data-act="importvite"><span class="fi">${ico('down', 24)}</span><span class="rx"><b>Tu utilisais déjà lightBODY ?</b><span>Importe ta sauvegarde</span></span><i class="chev">›</i></button>` : ''}
+      <div class="profpan" role="tabpanel">${pan[profTab]()}</div>`;
+    profLigne(avant);
   }
+  let profTab = null;
+  // Trait sous l'onglet ouvert : il glisse depuis l'ancien
+  function profLigne(avant) {
+    const el = $('#view-profile .proftabs'), ln = el?.querySelector('.subline'), b = el?.querySelector('button.on'); if (!b) return;
+    const set = x => { ln.style.transform = `translateX(${x.offsetLeft}px)`; ln.style.width = x.offsetWidth + 'px'; }, a = avant && avant !== profTab && !RM() && el.querySelector(`[data-arg="${avant}"]`);
+    if (a) { ln.style.transition = 'none'; set(a); void ln.offsetWidth; ln.style.transition = ''; } else { ln.style.transition = 'none'; requestAnimationFrame(() => { ln.style.transition = ''; }); } set(b);
+  }
+  document.fonts?.ready.then(() => { if (view === 'profile') profLigne(); });
 
   // ---------- Graphiques ----------
   const charts = new Map();
@@ -3505,7 +3549,7 @@
   const ACT = {
     scan: () => { stockMode = false; scanHook = null; openScanner(); }, search: () => { stockMode = false; openSearch(); }, manual: () => { stockMode = false; manualForm({}); },
     scanstock: () => { stockMode = true; scanHook = null; openScanner(); }, searchstock: () => { stockMode = true; openSearch(); }, manualstock: () => { stockMode = true; manualForm({}); },
-    appli: () => proposeAppli(), importvite: () => $('#importFile').click(),
+    appli: () => proposeAppli(), importvite: () => { if (!$('#importFile')) { profTab = 'appli'; render(); } $('#importFile').click(); },
     checkmaj: () => { toast('Vérification…'); checkUpdate(true); }, stepson: () => { if (Number(APP.info().v || 0) < 2) { toast('Mets d’abord l’appli à jour'); return checkUpdate(true); } S.stepsAuto = null; APP.post('stepsask'); }, stepsante: () => APP.post('stepsante'), stepsoff: () => { S.stepsAuto = false; save(); openActivity(); toast('Tes pas ne sont plus comptés'); render(); },
     stepgoal: n => { S.stepGoal = clamp(STEP_GOAL() + Number(n), 3000, 30000); save(); buzz('tick'); render(); openActivity(); },
     notif: () => openNotif(), ntoff: () => { S.notif.on = false; save(); openNotif(); toast('Rappels coupés'); }, ntsettings: () => APP?.post('settings'), gorhythm: () => { closeSheet(); go('routine'); },
@@ -3516,6 +3560,7 @@
     nowskip: id => { const k = todayKey(); S.nowSkip = { d: k, ids: [...(S.nowSkip?.d === k ? S.nowSkip.ids : []), id] }; save(); render(); toastUndo('Noté'); },
     recap: mon => { S.recapSeen = mon; save(); wkOpen = mon; ACT.gocal(addDays(mon, 6) > todayKey() ? todayKey() : addDays(mon, 6)); setTimeout(() => document.querySelector('.wk[open]')?.scrollIntoView({ block: 'center', behavior: RM() ? 'auto' : 'smooth' }), 350); },
     measure: k => openMeasure(k),
+    proftab: t => { if (t === profTab) return window.scrollTo({ top: 0, behavior: 'smooth' }); const o = ['bilan', 'infos', 'theme', 'appli'], g = o.indexOf(t) > o.indexOf(profTab) ? 'slide-l' : 'slide-r'; profDraft = null; profTab = t; render(); window.scrollTo(0, 0); fixNav(); const pn = $('#view-profile .profpan'); if (pn && !RM()) { pn.classList.add(g); setTimeout(() => pn.classList.remove(g), 450); } },
     photos: () => photosSheet(), photocredits: () => photoCredits(),
     theme: id => { S.theme = id; switchLook(); }, thememode: m => { S.mode = m; switchLook(); },
     bilan: d => { const b = (S.bilans || []).find(x => x.d === d); if (b) openBilan(b); },
@@ -4084,7 +4129,7 @@
     window.addEventListener('online', () => flush().catch(() => {}));
     document.addEventListener('visibilitychange', () => { if (!document.hidden) flush().catch(() => {}); });
     setTimeout(() => flush().catch(() => {}), 4000);
-    const on = () => S.share !== false;
+    let offertes = 0; const on = () => S.share !== false;
     return {
       on, okCode,
       // Envoie la version de ce téléphone d'un produit (n'écrase jamais celle des autres)
@@ -4159,6 +4204,16 @@
         const p = await req('GET', `products/${code}`).catch(() => null);
         return Object.values(p?.v || {}).filter(v => typeof v?.img === 'string' && v.img.startsWith('data:image/')).sort((a, b) => (b.t || 0) - (a.t || 0))[0]?.img || null;
       },
+      // Un produit de la base n'a pas de photo et ce téléphone l'a trouvée : une copie réduite est ajoutée pour tout le monde (12 par ouverture)
+      async offrirPhoto(code, url) {
+        const x = idx.list?.find(y => y.code === String(code)); if (!on() || !x || offertes >= 12) return; offertes++;
+        try {
+          const img = await miniPhoto(url); if (img.length >= 60000) return;
+          const p = await req('GET', `products/${code}`), vs = p?.v || {}; if (Object.values(vs).some(v => own(v?.img))) return;
+          const moi = vs[(await token()).uid]; // déjà une fiche à moi : je garde ses valeurs et j'ajoute la photo
+          push({ path: `products/${code}/v/{uid}`, body: { ...(moi || { name: String(x.n).slice(0, 120), kcal: n(x.k), prot: n(x.p) ?? 0, base: x.g === 'portion' ? 'portion' : 'g', liquid: !!x.l, cat: 'photo' }), img, t: { '.sv': 'timestamp' } } });
+        } catch {}
+      },
       // Index de recherche de toute la base (gardé 10 min en mémoire et sur le téléphone)
       async loadIndex(force) {
         const now = Date.now();
@@ -4185,7 +4240,7 @@
         return idx.list.filter(x => relevance(x.s, words) > 0)
           .map(x => ({ key: 'off:' + x.code, code: x.code, name: x.n, brand: x.b, kcal: x.k, prot: x.p, base: x.g, liquid: x.l, cloud: { n: x.c }, viaCloud: true, img: photoOf.get(x.code) || null }));
       },
-      get indexReady() { return !!idx.list; },
+      get indexReady() { return !!idx.list; }, get liste() { return idx.list || []; },
       // Dernier prix vu dans chaque magasin par la communauté
       async prices(code) {
         if (!okCode(code) || !navigator.onLine) return [];
@@ -4233,7 +4288,7 @@
   }
   const U = f => f.liquid ? 'ml' : 'g'; // unité d'un aliment : ml pour les boissons
   const per = f => f.base === 'g' ? `100 ${U(f)}` : 'portion';
-  const FIELDS = 'code,product_name,product_name_fr,generic_name_fr,brands,nutriments,serving_quantity,image_front_small_url,image_front_url,categories_tags,product_quantity_unit,product_quantity,quantity,serving_size,nutriscore_grade,nova_group,image_nutrition_url';
+  const FIELDS = 'code,product_name,product_name_fr,generic_name_fr,brands,nutriments,serving_quantity,image_front_small_url,image_front_url,categories_tags,product_quantity_unit,product_quantity,quantity,serving_size,nutriscore_grade,nova_group,image_nutrition_url,lc,images'; // « images » donne le numéro de la photo dans la copie de secours
   function isDrink(p) {
     const u = (p.product_quantity_unit || '').toLowerCase();
     if (u === 'ml') return true;
@@ -4298,7 +4353,7 @@
     if (!name) return null;
     const lab = typeof p.image_nutrition_url === 'string' && /^https:\/\//.test(p.image_nutrition_url) ? p.image_nutrition_url : null;
     return { key: 'off:' + p.code, code: p.code, name: name.trim(), brand: txt(p.brands).split(',')[0].trim(), base: 'g',
-      kcal: kcal != null ? r0(kcal) : null, prot: mc.prot != null ? r1(mc.prot) : null, ...(estim ? { note: 'estime' } : note ? { note } : {}), ...(lab ? { lab } : {}), serving: sq > 0 && sq < 3000 ? sq : null, img: p.image_front_small_url || p.image_front_url || null, liquid: isDrink(p), tsp: tspFromOff(p), slice: pieceFromServing(p, RE_SLICE, 5, 120) || sliceFromPackage(p), pkg: num(p.product_quantity) || null, pkgSlices: slicesInPackage(p), servingText: (p.serving_size || '').trim() || null,
+      kcal: kcal != null ? r0(kcal) : null, prot: mc.prot != null ? r1(mc.prot) : null, ...(estim ? { note: 'estime' } : note ? { note } : {}), ...(lab ? { lab } : {}), serving: sq > 0 && sq < 3000 ? sq : null, ...(faceId(p) ? { img2: awsUrl(p.code, faceId(p)) } : {}), img: p.image_front_small_url || p.image_front_url || null, liquid: isDrink(p), tsp: tspFromOff(p), slice: pieceFromServing(p, RE_SLICE, 5, 120) || sliceFromPackage(p), pkg: num(p.product_quantity) || null, pkgSlices: slicesInPackage(p), servingText: (p.serving_size || '').trim() || null,
       nut: { carbs: mc.carbs, sugar: mc.sugar, fat: mc.fat, sat: mc.sat, fiber: mc.fiber, salt: mc.salt },
       ns: /^[a-e]$/.test(p.nutriscore_grade || '') ? p.nutriscore_grade : null, nova: num(p.nova_group), cat: catFromTags(p.categories_tags) };
   }

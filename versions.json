@@ -1,9 +1,8 @@
 {
-  "web": "91",
+  "web": "92",
   "notes": [
-    "Les vraies photos des produits et des aliments",
-    "Si Open Food Facts ne répond pas, une copie de secours prend le relais",
-    "Les photos que tu prends sont partagées avec tout le monde"
+    "Les photos Open Food Facts reviennent, produit par produit",
+    "Profil rangé en onglets : Bilan, Infos, Thème, Appli"
   ],
   "android": {
     "v": 2,

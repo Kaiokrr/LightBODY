@@ -1,6 +1,6 @@
 // L'appli s'ouvre toujours depuis le téléphone (instantané, même hors ligne).
 // Une nouvelle version est téléchargée en fond, mais n'est utilisée qu'après « Oui, mettre à jour » dans l'appli.
-const V = '91', CACHE = 'lightbody-v' + V;
+const V = '92', CACHE = 'lightbody-v' + V;
 const OCR = 'lightbody-ocr-1'; // lecteur d'étiquettes (≈ 20 Mo) : gardé d'une version à l'autre, à renommer seulement si les modèles changent
 const META = 'lightbody-meta'; // retient la version choisie
 const PHOTOS = 'lightbody-photos-1', PHOTOS_MAX = 600; // photos des produits déjà vues : gardées sur le téléphone, même si Open Food Facts tombe en panne
@@ -35,7 +35,7 @@ async function photo(req) {
   const u = req.url, h = new URL(u).hostname, c = await caches.open(PHOTOS), r = await c.match(u); if (r) return r;
   let n = null;
   if (!sansCors.has(h)) { n = await fetch(u, { mode: 'cors', credentials: 'omit' }).catch(() => null); if (!n && self.navigator.onLine) sansCors.add(h); }
-  if (!n) return fetch(req);
+  if (!n || !n.ok) return fetch(req); // refusée ici : on laisse le téléphone la demander normalement
   if (n.ok) try { await c.put(u, n.clone()); const ks = await c.keys(); if (ks.length > PHOTOS_MAX) await Promise.all(ks.slice(0, 80).map(k => c.delete(k))); } catch {}
   return n;
 }
