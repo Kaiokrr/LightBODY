@@ -1,8 +1,9 @@
 {
-  "web": "89",
+  "web": "90",
   "notes": [
-    "Sur Android, l’appli à installer est proposée directement",
-    "Ta sauvegarde s’importe dès la première ouverture de l’appli"
+    "Chaque aliment a maintenant une image",
+    "Les photos des produits restent sur ton téléphone",
+    "La base lightBODY garde aussi les photos"
   ],
   "android": {
     "v": 2,

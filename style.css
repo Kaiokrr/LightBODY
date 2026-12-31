@@ -1452,3 +1452,8 @@ html:not([data-theme="violet"]) { --l0: var(--accent-soft); --l1: var(--accent);
 .brand .logo { width: 26px; height: 33px; flex: none; overflow: visible; }
 #boot svg { width: 118px; height: 149px; } #boot .l0 { stop-color: #c4a3ff; } #boot .l1 { stop-color: #a678ff; } #boot .l2 { stop-color: #ff74b1; } #boot .l3 { stop-color: #ffb65e; }
 #boot .bs { stroke-dasharray: 1 1.2; animation: bootDraw .82s cubic-bezier(.45, 0, .15, 1) both; }
+
+/* ================= Images des aliments : photo du produit posée sur une image 3D ================= */
+.thumb.pic { position: relative; display: grid; place-items: center; overflow: hidden; background: color-mix(in srgb, var(--ic, var(--accent)) 17%, var(--card2)); }
+.thumb.pic i { width: 80%; height: 80%; background: url(vendor/fluent-emoji/aliments.webp) var(--px) var(--py) / 1000% 1100% no-repeat; }
+.thumb.pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #fff; border-radius: inherit; }

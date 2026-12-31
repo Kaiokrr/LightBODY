@@ -123,6 +123,7 @@ Les estimations (% de gras ±3 à 4 points, dépense énergétique, estimation d
 
 - [barcode-detector](https://github.com/Sec-ant/barcode-detector) et [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) (MIT)
 - [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR), modèles PP-OCRv6 (Apache-2.0), et [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) (MIT) : détails dans `vendor/ocr/`
-- Données produits : [Open Food Facts](https://world.openfoodfacts.org) (ODbL)
+- Données produits : [Open Food Facts](https://world.openfoodfacts.org) (ODbL), photos sous licence CC BY-SA
+- Images des aliments : [Fluent Emoji](https://github.com/microsoft/fluentui-emoji) de Microsoft (MIT)
 - Aliments génériques : [table Ciqual 2025 de l'Anses](https://ciqual.anses.fr/) (Licence Ouverte Etalab) — « Anses. 2025. Table de composition nutritionnelle des aliments Ciqual »
 - Prix : [Open Prices](https://prices.openfoodfacts.org) (ODbL)
