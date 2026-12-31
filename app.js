@@ -2,7 +2,7 @@
    Données stockées en local. Produits : Open Food Facts. Prix réels : Open Prices. */
 (() => {
   'use strict';
-  const APP_VERSION = '93';
+  const APP_VERSION = '94';
   // Si la page HTML en cache est plus ancienne que ce script, on crée ce qui manque au lieu de planter
   (() => {
     const sh = document.getElementById('sheet');
@@ -1294,7 +1294,7 @@
   }
   let saveT = null; const saveSoon = () => { clearTimeout(saveT); saveT = setTimeout(save, 600); };
   // Essaie vraiment de charger une photo (un serveur muet compte comme une panne au bout de 7 s)
-  const charge = (u, ms = 7000) => new Promise(ok => { const i = new Image(), t = setTimeout(() => fin(false), ms), fin = r => { clearTimeout(t); i.onload = i.onerror = null; if (isOff(u)) offMark(r); ok(r); }; i.onload = () => fin(i.naturalWidth > 1); i.onerror = () => fin(false); i.src = u; });
+  const charge = (u, ms = 7000) => new Promise(ok => { const i = new Image(), t = setTimeout(() => fin(false), ms), fin = r => { clearTimeout(t); i.onload = i.onerror = null; if (!r) i.src = ''; if (isOff(u)) offMark(r); ok(r); }; i.onload = () => fin(i.naturalWidth > 1); i.onerror = () => fin(false); i.src = u; });
   // Copie de secours officielle des photos d'Open Food Facts (dépôt public AWS), rangée par code-barres et numéro de photo
   const dossierOff = code => { const c = String(code).padStart(13, '0'); return `${c.slice(0, 3)}/${c.slice(3, 6)}/${c.slice(6, 9)}/${c.slice(9)}`; };
   const awsUrl = (code, id) => `https://openfoodfacts-images.s3.eu-west-3.amazonaws.com/data/${dossierOff(code)}/${id}.400.jpg`;
@@ -1353,7 +1353,7 @@
   document.addEventListener('load', e => { const im = e.target; if (im?.tagName === 'IMG' && isOff(im.getAttribute('src')) && im.naturalWidth > 1) offMark(true); }, true);
   // Dès l'ouverture : le serveur d'images d'Open Food Facts répond-il depuis ce téléphone ? Réponse en 4 s au plus
   let offTest = null;
-  const offProbe = () => offTest = offTest || (async () => { if (navigator.onLine && !offSeen && !offKo) { if (!await charge(OFFTEST, 4000) && !offSeen) { offFails = 1; offMark(false); } } else if (offKo) charge(OFFTEST, 8000); })(); // en panne la dernière fois : on revérifie en fond
+  const offProbe = () => offTest = offTest || (async () => { if (navigator.onLine && !offSeen && !offKo) { if (!await charge(OFFTEST + '?' + Date.now(), 4000) && !offSeen) { offFails = 1; offMark(false); } } else if (offKo) charge(OFFTEST + '?' + Date.now(), 8000); })(); // en panne la dernière fois : on revérifie en fond
   setTimeout(offProbe, 300); window.addEventListener('online', () => { offTest = null; offProbe(); });
   // Profil › Photos des aliments : d'où viennent les photos, ce qui répond depuis ce téléphone, et nouvelle recherche
   // Teste une adresse et dit pourquoi elle échoue
@@ -5469,12 +5469,14 @@
     if (!vu.ok && (vu.n || 0) < 2 && Date.now() - (vu.t || 0) > 7 * 864e5) setTimeout(essai, 1800);
   }
   async function applyUpdate(v) {
-    const fail = () => { closeSheet(); toast('La nouvelle version arrive : réessaie dans une minute'); };
+    const fail = () => { closeSheet(); toast('La nouvelle version est prête : ferme complètement l’appli, puis rouvre-la'); };
     try {
       const reg = await swReg; if (!reg) { location.reload(); return; }
       reg.update().catch(() => {});
       for (let i = 0; i < 45; i++) { // le nouveau service worker télécharge tout avant de se déclarer prêt
         const sw = reg.active; if (sw && !reg.installing && !reg.waiting && await askSW(sw, 'version') === String(v)) { if (await askSW(sw, 'accepter') === 'ok') return location.reload(); return fail(); }
+        // la nouvelle version est là, mais l'ancienne attend encore un serveur : on bascule sans elle
+        if (i > 4 && reg.waiting && await caches.has('lightbody-v' + v) && await askSW(reg.waiting, 'version') === String(v)) { await (await caches.open('lightbody-meta')).put(new URL('./version', reg.scope).href, new Response('lightbody-v' + v)); return location.reload(); }
         if (i === 15) reg.update().catch(() => {});
         await new Promise(r => setTimeout(r, 700));
       }

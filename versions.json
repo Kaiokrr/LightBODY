@@ -1,8 +1,9 @@
 {
-  "web": "93",
+  "web": "94",
   "notes": [
-    "Photos et fiches Open Food Facts : l’appli passe tout de suite par les serveurs qui marchent",
-    "La base lightBODY se remplit de photos pour tout le monde"
+    "Photos Open Food Facts : lecture refaite sur leur nouveau système",
+    "Les mises à jour ne se bloquent plus",
+    "Recherche par marque : les vrais produits d’abord"
   ],
   "android": {
     "v": 2,
